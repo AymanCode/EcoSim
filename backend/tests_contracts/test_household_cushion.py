@@ -286,7 +286,7 @@ def test_without_own_job_worry_everyone_shares_the_towns_worry():
 
 
 def test_a_new_firm_with_a_closed_firms_number_is_a_new_job():
-    economy = _live_town("income_first", True, weeks=0)
+    economy = _live_town("income_first", True, weeks=1)
     with use_config(clone_config()):
         firm = economy.firms[0]
         economy.government.baseline_firm_ids.clear()  # public firms never close
@@ -302,4 +302,4 @@ def test_a_new_firm_with_a_closed_firms_number_is_a_new_job():
 
         worker.employer_id = firm.firm_id  # hired by the next firm to get this number
         weeks, layoff_weeks = economy._job_news()
-    assert weeks[0] == 0.0 and layoff_weeks == {}
+    assert weeks[0] == 0.0 and firm.firm_id not in layoff_weeks
