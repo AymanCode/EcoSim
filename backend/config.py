@@ -113,6 +113,22 @@ class HouseholdBehaviorConfig:
     #   Off: identical to main.
     healthcare_food_first_reserve: bool = True
 
+    # Two weekly-shop rules for payment_sequence="income_first". Each has its own
+    # switch; with both off, runs match the previous behavior exactly. Other
+    # payment sequences do not read them.
+    #
+    # food_before_services: tastes split the weekly budget, but a household the
+    #   split would leave under min_food_per_tick units buys the missing food,
+    #   from the shops it already chose, before services. Everyone else plans
+    #   the same basket as before. ("legacy" sets minimum food aside for every
+    #   household and then splits the rest, which also moves comfortable
+    #   households from services to food.)
+    # count_bank_savings: the consumption-loan request, the money part of job
+    #   desperation and the employed worker's money-stress job search read cash
+    #   plus the withdrawable share of deposits instead of cash alone.
+    food_before_services: bool = True
+    count_bank_savings: bool = True
+
     # Job acceptance (H1 - no job worse than benefits)
     min_job_premium_over_unemployment: float = 1.05  # Jobs must pay 5% more than unemployment benefits
 

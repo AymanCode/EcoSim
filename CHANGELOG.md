@@ -10,6 +10,15 @@ On the payment sequences the bank now has three owner families, starts with $700
 
 `payment_owned_bank_enabled=False` restores the previous bank, and `payment_loan_guarantee_share=0` removes the guarantees. The `legacy` sequence is unchanged. See [Bank And Credit](docs/SIMULATION.md#bank-and-credit) for the terms and their assumed numbers.
 
+### 2026-12-23: Households cover food first and count their bank savings
+
+Two weekly-shop rules on `income_first`, each behind its own default-on switch. Other payment sequences are unchanged, and with both switches off runs match the previous behavior exactly.
+
+- `households.food_before_services`: tastes still split the weekly budget, but a household the split would leave under its minimum food buys the missing food before services, from the shops it already chose. Food credit is applied first. A household already covering the minimum plans the same basket as before. I first tried the `legacy` rule, which sets minimum food aside for everyone and splits the rest; it also moved comfortable households from services to food and raised unemployment by about 1.6 points across eight paired towns, so I replaced it.
+- `households.count_bank_savings`: loan requests, the money part of job desperation and the employed worker's money-stress job search read cash plus withdrawable deposits instead of cash alone. Paid training still reads cash.
+
+Twenty-four paired towns (seeds 42-65, 1,000 households, 312 weeks, averages over weeks 209-312): households short of minimum food fell from 5.0% to 1.1% a week, and weekly loan requests from households with at least $50 in reach at the bank fell from 70 to 0. Unemployment (40.0% to 39.6%), weeks above 45% unemployment (44 to 42 of the last 162) and Services sales did not move beyond run-to-run noise. In the traced weeks, the households still buying services while short had planned enough food, but a shop they chose sold out.
+
 ### 2026-10-27: Fund private work and budget from received pay
 
 Private Food/Services secure the actual wage bill before production through cash and approved bank credit, reducing unaffordable staffing before work instead of creating new wage IOUs. Shopping budgets in the standard flow use received wages and funded benefits without counting those receipts again as savings, while seller choices and decision cadence are preserved. Baseline Healthcare retains its minimum-base-wage/profit-bonus rule and protected staffing; old claims and public-provider funding remain separate from this change, with economic/runtime comparisons still pending.
