@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from config import clone_config, use_config
-from household_cushion import comfort_shares, cushion_budgets, trait_position, worry_level
+from household_cushion import comfort_shares, cushion_budgets, own_job_worry, trait_position, worry_level
 from tests_contracts.test_received_income_budget import _budget, _settle, _world
 
 CFG = clone_config().households
@@ -193,10 +193,93 @@ def test_performance_mode_remembers_every_week_including_reused_plans():
     assert len(seen) == 24
     assert economy._remembered_unemployment == pytest.approx(remembered)
     assert {h.household_id: h.usual_spending for h in economy.households} == pytest.approx(usual)
+    assert max(h.weeks_in_job for h in economy.households) == 52.0 + 23
 
 
 @pytest.mark.parametrize("sequence", ["income_late", "legacy"])
 def test_other_sequences_are_unchanged(sequence):
     on, off = _live_town(sequence, True, weeks=20), _live_town(sequence, False, weeks=20)
     assert _wealth(on) == _wealth(off)
-    assert all(h.usual_spending is None for h in on.households)
+    assert all(h.usual_spending is None and h.weeks_in_job is None for h in on.households)
+
+
+def test_own_job_worry_fades_over_a_year_and_returns_when_coworkers_are_let_go():
+    weeks = np.array([0.0, 13.0, 26.0, 52.0, 300.0])
+    calm = own_job_worry(weeks, np.zeros(5, dtype=bool), CFG)
+    shaken = own_job_worry(weeks, np.ones(5, dtype=bool), CFG)
+    assert calm.tolist() == pytest.approx([1.0, 0.75, 0.5, 0.0, 0.0])
+    assert shaken.tolist() == pytest.approx([1.0, 0.75, 0.5, 0.4, 0.4])
+
+
+def test_new_hire_spends_less_than_a_settled_worker_with_the_same_money(factory):
+    budgets = {}
+    for weeks_in_job in (0.0, 26.0, 60.0):
+        cfg, economy, household, _ = _world(factory, opening_cash=300.0, funded=100.0)
+        with use_config(cfg):
+            household.saving_tendency = 0.5
+            household.shop_employer_id, household.weeks_in_job = household.employer_id, weeks_in_job
+            _settle(economy)
+            budgets[weeks_in_job] = economy._household_consumption_budgets(0.10, 0.0, settled_income=True)[0]
+    assert household.employer_id is not None
+    assert budgets[0.0] < budgets[26.0] < budgets[60.0]
+
+
+def _shop_week(economy):
+    economy._remember_shop({}, 0.10)
+    economy.current_tick += 1
+
+
+def test_job_memory_follows_hires_layoffs_and_moves():
+    economy = _live_town("income_first", True, weeks=0)
+    with use_config(clone_config()):
+        for household in economy.households:
+            household.employer_id = None
+        crew, others = economy.households[:10], economy.households[10:13]
+        for household in crew:
+            household.employer_id = 1
+        for household in others[:2]:
+            household.employer_id = 2
+        _shop_week(economy)
+        # Jobs held at the first shop are settled ones; no job is no weeks.
+        assert crew[0].weeks_in_job == 52.0 and others[2].weeks_in_job == 0.0
+
+        others[2].employer_id = 1  # hired
+        others[0].employer_id = 1  # moved straight to another employer
+        _shop_week(economy)
+        assert (others[2].weeks_in_job, others[0].weeks_in_job, crew[0].weeks_in_job) == (0.0, 0.0, 53.0)
+        assert economy._layoff_weeks == {}
+
+        crew[9].employer_id = None  # one of twelve let go
+        let_go_week = economy.current_tick
+        weeks, layoff_weeks = economy._job_news()
+        assert layoff_weeks == {1: let_go_week} and weeks[9] == 0.0
+        assert economy._layoff_weeks == {} and crew[9].weeks_in_job == 53.0  # looking changes nothing
+        worry = economy._worry(0.2)
+        assert worry[0] == pytest.approx(0.1 + 0.5 * 0.4)  # a settled coworker
+        assert worry[11] == pytest.approx(0.1)  # settled elsewhere
+        assert worry[9] == pytest.approx(0.6)  # the worker who lost the job
+        _shop_week(economy)
+        for _ in range(13):
+            assert economy._worry(0.2)[0] > 0.1
+            _shop_week(economy)
+        assert economy._worry(0.2)[0] == pytest.approx(0.1)
+
+
+def test_a_small_loss_at_a_large_employer_worries_nobody():
+    economy = _live_town("income_first", True, weeks=0)
+    with use_config(clone_config()):
+        for household in economy.households:
+            household.employer_id = 1
+        _shop_week(economy)
+        economy.households[0].employer_id = None
+        assert economy._job_news()[1] == {}
+
+
+def test_without_own_job_worry_everyone_shares_the_towns_worry():
+    economy = _live_town("income_first", True, weeks=0)
+    cfg = clone_config()
+    cfg.households.own_job_worry = False
+    with use_config(cfg):
+        assert economy._worry(0.3) == 0.3
+        economy._remember_shop({}, 0.10)
+    assert all(h.weeks_in_job is None for h in economy.households) and economy._layoff_weeks == {}
