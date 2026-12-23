@@ -116,7 +116,7 @@ def test_mortgage_uses_exact_quote_and_preserves_full_credit_gate():
     firm.bank_loan_principal = 0.0
     firm.bank_loan_remaining = 0.0
     firm.bank_loan_payment_per_tick = 0.0
-    economy.bank = SimpleNamespace(cash_reserves=5000.0, lendable_cash=500.0,
+    economy.bank = SimpleNamespace(cash_reserves=5000.0, lendable_cash=500.0, mortgages_held=0.0,
                                    current_annual_rate=0.05, can_lend=lambda: True)
     economy._compute_housing_pmt = lambda principal, rate, term: principal / term
     assert not try_start_self_funded_project(economy, firm)
@@ -130,6 +130,7 @@ def test_mortgage_uses_exact_quote_and_preserves_full_credit_gate():
     economy.bank.lendable_cash = 5000.0
     assert start_payment_mortgage_project(economy, firm)
     assert economy.bank.cash_reserves == pytest.approx(4000.0)
+    assert economy.bank.mortgages_held == pytest.approx(1000.0)
     assert firm.cash_balance == pytest.approx(0.0)
     assert len(firm.housing_active_loans) == 1
     assert economy.misc_firm_revenue == pytest.approx(1000.0)

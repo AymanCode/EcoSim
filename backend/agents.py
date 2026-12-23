@@ -39,6 +39,7 @@ import numpy as np
 
 from config import CONFIG
 from firm_research import PROJECT_MODELS, RESEARCH_CATEGORIES, ResearchBudget, ResearchState
+from owned_bank import lending_rate, savings_rate
 from policy_schema import (
     ORDERED_LEVERS as POLICY_ORDERED_LEVERS, SIMPLE_ENUM_LEVERS, TAX_LIMITS, VALID_LEVERS,
     normalize_food_credit_budget,
@@ -5806,6 +5807,9 @@ class BankAgent:
     # kept apart from total_loans_outstanding, which the payment arm checks
     # against its registered household/firm claims.
     public_debt_held: float = 0.0
+    # Housing mortgage principal on the payment sequences ($). A bank asset kept
+    # apart for the same reason: mortgages live on the housing firm's contracts.
+    mortgages_held: float = 0.0
 
     # Rate policy
     base_interest_rate: float = 0.03                    # 3% annual
@@ -5831,6 +5835,17 @@ class BankAgent:
     # any deposit interest is paid. Bank funds depositor interest only from
     # earned lending income above this margin (no money created from nowhere).
     min_profit_margin_per_tick: float = 10.0
+
+    # Private ownership (owned_bank.py). No owners means fixed rates and no payouts.
+    owner_household_ids: list = field(default_factory=list)
+    firm_debt_cap_weeks: float = 3.0       # most a firm may owe, in weeks of revenue
+    guarantee_share: float = 0.0           # share of a guaranteed loan's lost principal the treasury pays
+    guarantee_owed: float = 0.0            # guarantee payments the treasury still owes ($)
+    profit_since_close: float = 0.0        # before savers' interest, since the last weekly close
+    undistributed_profit: float = 0.0      # after savers' interest; negative while losses are earned back
+    weekly_profits: deque = field(default_factory=deque)
+    last_tick_guarantee_received: float = 0.0
+    last_tick_owner_payout: float = 0.0
 
     # Credit scores: agent_id -> float [0.0, 1.0]
     firm_credit_scores: Dict[int, float] = field(default_factory=dict)
@@ -5884,8 +5899,8 @@ class BankAgent:
 
     @property
     def loan_book(self) -> float:
-        """$ owed to the bank: household and firm loans plus public debt."""
-        return self.total_loans_outstanding + self.public_debt_held
+        """$ owed to the bank: household and firm loans, mortgages and public debt."""
+        return self.total_loans_outstanding + self.mortgages_held + self.public_debt_held
 
     @property
     def total_assets(self) -> float:
@@ -5910,6 +5925,12 @@ class BankAgent:
     def current_annual_rate(self) -> float:
         """Current lending rate (annual) used for new housing mortgages."""
         return self.base_interest_rate
+
+    def book_profit(self, amount: float) -> None:
+        """Record income (+) or a loss or cost (-) towards the owners' payout."""
+        if self.owner_household_ids:
+            self.profit_since_close += amount
+            self.undistributed_profit += amount
 
     # ── credit scoring ───────────────────────────────────────────────
 
@@ -5979,11 +6000,15 @@ class BankAgent:
 
     # ── lending ──────────────────────────────────────────────────────
 
-    def _risk_adjusted_rate(self, credit_score: float, spread: float = 0.05) -> float:
+    def _risk_adjusted_rate(self, credit_score: float, spread: float = 0.05,
+                            guarantee_share: float = 0.0) -> float:
         """Annual interest rate for a borrower, adding a risk premium to base rate.
 
-        ``spread`` is the maximum additional rate for a score of 0.0.
+        ``spread`` is the maximum additional rate for a score of 0.0. An owned bank
+        ignores it and charges the loss it expects to carry after any guarantee.
         """
+        if self.owner_household_ids:
+            return lending_rate(self.base_interest_rate, credit_score, guarantee_share)
         return self.base_interest_rate + (1.0 - credit_score) * spread
 
     def _firm_existing_debt(self, firm_id: int) -> float:
@@ -5991,15 +6016,15 @@ class BankAgent:
         return sum(loan["remaining"] for loan in self.loans_for("firm", firm_id))
 
     def _can_firm_borrow(self, firm_id: int, amount: float, trailing_revenue: float) -> bool:
-        """Check leverage ceiling: total debt + new amount must be < 3× trailing revenue.
+        """Check leverage ceiling: total debt + new amount must stay under the cap on weekly revenue.
 
         Returns False if the firm would breach the ceiling, preventing debt stacking.
         """
-        return (self._firm_existing_debt(firm_id) + amount) < 3.0 * max(trailing_revenue, 1.0)
+        return (self._firm_existing_debt(firm_id) + amount) < self.firm_debt_cap_weeks * max(trailing_revenue, 1.0)
 
     def _max_firm_borrowable(self, firm_id: int, trailing_revenue: float) -> float:
-        """Maximum additional debt a firm can take before hitting the 3× leverage ceiling."""
-        return max(0.0, 3.0 * max(trailing_revenue, 1.0) - self._firm_existing_debt(firm_id))
+        """Maximum additional debt a firm can take before hitting the leverage ceiling."""
+        return max(0.0, self.firm_debt_cap_weeks * max(trailing_revenue, 1.0) - self._firm_existing_debt(firm_id))
 
     def originate_loan(
         self,
@@ -6188,7 +6213,13 @@ class BankAgent:
           - Spread cap: deposit_rate <= base_interest_rate * savings_rate_share * 1.25
           - Thin loan book: if loan_to_deposit < 0.05, multiply by 0.25
           - Safety valve: rate can't exceed what lending income can sustain
+
+        An owned bank instead pays savers a share of its recent profit.
         """
+        if self.owner_household_ids:
+            self.deposit_rate = savings_rate(self)
+            return
+
         new_rate = self.base_interest_rate * self.savings_rate_share_of_lending_rate
 
         # Spread cap: deposit rate never exceeds 1.25× the nominal share of lending rate
@@ -6231,6 +6262,8 @@ class BankAgent:
         self.last_tick_government_repayments = 0.0
         self.last_tick_government_interest_income = 0.0
         self.last_tick_government_defaults = 0.0
+        self.last_tick_guarantee_received = 0.0
+        self.last_tick_owner_payout = 0.0
 
     def cleanup_settled_loans(self) -> None:
         """Remove fully repaid or written-off loans from the active ledger.

@@ -1063,6 +1063,10 @@ class SimulationConfig:
     payment_annual_quote_shift: float = 0.0
     payment_benefit_wage_floor_multiplier: float = 1.5
     payment_bank_startup_loans_enabled: bool = True
+    # A few families own the bank, rates cover cost and risk, and the town hall
+    # guarantees part of a firm loan the bank would refuse instead of lending itself.
+    payment_owned_bank_enabled: bool = True
+    payment_loan_guarantee_share: float = 0.8
     payment_services_project_enabled: bool = False
     payment_food_credit_enabled: bool = False
     payment_services_project_cost: float = 1000.0
@@ -1106,6 +1110,10 @@ class SimulationConfig:
             raise ValueError("unsupported firm quality research model")
         if not isinstance(self.payment_bank_startup_loans_enabled, bool):
             raise ValueError("payment bank startup loans enabled must be a bool")
+        if not isinstance(self.payment_owned_bank_enabled, bool):
+            raise ValueError("payment owned bank enabled must be a bool")
+        if not 0.0 <= self.payment_loan_guarantee_share <= 1.0:
+            raise ValueError("payment loan guarantee share must be in [0, 1]")
         if self.payment_sequence not in {"legacy", "income_first", "income_late"}:
             raise ValueError("unsupported payment sequence")
         if not isinstance(self.payment_food_credit_enabled, bool):

@@ -288,6 +288,7 @@ def _post_payment(economy: Any, loan: dict, payment: float) -> float:
     else:
         bank.cash_reserves += payment
         bank.last_tick_interest_income += interest
+        bank.book_profit(interest)
     if _version(loan) == 1 and loan.get("term_remaining", 0) > 0:
         loan["term_remaining"] -= 1
     return payment
@@ -303,6 +304,9 @@ def _write_off(economy: Any, loan: dict) -> None:
         bank.last_tick_government_defaults += amount
     else:
         bank.loan_loss_provision += amount
+        principal = loan.get("principal_remaining", amount)
+        bank.book_profit(-principal)
+        bank.guarantee_owed += loan.get("guarantee_share", 0.0) * principal
     bank.last_tick_defaults += amount
     bank.total_loans_outstanding = max(0.0, bank.total_loans_outstanding - amount)
     if _version(loan) == 2:
@@ -590,6 +594,11 @@ def _underwriting_due_index(economy: Any) -> dict[tuple[str, int], float]:
     return dues
 
 
+def _in_default_cooldown(economy: Any, borrower_type: str, borrower_id: int) -> bool:
+    until = _claim_state(economy).get("loan_credit_cooldown_until", {})
+    return int(economy.current_tick) < until.get((borrower_type, borrower_id), -1)
+
+
 def can_underwrite(
     economy: Any, borrower_type: str, borrower_id: int, new_pmt: float,
     *, purpose: str | None = None,
@@ -599,7 +608,7 @@ def can_underwrite(
         raise ValueError("Unknown borrower type")
     proposed = _finite(new_pmt, "proposed installment")
     state = _claim_state(economy)
-    if int(economy.current_tick) < state.get("loan_credit_cooldown_until", {}).get((borrower_type, borrower_id), -1):
+    if _in_default_cooldown(economy, borrower_type, borrower_id):
         return False
     key = "prior_settled_household_net" if borrower_type == "household" else "prior_settled_firm_operating_cashflow"
     prior = _finite(state.get(key, {}).get(borrower_id, 0.0), "prior settled repayment income", nonnegative=False)
@@ -635,15 +644,21 @@ def can_underwrite(
 def originate_v2(
     economy: Any, borrower_type: str, borrower_id: int, principal: float,
     annual_rate: float, term_ticks: int, subtype: str,
-    *, funder: str = "bank", authorized_treasury: bool = False,
+    *, funder: str = "bank", authorized_treasury: bool = False, guarantee_share: float = 0.0,
 ) -> dict | None:
     """Issue a full-purpose v2 registered claim and debit its actual funder.
 
     Returns None on ordinary credit/funding denial.  The caller delivers the
     principal to its declared borrower or supplier exactly once; this helper
     never makes it discretionary household cash by itself.
+
+    ``guarantee_share`` is the part of lost principal the treasury repays the
+    bank. A guaranteed firm loan skips the credit score and cash-flow tests; a
+    recent default, wage arrears and the bank's own reserves still block it.
     """
     bank = economy.bank
+    if guarantee_share and (borrower_type != "firm" or funder != "bank"):
+        raise ValueError("guarantees cover bank-funded firm loans only")
     if subtype == "startup":
         if borrower_type != "firm" or funder != "bank":
             raise ValueError("startup loans require a bank-funded firm")
@@ -673,7 +688,7 @@ def originate_v2(
         borrower = getattr(economy, "firm_lookup", {}).get(borrower_id)
         if borrower is None:
             raise ValueError("Firm borrower missing")
-        if bank.get_firm_credit_score(borrower_id) < 0.25:
+        if not guarantee_share and bank.get_firm_credit_score(borrower_id) < 0.25:
             return None
         if subtype == "startup":
             state = _claim_state(economy)
@@ -695,7 +710,10 @@ def originate_v2(
     ticks_per_year = int(getattr(getattr(economy, "config", CONFIG).time, "ticks_per_year"))
     rate = quoted_annual_rate(economy, annual_rate) if funder == "bank" else _finite(annual_rate, "treasury rate")
     payment = v2_payment(amount, rate, int(term_ticks), ticks_per_year)
-    if not can_underwrite(economy, borrower_type, borrower_id, payment, purpose=subtype):
+    if guarantee_share:
+        if _in_default_cooldown(economy, borrower_type, borrower_id):
+            return None
+    elif not can_underwrite(economy, borrower_type, borrower_id, payment, purpose=subtype):
         return None
     if funder == "bank":
         if (not bank.can_lend()
@@ -724,6 +742,7 @@ def originate_v2(
         "first_due_tick": int(economy.current_tick) + 1,
         "last_accrual_tick": int(economy.current_tick),
         "missed_payments": 0,
+        "guarantee_share": guarantee_share,
     }
     if funder == "bank":
         bank.cash_reserves -= amount

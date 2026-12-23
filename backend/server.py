@@ -222,6 +222,8 @@ class SetupConfig(BaseModel):
     payment_annual_quote_shift: float = Field(default=0.0, ge=-0.05, le=0.05)
     payment_benefit_wage_floor_multiplier: Literal[0.0, 1.5] = 1.5
     payment_bank_startup_loans_enabled: bool = Field(default=True, strict=True)
+    payment_owned_bank_enabled: bool = Field(default=True, strict=True)
+    payment_loan_guarantee_share: float = Field(default=0.8, ge=0.0, le=1.0)
     payment_services_project_enabled: bool = False
     payment_food_credit_enabled: bool = Field(default=False, strict=True)
     payment_services_project_cost: float = Field(default=1000.0, gt=0.0)

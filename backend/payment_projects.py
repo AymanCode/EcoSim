@@ -136,6 +136,7 @@ def start_payment_mortgage_project(economy, firm):
         return False
     claim_id = f"mortgage-{firm.firm_id}-{economy.current_tick}"
     bank.cash_reserves -= principal
+    bank.mortgages_held += principal
     firm.cash_balance += principal
     contract = LoanContract(principal_remaining=principal, pmt_per_tick=pmt,
                             ticks_remaining=cfg.housing_loan_term_ticks,

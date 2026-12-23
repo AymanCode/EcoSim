@@ -31,6 +31,7 @@ from agents import BankAgent, HouseholdAgent, FirmAgent, GovernmentAgent
 from config import CONFIG
 from economy import Economy
 from firm_research import RESEARCH_CATEGORIES, sample_initial_quality
+from owned_bank import set_up_owned_bank
 
 if sys.platform == "win32":
     sys.stdout.reconfigure(encoding="utf-8")
@@ -282,6 +283,8 @@ def create_large_economy(num_households: int = 10000, num_firms_per_category: in
     print()
 
     bank = BankAgent(cash_reserves=num_households * 1500.0)
+    if CONFIG.payment_sequence != "legacy" and CONFIG.payment_owned_bank_enabled:
+        set_up_owned_bank(bank, num_households, CONFIG.random_seed, CONFIG.payment_loan_guarantee_share)
 
     economy = Economy(
         households=households,

@@ -64,6 +64,7 @@ from utils.category_utils import build_good_category_lookup
 from food_credit import WEEKLY_GRANT, eligible_count, fund_basket, goods_quotes, select_recipients
 from inflation import ConsumerPriceIndex, WageReview
 from firm_research import PROJECT_MODELS, RESEARCH_CATEGORIES, ResearchState, sample_entry_quality
+from owned_bank import close_bank_week
 from payments import PaymentBook, MONEY_EPS, proportional
 from service_space_investment import SERVICE_INFRASTRUCTURE_TERM_TICKS, evaluate_recurring_overflow
 from household_liquidity import (
@@ -3471,6 +3472,7 @@ class Economy:
         if self.bank is not None:
             self._update_credit_scores()
             self.bank.cleanup_settled_loans()
+            close_bank_week(self)
 
         # Phase 11.5: Government discretionary spending (infrastructure, technology, social, bonds)
         # These investments are "abstract" quality improvements that don't directly go to agents,
@@ -3594,6 +3596,7 @@ class Economy:
             + self.last_tick_gov_public_works_capitalization
             + self.last_tick_gov_post_warmup_stimulus
             + self.government.last_tick_debt_interest
+            + (self.bank.last_tick_guarantee_received if self.bank is not None else 0.0)
         )
         self._update_budget_pressure(tick_revenue, tick_spending)
 
@@ -6405,6 +6408,8 @@ class Economy:
                     self.bank.last_tick_repayments += paid
                     self.bank.loan_loss_provision += max(0.0, due - paid)
                     self.bank.last_tick_defaults += max(0.0, due - paid)
+                    self.bank.mortgages_held = max(0.0, self.bank.mortgages_held - claim.principal_remaining)
+                    self.bank.book_profit(paid - claim.principal_remaining)
                 claim.principal_remaining = 0.0
             else:
                 firm.cash_balance -= paid
@@ -7018,6 +7023,9 @@ class Economy:
     ) -> float:
         """Try bank first, then government-backed bank loan, then direct government loan.
 
+        An owned bank ends that list earlier: bank first, then a bank loan the town
+        hall partly guarantees. The town hall does not lend its own cash there.
+
         Returns the amount credited to the firm (0.0 when no channel lends). A
         legacy bank loan can fund less than ``amount`` (the leverage ceiling).
         This is the central bank-first/govt-fallback pattern used by all loan
@@ -7049,6 +7057,19 @@ class Economy:
                     if claim is not None:
                         firm.cash_balance += amount
                         return amount
+                if bank.owner_household_ids:
+                    # The town hall backs the loan instead of lending its own cash.
+                    share = bank.guarantee_share
+                    if share <= 0.0:
+                        return 0.0
+                    rate = bank._risk_adjusted_rate(
+                        bank.get_firm_credit_score(firm.firm_id), spread, guarantee_share=share)
+                    claim = originate_v2(self, "firm", firm.firm_id, amount, rate, term_ticks,
+                                         purpose, funder="bank", guarantee_share=share)
+                    if claim is None:
+                        return 0.0
+                    firm.cash_balance += amount
+                    return amount
             # Direct treasury claim stays outside the registered bank book.
             if self._payment_free_treasury_cash() + MONEY_EPS < amount:
                 return 0.0
@@ -7290,7 +7311,8 @@ class Economy:
 
         # Originate the loan.
         score = bank.get_firm_credit_score(firm.firm_id) if bank is not None else 1.0
-        rate = float(cfg.long_term_capital_annual_rate) + (1.0 - score) * 0.02
+        rate = (bank._risk_adjusted_rate(score) if bank is not None and bank.owner_household_ids
+                else float(cfg.long_term_capital_annual_rate) + (1.0 - score) * 0.02)
         project_cost = loan_amount
         borrowed = loan_amount
         if category == "services" and self.payment_sequence != "legacy":
@@ -7431,6 +7453,8 @@ class Economy:
                 firm.cash_balance -= actual_due
                 bank.cash_reserves += actual_due
                 bank.last_tick_interest_income += interest
+                bank.book_profit(interest)
+                bank.mortgages_held = max(0.0, bank.mortgages_held - principal_portion)
                 loan.principal_remaining = max(0.0, loan.principal_remaining - principal_portion)
                 loan.ticks_remaining -= 1
                 if self.payment_sequence != "legacy":
@@ -7879,7 +7903,7 @@ class Economy:
                 continue
 
             amount = hh.consumption_loan_amount
-            rate = bank.base_interest_rate + (1.0 - score) * 0.06
+            rate = bank._risk_adjusted_rate(score, spread=0.06)
             term_ticks = 26  # 6 months
 
             if bank.lendable_cash >= amount:
@@ -9331,7 +9355,7 @@ class Economy:
 
             # High leverage warning (O(1) lookup instead of O(loans) scan)
             existing_debt = firm_debt_map.get(fid, 0.0)
-            if existing_debt > 3.0 * max(firm.trailing_revenue_12t, 1.0):
+            if existing_debt > bank.firm_debt_cap_weeks * max(firm.trailing_revenue_12t, 1.0):
                 bank.update_firm_credit_score(fid, -0.02)
 
         for hh in self.households:
@@ -9901,6 +9925,8 @@ class Economy:
             metrics["bank_repayments_this_tick"] = bank.last_tick_repayments
             metrics["bank_deposit_interest_this_tick"] = bank.last_tick_deposit_interest_paid
             metrics["bank_interest_income_this_tick"] = bank.last_tick_interest_income
+            metrics["bank_owner_payout_this_tick"] = bank.last_tick_owner_payout
+            metrics["bank_guarantees_received_this_tick"] = bank.last_tick_guarantee_received
             metrics["bank_reserve_ratio_actual"] = (
                 bank.cash_reserves / max(bank.total_deposits, 1.0)
             )
