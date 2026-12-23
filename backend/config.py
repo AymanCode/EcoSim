@@ -129,6 +129,27 @@ class HouseholdBehaviorConfig:
     food_before_services: bool = True
     count_bank_savings: bool = True
 
+    # personal_cushion (income_first shopping only; off: identical to before).
+    #   Each household saves toward its own cushion, in weeks of its own minimum
+    #   food and rent, and spends by where it stands against it. See
+    #   household_cushion.py. It replaces the income-share budget below there,
+    #   including crisis_mpc_boost, which raised everyone's spending above 25%
+    #   unemployment. Ranges run from the least to the most cautious or patient
+    #   household. The numbers are simulator choices, not measurements.
+    personal_cushion: bool = True
+    cushion_weeks_range: Tuple[float, float] = (1.0, 12.0)  # cushion wanted when nobody is worried
+    cushion_fill_range: Tuple[float, float] = (0.18, 0.45)  # share of income held back, bills included, while the cushion is empty
+    cushion_excess_spend_range: Tuple[float, float] = (0.005, 0.025)  # weekly share of money above the cushion; patient is low
+    cushion_income_drop: float = 0.20  # savings help once income is this far below usual spending
+    cushion_draw_range: Tuple[float, float] = (0.06, 0.12)  # most of the savings used in such a week; patient is low
+    usual_spending_weight: float = 0.05  # how fast a new week changes what a household is used to
+    comfort_tilt: float = 0.40  # services up and food down by this for the greatest comfort lover, reversed for the plainest
+    worry_unemployment_range: Tuple[float, float] = (0.05, 0.50)  # where worry about the level starts and tops out
+    worry_unemployment_rise: float = 0.10  # a rise this large over what people remember tops out worry about the trend
+    worry_memory_weeks: float = 52.0
+    worry_cushion_gain_range: Tuple[float, float] = (0.25, 1.0)  # extra cushion wanted at full worry
+    worry_excess_hold: float = 0.60  # share of excess spending held back at full worry
+
     # Job acceptance (H1 - no job worse than benefits)
     min_job_premium_over_unemployment: float = 1.05  # Jobs must pay 5% more than unemployment benefits
 

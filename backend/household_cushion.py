@@ -1,0 +1,100 @@
+"""Weekly spending on ``income_first`` when each household saves toward its own cushion.
+
+A cushion is measured in weeks of the household's own essentials: minimum food
+plus rent. Three traits that already exist shape it, each read as 0 to 1 across
+its configured range:
+
+- caution (``saving_tendency``): how large a cushion the household wants.
+- patience (``frugality``): how slowly it spends money it does not need.
+- comfort (``quality_lavishness``): services against food (``comfort_shares``).
+
+Worry raises the cushion people want while many are out of work, and more while
+that is getting worse. It never raises spending: a slump can deepen because
+households hold back, and answering that is a job for policy.
+
+Pure functions; ``Economy._cushion_budgets`` gathers the inputs and keeps state.
+"""
+
+from __future__ import annotations
+
+from typing import Any, Dict, Optional, Tuple
+
+import numpy as np
+
+
+def _between(low_high: Tuple[float, float], position: np.ndarray) -> np.ndarray:
+    low, high = low_high
+    return low + (high - low) * position
+
+
+def trait_position(values: np.ndarray, low_high: Tuple[float, float]) -> np.ndarray:
+    """Where each value sits in its configured range, from 0 to 1 (0.5 for an empty range)."""
+    low, high = sorted(low_high)
+    if high <= low:
+        return np.full(len(values), 0.5)
+    return np.clip((values - low) / (high - low), 0.0, 1.0)
+
+
+def comfort_shares(shares: Dict[str, float], comfort: float, tilt: float) -> Dict[str, float]:
+    """Budget shares without housing, tilted to services for comfort lovers and to food for plain livers.
+
+    Rent is a bill and has already been paid, so the weekly shop sets nothing aside for it.
+    """
+    lean = tilt * (2.0 * comfort - 1.0)
+    factor = {"food": 1.0 - lean, "services": 1.0 + lean, "housing": 0.0}
+    tilted = {cat: share * factor.get(cat, 1.0) for cat, share in shares.items()}
+    total = sum(tilted.values())
+    return {cat: share / total for cat, share in tilted.items() if share > 0.0} if total > 0.0 else {}
+
+
+def worry_level(unemployment: float, last_year: float, cfg: Any) -> float:
+    """Worry about work, 0 to 1: half from how many are out of work, half from how fast that is rising."""
+    calm, dire = cfg.worry_unemployment_range
+    level = (unemployment - calm) / (dire - calm)
+    rise = (unemployment - last_year) / cfg.worry_unemployment_rise
+    return 0.5 * min(1.0, max(0.0, level)) + 0.5 * min(1.0, max(0.0, rise))
+
+
+def cushion_budgets(
+    *,
+    income: np.ndarray,
+    savings: np.ndarray,
+    essentials: np.ndarray,
+    min_food_cost: np.ndarray,
+    usual_spending: Optional[np.ndarray],
+    caution: np.ndarray,
+    patience: np.ndarray,
+    worry: float,
+    cfg: Any,
+) -> np.ndarray:
+    """Money each household takes to the shops this week.
+
+    ``income`` is this week's pay and benefits, and ``savings`` is everything
+    else it can reach once this week's bills are covered. Bills are paid from
+    the money a household does not take to the shops, so its savings only grow
+    when it holds back more than its bills.
+    ``usual_spending`` is NaN for a household with no history.
+
+    - Below its cushion, a household holds back part of ``income``, less as the cushion fills.
+    - Above it, it spends ``income`` and a small part of the excess.
+    - When income falls well short of its usual spending, savings cover part of the gap.
+    - Minimum food comes first, from savings if needed.
+    """
+    target = _between(cfg.cushion_weeks_range, caution)
+    target = target * (1.0 + worry * _between(cfg.worry_cushion_gain_range, caution))
+    weeks = savings / np.maximum(essentials, 1e-6)
+
+    gap = np.clip((target - weeks) / target, 0.0, 1.0)
+    hold_back = _between(cfg.cushion_fill_range, caution) * gap
+    slow, fast = cfg.cushion_excess_spend_range
+    excess = np.maximum(0.0, weeks - target) * essentials
+    excess_spend = excess * (fast - (fast - slow) * patience) * (1.0 - cfg.worry_excess_hold * worry)
+    budget = income * (1.0 - hold_back) + excess_spend
+
+    if usual_spending is not None:
+        usual = np.nan_to_num(usual_spending, nan=0.0)
+        slow, fast = cfg.cushion_draw_range
+        draw = np.minimum(np.maximum(0.0, usual - budget), savings * (fast - (fast - slow) * patience))
+        budget = budget + np.where(income < (1.0 - cfg.cushion_income_drop) * usual, draw, 0.0)
+
+    return np.minimum(np.maximum(budget, min_food_cost), income + savings)

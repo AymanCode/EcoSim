@@ -4,6 +4,18 @@ Notable changes and decisions for EcoSim, newest first. The project does not use
 
 ## Unreleased
 
+### 2026-12-23: Households save toward their own cushion and hold back in bad times
+
+On `income_first`, each household now aims for a cushion of its own, from 1 week of its minimum food and rent for the most carefree to 12 for the most careful. Its existing traits decide how large the cushion is (`saving_tendency`), how slowly spare money is spent (`frugality`) and how it leans between services and food (`quality_lavishness`). While many people are out of work, or while that is getting worse, households want a larger cushion and spend less. The weekly shop also stops setting money aside for housing, because rent is already paid as a bill.
+
+This replaces the rule that raised everyone's spending above 25% unemployment (`crisis_mpc_boost`), which was on almost all the time and hid personality. I want households to act like people and to leave reviving demand to government policy, so slumps can deepen until policy answers them.
+
+`households.personal_cushion=False` restores the previous budgets exactly. `income_late` and `legacy` are unchanged. See [Household Cushions](docs/SIMULATION.md#household-cushions).
+
+Twenty-four paired towns (seeds 42-65, 1,000 households, 520 weeks). By weeks 417-520 the careful third of steady workers held 6.3 weeks of food and rent and the carefree third 0.8, against 1.2 and 1.0 before. Unemployment rose from 41.0% to 43.2% over weeks 209-312 and fell from 37.2% to 34.3% over weeks 417-520. Government ran out of cash in 6 of 24 towns by week 520, against 3 before.
+
+I first charged bills to income before savings. Carefree households then kept about 15 weeks of savings, because money left from the start of the run drained too slowly, so bills come out of the money a household holds back instead.
+
 ### 2026-12-23: A bank that families own and that lends for profit
 
 On the payment sequences the bank now has three owner families, starts with $700 per household instead of $1,500, and pays its profit out each week after savers, running costs and past losses. Lending rates cover funding, costs and the borrower's risk, where the base rate used to stay at 3%. Firms ask the bank first. When it refuses, it can lend with the town hall covering 80% of lost principal, and this replaces direct town hall loans. Housing mortgages now count as bank assets instead of disappearing from its books.

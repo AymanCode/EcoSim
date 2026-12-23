@@ -69,7 +69,7 @@ The authoritative lifecycle is `Economy.step()` in [`backend/economy.py`](../bac
 10. Labor matching runs through the configured matcher, records hire/layoff events, and records failed-hiring regime events.
 11. Firms and households apply labor outcomes; firm rosters are synchronized with household employment state.
 12. Firms produce goods/services and update expected sales.
-13. Household wages/CEO pay, progressive wage tax and benefits settle once. Existing capital-investment proceeds reach households. Households plan shopping from actual take-home receipts and current liquidity, then withdraw accessible deposits. Performance mode reuses seller choices while refreshing monetary budgets every week. Within the budget, the money for minimum food at the mean posted Food price goes to food before tastes split the rest; on `income_first`, tastes split the budget and `CONFIG.households.food_before_services` (default on) raises food to the minimum only for households the split would leave short; `income_late` splits by taste alone.
+13. Household wages/CEO pay, progressive wage tax and benefits settle once. Existing capital-investment proceeds reach households. Households plan shopping from actual take-home receipts and current liquidity, then withdraw accessible deposits. On `income_first`, `CONFIG.households.personal_cushion` (default on) sets the size of that budget: see [Household Cushions](#household-cushions). Performance mode reuses seller choices while refreshing monetary budgets every week. Within the budget, the money for minimum food at the mean posted Food price goes to food before tastes split the rest; on `income_first`, tastes split the budget and `CONFIG.households.food_before_services` (default on) raises food to the minimum only for households the split would leave short; `income_late` splits by taste alone.
 14. Food, Services, and tradable goods clear through the goods market.
 15. Services firms may expand employee-slot infrastructure; bank-backed service infrastructure loans may be offered.
 16. Housing rental market clears, repairs apply, housing firms consider unit expansion, and bank-backed housing expansion loans may be offered.
@@ -239,6 +239,20 @@ Current bank-integrated paths include:
 These default, cost and margin numbers are simulator choices, not measurements.
 
 The engine keeps fallback paths for runs where `bank` is `None`.
+
+## Household Cushions
+
+On `income_first`, each household saves toward its own cushion, measured in weeks of its own minimum food and rent (`backend/household_cushion.py`, `CONFIG.households.personal_cushion`, on by default). Rent and loan payments come out of the money it does not take to the shops, so savings grow only when it holds back more than its bills.
+
+- **Below the cushion:** part of the week's income is held back, less as the cushion fills. A carefree household holds back less than its rent, so it lives week to week.
+- **Above it:** the household shops with its whole income and a small weekly share of the excess, and its bills draw the excess down.
+- **When income drops** more than 20% below its usual spending, savings cover part of the gap.
+- **Minimum food** always comes first, from savings if needed.
+- **Worry** raises the cushion people want. Half of it follows how many are out of work, half how fast that has risen over the past year. It lasts as long as unemployment stays high, and it never raises spending, so a slump can deepen. Reviving demand is left to government policy.
+
+Traits a household already has decide the details: `saving_tendency` sets the size of the cushion (1 to 12 weeks when nobody is worried), `frugality` how slowly spare money is spent, and `quality_lavishness` the lean between services and food. The weekly shop no longer sets aside a share for housing, because rent has already been paid as a bill.
+
+This replaces the income-share budget there, including `crisis_mpc_boost`, which raised everyone's spending above 25% unemployment. With the switch off, and on the other payment sequences, budgets are as before. The ranges are simulator choices, not measurements.
 
 ## LLM Government
 
