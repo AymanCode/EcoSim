@@ -283,3 +283,23 @@ def test_without_own_job_worry_everyone_shares_the_towns_worry():
         assert economy._worry(0.3) == 0.3
         economy._remember_shop({}, 0.10)
     assert all(h.weeks_in_job is None for h in economy.households) and economy._layoff_weeks == {}
+
+
+def test_a_new_firm_with_a_closed_firms_number_is_a_new_job():
+    economy = _live_town("income_first", True, weeks=0)
+    with use_config(clone_config()):
+        firm = economy.firms[0]
+        economy.government.baseline_firm_ids.clear()  # public firms never close
+        worker, others = economy.households[0], economy.households[1:]
+        for household in others:
+            household.employer_id = None
+        worker.employer_id, firm.employees = firm.firm_id, [worker.household_id]
+        _shop_week(economy)
+        economy._layoff_weeks[firm.firm_id] = economy.current_tick
+        firm.cash_balance, firm.zero_cash_streak = -1e6, 10_000
+        economy._handle_firm_exits()
+        assert firm not in economy.firms and worker.employer_id is None
+
+        worker.employer_id = firm.firm_id  # hired by the next firm to get this number
+        weeks, layoff_weeks = economy._job_news()
+    assert weeks[0] == 0.0 and layoff_weeks == {}

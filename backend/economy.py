@@ -6709,11 +6709,17 @@ class Economy:
                     if firm.firm_id in exiting_housing:
                         firm.current_tenants.clear()
                         firm.rent_arrears_receivable_by_tenant.clear()
+        exited = {firm.firm_id for firm in firms_to_remove}
+        if exited:
+            for household in self.households:
+                if household.shop_employer_id in exited:
+                    household.shop_employer_id = None
         # Remove bankrupt firms
         for firm in firms_to_remove:
             # IDs can be reused by entry. A replacement is a new seller/employer.
             self.consumer_prices.previous_quotes.pop((firm.firm_id, (firm.good_category or "").lower()), None)
             self.wage_reviews.pop(firm.firm_id, None)
+            self._layoff_weeks.pop(firm.firm_id, None)
             if self.payment_sequence != "legacy":
                 from payment_projects import cancel_payment_projects_for_exit
                 cancel_payment_projects_for_exit(self, firm)
