@@ -12,7 +12,7 @@ I picked time in the job and layoffs among coworkers because they predicted job 
 
 The effect is meant to be modest. With six weeks saved and $50 of pay, a household of average caution takes $44 to the shops in its first week and $47 once settled. That 6% gap is close to the 6.4% that [Benito (2006)](https://ideas.repec.org/a/oup/oxecpp/v58y2006i1p157-181.html) estimates between the safest and least safe jobs in Britain. Households with little saved barely change, because they already hold back all they can.
 
-Twenty-four paired towns (seeds 42-65, 1,000 households, 520 weeks) stayed about the same overall. Unemployment went from 43.2% to 43.8% over weeks 209-312 and from 34.3% to 33.5% over weeks 417-520. The careful third saved about half a week less. By week 520, 6 towns had 50 or more households without a home, against 4 before.
+Twenty-four paired towns (seeds 42-65, 1,000 households, 520 weeks) stayed about the same overall. Unemployment went from 43.2% to 43.8% over weeks 209-312 and from 34.3% to 33.5% over weeks 417-520. The careful third saved about half a week less. More households lost their homes late in the runs: over weeks 417-520, 941 of 1,000 were housed against 951, and 6 towns ended with 50 or more households without a home, against 4 before.
 
 `households.own_job_worry=False` restores the previous budgets exactly. `income_late` and `legacy` are unchanged. See [Household Cushions](docs/SIMULATION.md#household-cushions).
 
