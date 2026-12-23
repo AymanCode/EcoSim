@@ -1475,6 +1475,12 @@ class Economy:
         precomputed_fractions = static_traits["precomputed_fractions"]
         # The live legacy decision buys minimum food before splitting by preference.
         min_food_first = settled_income and self.payment_sequence == "legacy"
+        # The live income_first decision splits by preference, then tops food up to
+        # the minimum for households the split would leave short.
+        top_up_min_food = (
+            settled_income and self.payment_sequence == "income_first"
+            and CONFIG.households.food_before_services
+        )
         # Food first, then the visit (healthcare_food_first_reserve): a household
         # with a queued visit to pay for buys minimum food first on every
         # payment sequence, so the visit's hold-back never comes out of food.
@@ -1612,6 +1618,12 @@ class Economy:
                 fund_basket(household, household_consumption_plans[household.household_id],
                             float(budgets[idx]), food_credit, credit_quotes,
                             CONFIG.households.food_health_high_threshold)
+            if top_up_min_food:
+                # After food credit, which may already have covered the minimum.
+                plan = household_consumption_plans[household.household_id]
+                plan["planned_purchases"] = household._top_up_minimum_food(
+                    plan["planned_purchases"], plan["budget"], category_array_cache,
+                )
         return household_consumption_plans
 
     def _apply_cached_consumption_plans(self) -> Dict[int, Dict]:

@@ -39,6 +39,7 @@ import numpy as np
 
 from config import CONFIG
 from firm_research import PROJECT_MODELS, RESEARCH_CATEGORIES, ResearchBudget, ResearchState
+from household_liquidity import accessible_liquidity
 from policy_schema import (
     ORDERED_LEVERS as POLICY_ORDERED_LEVERS, SIMPLE_ENUM_LEVERS, TAX_LIMITS, VALID_LEVERS,
     normalize_food_credit_budget,
@@ -1305,6 +1306,64 @@ class HouseholdAgent(AgentMixin):
 
         return planned
 
+    def _top_up_minimum_food(
+        self,
+        planned: Dict[int, float],
+        budget: float,
+        category_array_cache: Dict[str, Dict[str, object]],
+    ) -> Dict[int, float]:
+        """
+        Raise a planned basket to ``min_food_per_tick`` units of food, or as close as the budget allows.
+
+        A basket that already covers the minimum is returned untouched, and so
+        is one with no known Food shop to buy from. Otherwise the household buys
+        more from the Food shops it already chose, in the same proportions (from
+        the cheapest shop it knows if it chose none), paid for with money the
+        basket left unspent, then the housing share, then services. The basket
+        never costs more than ``budget``.
+        """
+        food = category_array_cache.get("food")
+        if food is None:
+            return planned
+        shop_ids, shop_prices, _ = self._filter_category_arrays_to_awareness_pool("food", food)
+        if shop_ids.size == 0:
+            return planned
+        price_of = dict(zip(shop_ids.tolist(), shop_prices.tolist()))
+        chosen = {firm_id: qty for firm_id, qty in planned.items() if firm_id in price_of and qty > 0.0}
+        food_units = sum(chosen.values())
+        missing = self.min_food_per_tick - food_units
+        if missing <= 0.0:
+            return planned
+
+        food_cost = sum(qty * price_of[firm_id] for firm_id, qty in chosen.items())
+        other_costs = {}
+        for category in ("housing", "services"):
+            arrays = category_array_cache.get(category)
+            prices = dict(zip(arrays["firm_ids"].tolist(), arrays["prices"].tolist())) if arrays else {}
+            other_costs[category] = {
+                firm_id: qty * prices[firm_id] for firm_id, qty in planned.items() if firm_id in prices
+            }
+        if food_units <= 0.0:
+            chosen, food_units = {int(shop_ids[int(shop_prices.argmin())]): 1.0}, 1.0
+        price = sum(qty * price_of[firm_id] for firm_id, qty in chosen.items()) / food_units
+        extra = min(missing * price, max(0.0, budget - food_cost))
+        if extra <= 0.0:
+            return planned
+
+        topped_up = dict(planned)
+        to_free = extra - max(0.0, budget - food_cost - sum(sum(c.values()) for c in other_costs.values()))
+        for costs in other_costs.values():
+            cost = sum(costs.values())
+            if to_free <= 0.0 or cost <= 0.0:
+                continue
+            freed = min(to_free, cost)
+            for firm_id in costs:
+                topped_up[firm_id] *= 1.0 - freed / cost
+            to_free -= freed
+        for firm_id, qty in chosen.items():
+            topped_up[firm_id] = topped_up.get(firm_id, 0.0) + extra / price * qty / food_units
+        return topped_up
+
     # -------------------------------------------------------------------------
     # Section: HouseholdAgent employment and consumption planning
     # -------------------------------------------------------------------------
@@ -1408,6 +1467,16 @@ class HouseholdAgent(AgentMixin):
             "medical_loan_bank_serviced": self.medical_loan_bank_serviced,
         }
 
+    def _money_within_reach(self) -> float:
+        """Money this household weighs when deciding to borrow or to look for work.
+
+        On ``income_first`` with ``count_bank_savings`` on, this is cash plus the
+        deposits the bank would pay out this week; otherwise cash alone.
+        """
+        if CONFIG.payment_sequence == "income_first" and CONFIG.households.count_bank_savings:
+            return accessible_liquidity(self.cash_balance, self.bank_deposit)
+        return self.cash_balance
+
     def plan_labor_supply(
         self,
         unemployment_benefit: float = 0.0,
@@ -1457,10 +1526,11 @@ class HouseholdAgent(AgentMixin):
         # any positive wage.
         desperation = 0.0
 
-        # Cash desperation: ramps from 0→1 as cash drops below 2× living cost
+        # Money desperation: ramps from 0→1 as money within reach drops below 2× living cost
+        money = self._money_within_reach()
         cash_threshold = living_cost * 2.0
-        if self.cash_balance < cash_threshold:
-            desperation += 1.0 - max(0.0, self.cash_balance / max(1.0, cash_threshold))
+        if money < cash_threshold:
+            desperation += 1.0 - max(0.0, money / max(1.0, cash_threshold))
 
         # Health desperation: sick people can't be picky
         if self.health < 0.5:
@@ -1507,8 +1577,8 @@ class HouseholdAgent(AgentMixin):
         # Absolute floor: never go below $1 (any job beats no job)
         reservation_wage_for_tick = max(1.0, reservation_wage_for_tick)
 
-        # Search if unemployed or if cash stress is severe.
-        searching_for_job = (not self.is_employed) or (self.cash_balance < living_cost)
+        # Search if unemployed or if money stress is severe.
+        searching_for_job = (not self.is_employed) or (money < living_cost)
 
         posted_wage_signal = mean_posted_wage
         if (
@@ -1563,16 +1633,16 @@ class HouseholdAgent(AgentMixin):
             self.job_search_cooldown = 52 + rng.randint(-5, 5)
 
     def maybe_request_consumption_loan(self, bank: Optional["BankAgent"] = None) -> None:
-        """Fix 25: Request a small consumption loan if cash is critically low.
+        """Fix 25: Request a small consumption loan if money within reach is critically low.
 
-        Conditions: cash below subsistence, credit score >= 0.4, total
+        Conditions: money within reach (see ``_money_within_reach``) below subsistence, credit score >= 0.4, total
         consumption debt < 4× weekly wage.  Sets needs_consumption_loan and
         consumption_loan_amount flags for processing by the economy.
         """
         self.needs_consumption_loan = False
         self.consumption_loan_amount = 0.0
 
-        if self.cash_balance >= self.subsistence_min_cash:
+        if self._money_within_reach() >= self.subsistence_min_cash:
             return
         if bank is None:
             return
