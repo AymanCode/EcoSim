@@ -157,6 +157,12 @@ class HouseholdBehaviorConfig:
     layoff_share: float = 0.05  # coworkers lost in one week that make the rest worry
     layoff_worry_weeks: int = 13  # how long that worry lasts
     layoff_worry: float = 0.40  # least own-job worry while it lasts
+    # trade_down (part of personal_cushion; off: seller choice ignores savings).
+    #   The emptier its cushion, the more a household picks Food and Services
+    #   sellers by price and the less by quality.
+    trade_down: bool = True
+    trade_down_price_weight: float = 5.0  # extra weight on price against the median, times price_sensitivity, with no cushion
+    trade_down_quality_drop: float = 0.50  # share of the taste for quality given up with no cushion
 
     # Job acceptance (H1 - no job worse than benefits)
     min_job_premium_over_unemployment: float = 1.05  # Jobs must pay 5% more than unemployment benefits
@@ -331,6 +337,11 @@ class HouseholdBehaviorConfig:
     food_health_decay_offset_share: float = 0.40
     service_happiness_base_boost_range: Tuple[float, float] = (0.006, 0.014)
     healthcare_preference_range: Tuple[float, float] = (0.8, 1.2)
+    # care_attitude (income_first only; off: everyone is equally willing to go).
+    #   healthcare_preference decides how readily a household with a visit due
+    #   goes this week. Someone at or below their critical health goes at once.
+    care_attitude: bool = True
+    care_slowest_share: float = 0.30  # weekly chance of going for the least willing, as a share of the most willing's
     # Healthcare is modeled as a non-storable service (visits), not an inventory good.
     health_recovery_per_medical_unit: float = 0.02  # Legacy fallback for old paths
     healthcare_visit_base_heal: float = 0.18
