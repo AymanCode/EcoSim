@@ -4,6 +4,18 @@ Notable changes and decisions for EcoSim, newest first. The project does not use
 
 ## Unreleased
 
+### 2026-12-23: Households worry about their own job, not only the town
+
+On `income_first`, half of a household's worry now comes from its own job. Someone out of work or just hired worries the most, the worry fades over a year in the job, and it returns for 13 weeks when 5% or more of the coworkers are let go. The other half still follows the town. Before this, a worker with ten safe years and one hired last week held back the same amount.
+
+I picked time in the job and layoffs among coworkers because they predicted job loss in two test towns: 32-43% of workers in their first 13 weeks lost the job within the next 13, against 3% after a year. Being owed pay did not, since about 9 in 10 workers are owed some.
+
+The effect is meant to be modest. With six weeks saved and $50 of pay, a household of average caution takes $44 to the shops in its first week and $47 once settled. That 6% gap is close to the 6.4% that [Benito (2006)](https://ideas.repec.org/a/oup/oxecpp/v58y2006i1p157-181.html) estimates between the safest and least safe jobs in Britain. Households with little saved barely change, because they already hold back all they can.
+
+Twenty-four paired towns (seeds 42-65, 1,000 households, 520 weeks) stayed about the same overall. Unemployment went from 43.2% to 43.8% over weeks 209-312 and from 34.3% to 33.5% over weeks 417-520. The careful third saved about half a week less. More households lost their homes late in the runs: over weeks 417-520, 941 of 1,000 were housed against 951, and 6 towns ended with 50 or more households without a home, against 4 before.
+
+`households.own_job_worry=False` restores the previous budgets exactly. `income_late` and `legacy` are unchanged. See [Household Cushions](docs/SIMULATION.md#household-cushions).
+
 ### 2026-12-23: Households save toward their own cushion and hold back in bad times
 
 On `income_first`, each household now aims for a cushion of its own, from 1 week of its minimum food and rent for the most carefree to 12 for the most careful. Its existing traits decide how large the cushion is (`saving_tendency`), how slowly spare money is spent (`frugality`) and how it leans between services and food (`quality_lavishness`). While many people are out of work, or while that is getting worse, households want a larger cushion and spend less. The weekly shop also stops setting money aside for housing, because rent is already paid as a bill.

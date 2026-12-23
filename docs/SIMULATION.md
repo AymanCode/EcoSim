@@ -248,7 +248,7 @@ On `income_first`, each household saves toward its own cushion, measured in week
 - **Above it:** the household shops with its whole income and a small weekly share of the excess, and its bills draw the excess down.
 - **When income drops** more than 20% below its usual spending, savings cover part of the gap.
 - **Minimum food** always comes first, from savings if needed.
-- **Worry** raises the cushion people want. Half of it follows how many are out of work, half how fast that has risen over the past year. It lasts as long as unemployment stays high, and it never raises spending, so a slump can deepen. Reviving demand is left to government policy.
+- **Worry** raises the cushion people want and slows how fast they spend what is above it. The town's part follows how many are out of work and how fast that has risen over the past year, in equal halves. With `CONFIG.households.own_job_worry` (default on), it is only half of a household's worry. The other half is the risk to its own job: full when out of work or just hired, fading to nothing over a year in the job, and at least 0.4 for 13 weeks after an employer loses 5% or more of its workers in a week. Moving straight to another employer starts the year again but is not counted as a layoff. Worry lasts as long as unemployment stays high, and it never raises spending, so a slump can deepen. Reviving demand is left to government policy.
 
 Traits a household already has decide the details: `saving_tendency` sets the size of the cushion (1 to 12 weeks when nobody is worried), `frugality` how slowly spare money is spent, and `quality_lavishness` the lean between services and food. The weekly shop no longer sets aside a share for housing, because rent has already been paid as a bill.
 

@@ -35,8 +35,8 @@ import logging
 import os
 import random
 from dataclasses import asdict, dataclass, fields
-from collections import deque
-from typing import TYPE_CHECKING, Dict, List, Tuple, Optional
+from collections import defaultdict, deque
+from typing import TYPE_CHECKING, Dict, List, Tuple, Optional, Union
 
 from config import CONFIG, get_config
 from fiscal_guards import (
@@ -63,7 +63,7 @@ from agents import (
 from utils.category_utils import build_good_category_lookup
 from food_credit import WEEKLY_GRANT, eligible_count, fund_basket, goods_quotes, select_recipients
 from inflation import ConsumerPriceIndex, WageReview
-from household_cushion import comfort_shares, cushion_budgets, trait_position, worry_level
+from household_cushion import comfort_shares, cushion_budgets, own_job_worry, trait_position, worry_level
 from firm_research import PROJECT_MODELS, RESEARCH_CATEGORIES, ResearchState, sample_entry_quality
 from owned_bank import close_bank_week
 from payments import PaymentBook, MONEY_EPS, proportional
@@ -292,6 +292,8 @@ class Economy:
         self._household_static_traits_cache: Optional[Tuple[List[HouseholdAgent], int, bool, Dict[str, object]]] = None
         # personal_cushion: unemployment as households remember it over about a year.
         self._remembered_unemployment: Optional[float] = None
+        # own_job_worry: the last week each firm lost a noticeable share of its workers, by firm ID.
+        self._layoff_weeks: Dict[int, int] = {}
 
         # Cache wage percentiles to avoid repeated sorting
         self.cached_wage_percentiles: Tuple[float, float, float] = (0.0, 0.0, 0.0)  # low, mid, high
@@ -1299,11 +1301,53 @@ class Economy:
             income=income, savings=reachable - income,
             essentials=food_need * median_price("food") + rent, min_food_cost=self._min_food_cost(),
             usual_spending=usual, caution=traits["caution"], patience=traits["patience"],
-            worry=worry_level(unemployment_rate, remembered, cfg), cfg=cfg,
+            worry=self._worry(worry_level(unemployment_rate, remembered, cfg)), cfg=cfg,
         )
 
+    def _worry(self, town: float) -> Union[float, np.ndarray]:
+        """The town's worry, or each household's own mix of it and the risk to its job (``own_job_worry``)."""
+        cfg = CONFIG.households
+        if not cfg.own_job_worry:
+            return town
+        weeks_in_job, layoff_weeks = self._job_news()
+        let_go = np.array([h.employer_id in layoff_weeks for h in self.households], dtype=bool)
+        share = cfg.own_job_worry_share
+        return (1.0 - share) * town + share * own_job_worry(weeks_in_job, let_go, cfg)
+
+    def _job_news(self) -> Tuple[np.ndarray, Dict[int, int]]:
+        """Weeks each household has been in its job, and recent layoff weeks by firm, as of this shop.
+
+        Compares jobs now with those at the last shop and reads only;
+        ``_remember_shop`` stores the result. A worker who moves straight to
+        another employer is not a layoff. Jobs held at the first shop count as settled.
+        """
+        cfg = CONFIG.households
+        weeks = np.zeros(len(self.households), dtype=np.float64)
+        workers: Dict[int, int] = defaultdict(int)
+        lost: Dict[int, int] = defaultdict(int)
+        for index, household in enumerate(self.households):
+            before, now = household.shop_employer_id, household.employer_id
+            if before is not None:
+                workers[before] += 1
+                if now is None:
+                    lost[before] += 1
+            if now is not None:
+                if household.weeks_in_job is None:
+                    weeks[index] = cfg.job_settle_weeks
+                elif now == before:
+                    weeks[index] = household.weeks_in_job + 1.0
+                # A job new this week starts at zero.
+        layoff_weeks = {
+            firm_id: week for firm_id, week in self._layoff_weeks.items()
+            if self.current_tick - week <= cfg.layoff_worry_weeks
+        }
+        for firm_id, count in lost.items():
+            if count / workers[firm_id] >= cfg.layoff_share:
+                layoff_weeks[firm_id] = self.current_tick
+        return weeks, layoff_weeks
+
     def _remember_shop(self, plans: Dict[int, Dict], unemployment_rate: float) -> None:
-        """Update what each household is used to spending and how bad work has been lately.
+        """Update what each household is used to spending, its time in its job and how bad work has been lately.
 
         Once a week, from the plans actually used, so a week that reuses cached
         plans counts too.
@@ -1313,6 +1357,10 @@ class Economy:
         if remembered is None:
             remembered = unemployment_rate
         self._remembered_unemployment = remembered + (unemployment_rate - remembered) / cfg.worry_memory_weeks
+        if cfg.own_job_worry:
+            weeks_in_job, self._layoff_weeks = self._job_news()
+            for household, weeks in zip(self.households, weeks_in_job.tolist()):
+                household.shop_employer_id, household.weeks_in_job = household.employer_id, weeks
         weight = cfg.usual_spending_weight
         for household in self.households:
             plan = plans.get(household.household_id)
@@ -6661,11 +6709,17 @@ class Economy:
                     if firm.firm_id in exiting_housing:
                         firm.current_tenants.clear()
                         firm.rent_arrears_receivable_by_tenant.clear()
+        exited = {firm.firm_id for firm in firms_to_remove}
+        if exited:
+            for household in self.households:
+                if household.shop_employer_id in exited:
+                    household.shop_employer_id = None
         # Remove bankrupt firms
         for firm in firms_to_remove:
             # IDs can be reused by entry. A replacement is a new seller/employer.
             self.consumer_prices.previous_quotes.pop((firm.firm_id, (firm.good_category or "").lower()), None)
             self.wage_reviews.pop(firm.firm_id, None)
+            self._layoff_weeks.pop(firm.firm_id, None)
             if self.payment_sequence != "legacy":
                 from payment_projects import cancel_payment_projects_for_exit
                 cancel_payment_projects_for_exit(self, firm)

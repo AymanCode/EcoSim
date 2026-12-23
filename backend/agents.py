@@ -265,6 +265,8 @@ class HouseholdAgent(AgentMixin):
     frugality: Optional[float] = None  # Higher = saves more
     saving_tendency: Optional[float] = None  # Innate thriftiness [0.0, 1.0], initialized randomly in __post_init__
     usual_spending: Optional[float] = None  # Smoothed weekly shopping budget (personal_cushion); None before the first shop
+    shop_employer_id: Optional[int] = None  # Employer at the last weekly shop (own_job_worry)
+    weeks_in_job: Optional[float] = None  # Weekly shops with that employer, 0 out of work; None before the first shop
     household_service_happiness_base_boost: Optional[float] = None
     healthcare_preference: Optional[float] = None
     healthcare_request_base_chance_pct: Optional[float] = None
@@ -1422,6 +1424,8 @@ class HouseholdAgent(AgentMixin):
             "quality_lavishness": self.quality_lavishness,
             "frugality": self.frugality,
             "usual_spending": self.usual_spending,
+            "shop_employer_id": self.shop_employer_id,
+            "weeks_in_job": self.weeks_in_job,
             "household_service_happiness_base_boost": self.household_service_happiness_base_boost,
             "healthcare_urgency_threshold": self.healthcare_urgency_threshold,
             "healthcare_critical_threshold": self.healthcare_critical_threshold,

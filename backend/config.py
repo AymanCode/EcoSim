@@ -149,6 +149,14 @@ class HouseholdBehaviorConfig:
     worry_memory_weeks: float = 52.0
     worry_cushion_gain_range: Tuple[float, float] = (0.25, 1.0)  # extra cushion wanted at full worry
     worry_excess_hold: float = 0.60  # share of excess spending held back at full worry
+    # own_job_worry (part of personal_cushion; off: everyone shares the town's worry).
+    #   A household's worry is part town news and part the risk to its own job.
+    own_job_worry: bool = True
+    own_job_worry_share: float = 0.50  # how much of a household's worry is about its own job
+    job_settle_weeks: float = 52.0  # weeks in a job before a worker feels safe in it
+    layoff_share: float = 0.05  # coworkers lost in one week that make the rest worry
+    layoff_worry_weeks: int = 13  # how long that worry lasts
+    layoff_worry: float = 0.40  # least own-job worry while it lasts
 
     # Job acceptance (H1 - no job worse than benefits)
     min_job_premium_over_unemployment: float = 1.05  # Jobs must pay 5% more than unemployment benefits
