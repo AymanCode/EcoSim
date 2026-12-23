@@ -7170,7 +7170,9 @@ class Economy:
                 if self.payment_sequence != "legacy":
                     self._payment_record_capital_spend(firm, funded, "investment_loan")
                 # Record the rate for future MPK calculations
-                if self.bank is not None:
+                if self.bank is not None and self.bank.owner_household_ids:
+                    firm.current_loan_rate = self.bank.active_loans[-1]["rate"]
+                elif self.bank is not None:
                     score = self.bank.get_firm_credit_score(firm.firm_id)
                     firm.current_loan_rate = self.bank._risk_adjusted_rate(score, 0.04)
 
@@ -9269,6 +9271,9 @@ class Economy:
             0.0,
             float(bank.last_tick_interest_income) - float(bank.min_profit_margin_per_tick),
         )
+        if bank.owner_household_ids:
+            # The rate already follows recent profit; a week without loan income still pays it.
+            budget_for_interest = total_intended
         # Cap by what the bank actually has on hand (cannot pay more than reserves).
         budget_for_interest = min(budget_for_interest, max(0.0, float(bank.cash_reserves)))
         if total_intended > 0.0 and budget_for_interest > 0.0:
@@ -9912,6 +9917,7 @@ class Economy:
             metrics["bank_total_deposits"] = bank.total_deposits
             metrics["bank_total_loans_outstanding"] = bank.total_loans_outstanding
             metrics["bank_public_debt_held"] = bank.public_debt_held
+            metrics["bank_mortgages_held"] = bank.mortgages_held
             metrics["bank_total_assets"] = bank.total_assets
             metrics["bank_equity"] = bank.equity
             metrics["bank_base_interest_rate"] = bank.base_interest_rate

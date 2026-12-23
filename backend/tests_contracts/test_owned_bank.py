@@ -6,7 +6,8 @@ from agents import BankAgent, LoanContract
 from config import SimulationConfig, clone_config, use_config
 from economy import Economy
 from owned_bank import close_bank_week, lending_rate, set_up_owned_bank
-from payment_loans import _write_off, collect_firm_dues
+from payment_loans import _write_off, collect_firm_dues, quoted_annual_rate
+from payment_projects import start_payment_mortgage_project
 from payments import PaymentBook
 from server import SetupConfig
 from sim_setup import build_economy_from_setup
@@ -143,8 +144,64 @@ def test_repayments_and_running_costs_keep_money_constant(world):
     assert collect_firm_dues(ec) > 0.0
     assert bank.undistributed_profit == pytest.approx(bank.last_tick_interest_income)
     close_bank_week(ec)
-    assert bank.last_tick_owner_payout > 0.0
+    interest = bank.last_tick_interest_income
+    cost = 0.01 / 52 * bank.total_loans_outstanding
+    assert bank.last_tick_owner_payout == pytest.approx(interest - cost)
+    assert sum(h.cash_balance for h in ec.households) == pytest.approx(interest - cost)
+    assert bank.equity == pytest.approx(100_000.0)
     assert total_money_with_bank(ec) == pytest.approx(money)
+
+
+def test_savers_are_paid_their_share_even_in_a_week_without_loan_income(world):
+    ec, _, bank = world
+    saver = ec.households[0]
+    saver.bank_deposit = 10_000.0
+    bank.accept_deposit(0, 10_000.0)
+    bank.book_profit(20.0)
+    close_bank_week(ec)
+    bank.reset_tick_telemetry()
+    bank.update_deposit_rate()
+    due = 10_000.0 * bank.deposit_rate / 52
+    cash, equity, money = saver.cash_balance, bank.equity, total_money_with_bank(ec)
+    ec._process_bank_deposits()
+    assert due == pytest.approx(8.0)
+    assert saver.cash_balance - cash == pytest.approx(due)
+    assert bank.equity == pytest.approx(equity - due)
+    assert total_money_with_bank(ec) == pytest.approx(money)
+    close_bank_week(ec)
+    assert bank.undistributed_profit == pytest.approx(-due)
+
+
+def test_rate_cap_holds_after_the_quote_shift(world):
+    ec, _, bank = world
+    bank.base_interest_rate = 0.15
+    ec.config.payment_annual_quote_shift = 0.05
+    assert quoted_annual_rate(ec, bank._risk_adjusted_rate(0.15)) == pytest.approx(0.20)
+
+
+def test_older_loan_loses_only_its_principal(world):
+    ec, _, bank = world
+    loan = bank.originate_loan("firm", 91, 1_000.0, 0.10, 52)
+    loan.update(claim_id="old", funder="bank")
+    _write_off(ec, loan)
+    assert bank.undistributed_profit == pytest.approx(-1_000.0)
+    assert bank.equity == pytest.approx(99_000.0)
+
+
+def test_new_mortgage_and_investment_loan_record_the_owned_bank_rate(world, factory):
+    ec, firm, bank = world
+    landlord = factory.firm(firm_id=92, category="Housing", cash_balance=0.0, price=500.0)
+    landlord.max_rental_units, landlord.current_tenants = 4, [0, 1, 2, 3]
+    landlord.needs_housing_expansion_loan, landlord.housing_expansion_loan_amount = True, 1_000.0
+    ec.firms.append(landlord)
+    ec.firm_lookup[92] = landlord
+    expected = bank._risk_adjusted_rate(0.5)
+    assert start_payment_mortgage_project(ec, landlord)
+    assert landlord.housing_active_loans[0].origination_tick_rate * 52 == pytest.approx(expected)
+    firm.needs_investment_loan, firm.investment_loan_amount = True, 1_000.0
+    ec._offer_investment_loans()
+    assert bank.active_loans[-1]["guarantee_share"] == 0.8
+    assert firm.current_loan_rate == bank.active_loans[-1]["rate"]
 
 
 def test_mortgage_is_a_bank_asset_until_repaid_or_lost(world, factory):

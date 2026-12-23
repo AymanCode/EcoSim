@@ -12,6 +12,8 @@ import math
 from collections import defaultdict, deque
 from typing import Any
 
+from owned_bank import LENDING_RATE_CAP
+
 TOL = 1e-6
 
 
@@ -51,6 +53,14 @@ def _remaining(loan: dict) -> float:
     return _finite(loan["principal_remaining"], "principal remaining") + _finite(
         loan.get("accrued_interest", 0.0), "accrued interest"
     )
+
+
+def _principal_remaining(loan: dict) -> float:
+    if _version(loan) == 2:
+        return loan["principal_remaining"]
+    # v1 balances carry the interest of the whole term, spread evenly over it.
+    interest_share = loan.get("interest_income_per_tick", 0.0) / max(loan["payment_per_tick"], TOL)
+    return _remaining(loan) * (1.0 - interest_share)
 
 
 def _claim_state(economy: Any) -> dict:
@@ -304,7 +314,7 @@ def _write_off(economy: Any, loan: dict) -> None:
         bank.last_tick_government_defaults += amount
     else:
         bank.loan_loss_provision += amount
-        principal = loan.get("principal_remaining", amount)
+        principal = _principal_remaining(loan)
         bank.book_profit(-principal)
         bank.guarantee_owed += loan.get("guarantee_share", 0.0) * principal
     bank.last_tick_defaults += amount
@@ -548,7 +558,9 @@ def quoted_annual_rate(economy: Any, base_annual_rate: float) -> float:
     )
     if not -0.05 <= shift <= 0.05:
         raise ValueError("Annual new-loan quote shift must be within [-0.05, 0.05]")
-    return max(0.0, base + shift)
+    rate = max(0.0, base + shift)
+    bank = getattr(economy, "bank", None)
+    return min(LENDING_RATE_CAP, rate) if bank is not None and bank.owner_household_ids else rate
 
 
 def v2_payment(principal: float, annual_rate: float, term_ticks: int, ticks_per_year: int) -> float:
