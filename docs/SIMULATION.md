@@ -80,7 +80,7 @@ The authoritative lifecycle is `Economy.step()` in [`backend/economy.py`](../bac
 21. Bank loan repayments are collected after wages and sales are available.
 22. Household purchases, remaining medical fallback payments and consumption receipts are applied; income already received is skipped.
 23. Remaining firm fiscal results settle. Household wage taxes and benefits remain in weekly telemetry without a second cash transfer.
-24. The treasury pays a week of interest on public debt to the bank. Bank deposit rates update, household deposit sweeps/withdrawals run, credit scores update, and settled loans are cleaned up.
+24. The treasury pays a week of interest on public debt to the bank. Bank deposit rates update, household deposit sweeps/withdrawals run, credit scores update, and settled loans are cleaned up. An owned bank then closes its week: guarantees, running costs, the new base rate and the owners' payout.
 25. Government infrastructure, technology and social spending are applied and routed back into circulation where appropriate. The treasury then borrows any cash shortfall from the bank or repays debt from cash above its working balance. The misc bond buy runs only while no debt is owed.
 26. Investment taxes are collected and fiscal pressure/spending efficiency are updated.
 27. Household wellbeing updates run, with lower cadence in performance mode.
@@ -226,6 +226,17 @@ Current bank-integrated paths include:
 - medical loans
 - repayment collection and default handling
 - firm and household credit score updates
+
+**An owned bank (payment sequences, on by default).** Towns on `income_first` or `income_late` start with a bank that three randomly chosen families own (`backend/owned_bank.py`, `payment_owned_bank_enabled`). The `legacy` sequence keeps the ownerless bank.
+
+- **Starting cash:** $700 per household instead of $1,500.
+- **Lending:** a firm asks the bank first and may owe up to 26 weeks of revenue. If the bank refuses, it can still lend with a town hall guarantee covering `payment_loan_guarantee_share` (80%) of lost principal. The town hall no longer lends its own cash as the fallback. A recent default, unpaid wages or thin reserves still block a loan. Set the share to 0 for a town with no guarantees.
+- **Rates:** funding cost, plus 1% running cost, plus a 2% margin, plus the loss the bank expects to carry, capped at 20% a year. The assumed yearly chance of default runs from 2% at a perfect score to 27% at zero, with 70% of the loan lost.
+- **Savers:** they receive 40% to 80% of recent profit, more when spare cash is short, up to 8% a year.
+- **Owners:** each week they split what is left as dividends. Losses are earned back first, and equity must stay at or above 12% of assets.
+- **When the town hall is short:** an unpaid guarantee stays owed and is collected in later weeks.
+
+These default, cost and margin numbers are simulator choices, not measurements.
 
 The engine keeps fallback paths for runs where `bank` is `None`.
 

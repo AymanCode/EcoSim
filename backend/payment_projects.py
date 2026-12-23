@@ -124,7 +124,9 @@ def start_payment_mortgage_project(economy, firm):
     if assets > 0 and (existing_debt + principal) / assets > cfg.housing_max_ltv:
         clear()
         return False
-    pmt = economy._compute_housing_pmt(principal, bank.current_annual_rate, cfg.housing_loan_term_ticks)
+    annual_rate = (bank._risk_adjusted_rate(bank.get_firm_credit_score(firm.firm_id))
+                   if bank.owner_household_ids else bank.current_annual_rate)
+    pmt = economy._compute_housing_pmt(principal, annual_rate, cfg.housing_loan_term_ticks)
     live_pmt = sum(l.pmt_per_tick for l in firm.housing_active_loans)
     occupied = len(firm.current_tenants)
     projected_revenue = firm.price * min(occupied + units, firm.max_rental_units + units) * cfg.housing_vacancy_buffer
@@ -136,10 +138,11 @@ def start_payment_mortgage_project(economy, firm):
         return False
     claim_id = f"mortgage-{firm.firm_id}-{economy.current_tick}"
     bank.cash_reserves -= principal
+    bank.mortgages_held += principal
     firm.cash_balance += principal
     contract = LoanContract(principal_remaining=principal, pmt_per_tick=pmt,
                             ticks_remaining=cfg.housing_loan_term_ticks,
-                            origination_tick_rate=bank.current_annual_rate / 52.0,
+                            origination_tick_rate=annual_rate / 52.0,
                             claim_id=claim_id, contract_version=2,
                             first_due_tick=int(economy.current_tick) + 1)
     firm.housing_active_loans.append(contract)

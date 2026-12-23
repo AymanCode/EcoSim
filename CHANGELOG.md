@@ -4,6 +4,12 @@ Notable changes and decisions for EcoSim, newest first. The project does not use
 
 ## Unreleased
 
+### 2026-12-23: A bank that families own and that lends for profit
+
+On the payment sequences the bank now has three owner families, starts with $700 per household instead of $1,500, and pays its profit out each week after savers, running costs and past losses. Lending rates cover funding, costs and the borrower's risk, where the base rate used to stay at 3%. Firms ask the bank first. When it refuses, it can lend with the town hall covering 80% of lost principal, and this replaces direct town hall loans. Housing mortgages now count as bank assets instead of disappearing from its books.
+
+`payment_owned_bank_enabled=False` restores the previous bank, and `payment_loan_guarantee_share=0` removes the guarantees. The `legacy` sequence is unchanged. See [Bank And Credit](docs/SIMULATION.md#bank-and-credit) for the terms and their assumed numbers.
+
 ### 2026-12-23: Households cover food first and count their bank savings
 
 Two weekly-shop rules on `income_first`, each behind its own default-on switch. Other payment sequences are unchanged, and with both switches off runs match the previous behavior exactly.
