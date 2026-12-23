@@ -63,6 +63,7 @@ from agents import (
 from utils.category_utils import build_good_category_lookup
 from food_credit import WEEKLY_GRANT, eligible_count, fund_basket, goods_quotes, select_recipients
 from inflation import ConsumerPriceIndex, WageReview
+from household_cushion import comfort_shares, cushion_budgets, trait_position, worry_level
 from firm_research import PROJECT_MODELS, RESEARCH_CATEGORIES, ResearchState, sample_entry_quality
 from owned_bank import close_bank_week
 from payments import PaymentBook, MONEY_EPS, proportional
@@ -289,6 +290,8 @@ class Economy:
         # household list object, its length and fix_preference_applied_once;
         # see _household_static_traits().
         self._household_static_traits_cache: Optional[Tuple[List[HouseholdAgent], int, bool, Dict[str, object]]] = None
+        # personal_cushion: unemployment as households remember it over about a year.
+        self._remembered_unemployment: Optional[float] = None
 
         # Cache wage percentiles to avoid repeated sorting
         self.cached_wage_percentiles: Tuple[float, float, float] = (0.0, 0.0, 0.0)  # low, mid, high
@@ -962,6 +965,7 @@ class Economy:
         households = self.households
         preference_once = bool(CONFIG.households.fix_preference_applied_once)
         skills_key = bool(CONFIG.households.skills_dynamics)
+        cushion = bool(CONFIG.households.personal_cushion)
         cached = self._household_static_traits_cache
         # Holding the list itself (not its id) means a replaced list can never
         # match through a reused id.
@@ -969,7 +973,7 @@ class Economy:
             cached is not None
             and cached[0] is households
             and cached[1] == len(households)
-            and cached[2] == (preference_once, skills_key)
+            and cached[2] == (preference_once, skills_key, cushion)
         ):
             return cached[3]
 
@@ -1014,6 +1018,17 @@ class Economy:
             "drawdown_rates": drawdown_rates,
             "precomputed_fractions": precomputed_fractions,
         }
+        if cushion:
+            cfg = CONFIG.households
+            comfort = trait_position(
+                np.array([h.quality_lavishness for h in households], dtype=np.float64), cfg.quality_lavishness_range)
+            traits["caution"] = trait_position(
+                np.array([h.saving_tendency for h in households], dtype=np.float64), cfg.saving_tendency_range)
+            traits["patience"] = trait_position(frugalities, cfg.frugality_range)
+            traits["cushion_fractions"] = [
+                comfort_shares(fractions, position, cfg.comfort_tilt)
+                for fractions, position in zip(precomputed_fractions, comfort.tolist())
+            ]
         if skills_key:
             # skills_dynamics: the per-household learning trait, read by the
             # weekly grant (skills_weekly_learning).
@@ -1021,7 +1036,7 @@ class Economy:
                 [float(h.skill_growth_rate) for h in households], dtype=np.float64
             )
         self._household_static_traits_cache = (
-            households, len(households), (preference_once, skills_key), traits
+            households, len(households), (preference_once, skills_key, cushion), traits
         )
         return traits
 
@@ -1216,6 +1231,9 @@ class Economy:
                             0.0, entry["estimated_discretionary_liquidity"] - reserve
                         )
 
+        if self._cushion_shopping(settled_income):
+            return self._cushion_budgets(pressure, unemployment_rate)
+
         # Income already has its own MPC. Neither forecast income nor an actual
         # receipt may also become a savings stock for a second drawdown.
         savings_liquidity = accessible_liquidity
@@ -1244,6 +1262,57 @@ class Economy:
             # drops below min(flag-off budget, min-food cost).
             budget = np.minimum(budget, accessible_liquidity - reserves)
         return budget
+
+    def _cushion_shopping(self, settled_income: bool) -> bool:
+        """Whether this shop follows ``CONFIG.households.personal_cushion``."""
+        return settled_income and self.payment_sequence == "income_first" and CONFIG.households.personal_cushion
+
+    def _cushion_budgets(self, pressure: Dict[int, Dict[str, float]], unemployment_rate: float) -> np.ndarray:
+        """Shopping budgets under ``personal_cushion``, in self.households order.
+
+        Rent, loan installments and money held for a queued visit are already
+        out of the reachable money. Reads only; ``_remember_shop`` records the week.
+        """
+        cfg = CONFIG.households
+        households = self.households
+        traits = self._household_static_traits()
+        entries = [pressure[h.household_id] for h in households]
+        received = np.array([e["received_pre_shopping_income"] for e in entries], dtype=np.float64)
+        reachable = np.array([e["estimated_discretionary_liquidity"] for e in entries], dtype=np.float64)
+        income = np.minimum(received, reachable)
+
+        def median_price(category: str) -> float:
+            prices = [float(f.price) for f in self.firms
+                      if (f.good_category or "").lower() == category and math.isfinite(f.price) and f.price > 0.0]
+            return float(np.median(prices)) if prices else 0.0
+
+        market_rent = median_price("housing")
+        rent = np.array([
+            h.monthly_rent if h.renting_from_firm_id is not None else 0.0 if h.owns_housing else market_rent
+            for h in households
+        ], dtype=np.float64)
+        food_need = np.array([h.min_food_per_tick for h in households], dtype=np.float64)
+
+        remembered = unemployment_rate if self._remembered_unemployment is None else self._remembered_unemployment
+        usual = np.array([np.nan if h.usual_spending is None else h.usual_spending for h in households], dtype=np.float64)
+        return cushion_budgets(
+            income=income, savings=reachable - income,
+            essentials=food_need * median_price("food") + rent, min_food_cost=self._min_food_cost(),
+            usual_spending=usual, caution=traits["caution"], patience=traits["patience"],
+            worry=worry_level(unemployment_rate, remembered, cfg), cfg=cfg,
+        )
+
+    def _remember_shop(self, budgets: np.ndarray, unemployment_rate: float) -> None:
+        """Update what each household is used to spending and how bad work has been lately."""
+        cfg = CONFIG.households
+        remembered = self._remembered_unemployment
+        if remembered is None:
+            remembered = unemployment_rate
+        self._remembered_unemployment = remembered + (unemployment_rate - remembered) / cfg.worry_memory_weeks
+        weight = cfg.usual_spending_weight
+        for household, budget in zip(self.households, budgets.tolist()):
+            usual = household.usual_spending
+            household.usual_spending = budget if usual is None else (1.0 - weight) * usual + weight * budget
 
     def _min_food_cost(self) -> np.ndarray:
         """Each household's minimum-food cost this tick, in self.households order.
@@ -1435,6 +1504,8 @@ class Economy:
             budgets = self._household_consumption_budgets(
                 unemployment_rate, unemployment_benefit, settled_income=settled_income,
             )
+            if self._cushion_shopping(settled_income):
+                self._remember_shop(budgets, unemployment_rate)
         static_traits = self._household_static_traits()
 
         # Precompute price caches per category for reuse
@@ -1473,7 +1544,9 @@ class Economy:
                 },
             }
 
-        precomputed_fractions = static_traits["precomputed_fractions"]
+        precomputed_fractions = static_traits[
+            "cushion_fractions" if self._cushion_shopping(settled_income) else "precomputed_fractions"
+        ]
         # The live legacy decision buys minimum food before splitting by preference.
         min_food_first = settled_income and self.payment_sequence == "legacy"
         # The live income_first decision splits by preference, then tops food up to

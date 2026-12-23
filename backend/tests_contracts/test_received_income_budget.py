@@ -79,6 +79,7 @@ def test_settled_budget_uses_received_pay_instead_of_the_contract(factory, funde
 
 def test_received_income_is_not_added_to_cash_or_drawn_down_twice(factory):
     cfg, ec, hh, _ = _world(factory, opening_cash=1000.0, funded=100.0)
+    cfg.households.personal_cushion = False  # checks the income-share formula
     with use_config(cfg):
         _settle(ec)
         wage_inputs, liquidity, pressure = planning_inputs(ec, settled_income=True)
@@ -111,6 +112,7 @@ def test_signed_cash_deposits_and_known_bills_remain_separate(factory):
 def test_announced_benefit_cannot_replace_the_actual_funded_transfer(factory, funded):
     cfg, ec, hh, _ = _world(factory, employed=False, funded=0.0,
                              benefit=100.0, treasury=funded)
+    cfg.households.personal_cushion = False  # checks the income-share formula
     with use_config(cfg):
         _settle(ec, benefit_funds=funded)
         _, liquidity, pressure = planning_inputs(ec, settled_income=True)

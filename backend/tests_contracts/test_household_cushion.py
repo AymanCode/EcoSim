@@ -1,0 +1,174 @@
+"""income_first shopping with ``households.personal_cushion``: people save toward their own cushion."""
+
+import contextlib
+import io
+
+import numpy as np
+import pytest
+
+from config import clone_config, use_config
+from household_cushion import comfort_shares, cushion_budgets, trait_position, worry_level
+from tests_contracts.test_received_income_budget import _budget, _settle, _world
+
+CFG = clone_config().households
+
+
+def _spend(*, income=30.0, weeks=0.0, caution=0.5, patience=0.5, worry=0.0, usual=None, essentials=20.0, min_food=0.0):
+    return float(cushion_budgets(
+        income=np.array([income]), savings=np.array([weeks * essentials]), essentials=np.array([essentials]),
+        min_food_cost=np.array([min_food]), usual_spending=None if usual is None else np.array([usual]),
+        caution=np.array([caution]), patience=np.array([patience]), worry=worry, cfg=CFG,
+    )[0])
+
+
+def test_on_by_default():
+    assert CFG.personal_cushion is True
+
+
+def test_careful_household_holds_back_more_of_the_same_income():
+    carefree, careful = _spend(weeks=0.5, caution=0.0), _spend(weeks=0.5, caution=1.0)
+    assert careful < carefree < 30.0
+
+
+def test_saving_slows_as_the_cushion_fills_and_stops_when_it_is_full():
+    spending = [_spend(weeks=weeks, caution=1.0) for weeks in (0.0, 4.0, 8.0, 12.0)]
+    assert spending == sorted(spending) and spending[0] < spending[-1]
+    assert spending[0] == pytest.approx(30.0 * (1 - 0.45))
+    assert spending[-1] == pytest.approx(30.0)
+
+
+def test_money_above_the_cushion_is_spent_slowly_and_slowest_by_the_patient():
+    hasty, patient = _spend(weeks=112.0, caution=1.0, patience=0.0), _spend(weeks=112.0, caution=1.0, patience=1.0)
+    assert hasty == pytest.approx(30.0 + 0.025 * 2000.0)
+    assert patient == pytest.approx(30.0 + 0.005 * 2000.0)
+
+
+@pytest.mark.parametrize("weeks", [0.0, 2.0, 6.0, 12.0, 40.0])
+@pytest.mark.parametrize("caution", [0.0, 0.5, 1.0])
+def test_bad_news_never_raises_spending(weeks, caution):
+    spending = [_spend(weeks=weeks, caution=caution, worry=worry) for worry in (0.0, 0.3, 0.6, 1.0)]
+    assert spending == sorted(spending, reverse=True)
+
+
+def test_worried_household_spends_normally_again_once_its_bigger_cushion_is_full():
+    assert _spend(weeks=12.0, caution=1.0, worry=1.0) < 30.0
+    assert _spend(weeks=24.0, caution=1.0, worry=1.0) == pytest.approx(30.0)
+
+
+def test_worry_follows_the_level_and_the_trend():
+    assert worry_level(0.05, 0.05, CFG) == 0.0
+    assert worry_level(0.50, 0.50, CFG) == 0.5  # still worried after a year of it
+    assert worry_level(0.20, 0.20, CFG) < worry_level(0.20, 0.12, CFG) < worry_level(0.60, 0.40, CFG) == 1.0
+    assert worry_level(0.20, 0.40, CFG) == worry_level(0.20, 0.20, CFG)  # recovery adds no worry
+
+
+def test_lost_income_is_bridged_from_savings_and_a_small_dip_is_not():
+    bridged = _spend(income=5.0, weeks=5.0, usual=30.0)
+    assert bridged > _spend(income=5.0, weeks=5.0)
+    assert bridged <= 5.0 + 0.12 * 100.0
+    assert _spend(income=27.0, weeks=5.0, usual=30.0) == _spend(income=27.0, weeks=5.0)
+
+
+def test_minimum_food_comes_first_but_never_from_money_that_is_not_there():
+    assert _spend(income=0.0, weeks=5.0, min_food=12.0) == pytest.approx(12.0)
+    assert _spend(income=4.0, weeks=0.0, min_food=12.0) == pytest.approx(4.0)
+
+
+def test_trait_position_spans_the_configured_range():
+    assert trait_position(np.array([0.7, 1.0, 1.3, 9.0]), (0.7, 1.3)).tolist() == pytest.approx([0.0, 0.5, 1.0, 1.0])
+    assert trait_position(np.array([1.0]), (1.0, 1.0)).tolist() == [0.5]
+
+
+def test_comfort_moves_the_shop_between_food_and_services_and_drops_rent():
+    shares = {"food": 0.3, "housing": 0.4, "services": 0.3}
+    plain, middle, comfort = (comfort_shares(shares, position, 0.4) for position in (0.0, 0.5, 1.0))
+    assert middle == pytest.approx({"food": 0.5, "services": 0.5})
+    assert plain["services"] < 0.5 < comfort["services"]
+    for split in (plain, middle, comfort):
+        assert "housing" not in split and sum(split.values()) == pytest.approx(1.0)
+    assert comfort_shares({"housing": 1.0}, 0.5, 0.4) == {}
+
+
+def _town_budget(factory, unemployment, **world):
+    cfg, economy, household, _ = _world(factory, **world)
+    with use_config(cfg):
+        household.saving_tendency = 0.5
+        _settle(economy)
+        return economy._household_consumption_budgets(unemployment, 0.0, settled_income=True)[0]
+
+
+def test_bills_are_covered_before_the_shop_and_come_out_of_savings(factory, monkeypatch):
+    cfg, economy, household, _ = _world(factory, opening_cash=1000.0, funded=100.0)
+    household.renting_from_firm_id, household.monthly_rent = 99, 40.0
+    seen = {}
+    monkeypatch.setattr("economy.cushion_budgets", lambda **inputs: seen.update(inputs) or cushion_budgets(**inputs))
+    with use_config(cfg):
+        _settle(economy)
+        _budget(economy)
+    assert seen["income"].tolist() == pytest.approx([100.0])
+    assert seen["savings"].tolist() == pytest.approx([960.0])
+
+
+def test_rent_is_never_spent_at_the_shops_by_a_household_with_no_savings(factory):
+    cfg, economy, household, _ = _world(factory, funded=100.0)
+    household.renting_from_firm_id, household.monthly_rent = 99, 90.0
+    with use_config(cfg):
+        _settle(economy)
+        assert _budget(economy) <= 10.0 + 1e-9
+
+
+def test_high_unemployment_no_longer_makes_everyone_spend_more(factory):
+    calm = _town_budget(factory, opening_cash=60.0, funded=100.0, unemployment=0.05)
+    slump = _town_budget(factory, opening_cash=60.0, funded=100.0, unemployment=0.40)
+    assert slump < calm
+
+
+def test_looking_at_a_budget_does_not_change_the_household(factory):
+    cfg, economy, household, _ = _world(factory, funded=100.0)
+    with use_config(cfg):
+        _settle(economy)
+        assert _budget(economy) == _budget(economy)
+    assert household.usual_spending is None and economy._remembered_unemployment is None
+
+
+def _live_town(sequence, switch, weeks=60, boost=None):
+    from tools.benchmarks.regression_snapshot import _set_seed
+    from tools.runners.run_large_simulation import create_large_economy
+
+    cfg = clone_config()
+    cfg.payment_sequence = sequence
+    cfg.households.personal_cushion = switch
+    if boost is not None:
+        cfg.households.crisis_mpc_boost = boost
+    with use_config(cfg), contextlib.redirect_stdout(io.StringIO()):
+        _set_seed(42)
+        economy = create_large_economy(num_households=150, num_firms_per_category=3)
+        for _ in range(weeks):
+            economy.step()
+    return economy
+
+
+def _wealth(economy):
+    return [(h.cash_balance, h.bank_deposit, h.food_consumed_this_tick) for h in economy.households]
+
+
+def test_live_town_careful_workers_save_more_than_carefree_ones():
+    economy = _live_town("income_first", True)
+    workers = [h for h in economy.households if h.is_employed and h.last_dividend_income <= 0.0]
+    saved = lambda group: float(np.median([h.cash_balance + h.bank_deposit for h in group]))
+    careful = [h for h in workers if h.saving_tendency > 0.67]
+    carefree = [h for h in workers if h.saving_tendency < 0.33]
+    assert len(careful) >= 5 and len(carefree) >= 5
+    assert saved(careful) > 1.5 * saved(carefree)
+
+
+def test_live_town_ignores_the_old_spending_boost():
+    assert _wealth(_live_town("income_first", True, weeks=20, boost=0.10)) == _wealth(
+        _live_town("income_first", True, weeks=20, boost=0.0))
+
+
+@pytest.mark.parametrize("sequence", ["income_late", "legacy"])
+def test_other_sequences_are_unchanged(sequence):
+    on, off = _live_town(sequence, True, weeks=20), _live_town(sequence, False, weeks=20)
+    assert _wealth(on) == _wealth(off)
+    assert all(h.usual_spending is None for h in on.households)
