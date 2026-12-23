@@ -1302,16 +1302,23 @@ class Economy:
             worry=worry_level(unemployment_rate, remembered, cfg), cfg=cfg,
         )
 
-    def _remember_shop(self, budgets: np.ndarray, unemployment_rate: float) -> None:
-        """Update what each household is used to spending and how bad work has been lately."""
+    def _remember_shop(self, plans: Dict[int, Dict], unemployment_rate: float) -> None:
+        """Update what each household is used to spending and how bad work has been lately.
+
+        Once a week, from the plans actually used, so a week that reuses cached
+        plans counts too.
+        """
         cfg = CONFIG.households
         remembered = self._remembered_unemployment
         if remembered is None:
             remembered = unemployment_rate
         self._remembered_unemployment = remembered + (unemployment_rate - remembered) / cfg.worry_memory_weeks
         weight = cfg.usual_spending_weight
-        for household, budget in zip(self.households, budgets.tolist()):
-            usual = household.usual_spending
+        for household in self.households:
+            plan = plans.get(household.household_id)
+            if plan is None:
+                continue
+            budget, usual = plan["budget"], household.usual_spending
             household.usual_spending = budget if usual is None else (1.0 - weight) * usual + weight * budget
 
     def _min_food_cost(self) -> np.ndarray:
@@ -1504,8 +1511,6 @@ class Economy:
             budgets = self._household_consumption_budgets(
                 unemployment_rate, unemployment_benefit, settled_income=settled_income,
             )
-            if self._cushion_shopping(settled_income):
-                self._remember_shop(budgets, unemployment_rate)
         static_traits = self._household_static_traits()
 
         # Precompute price caches per category for reuse
@@ -2972,6 +2977,8 @@ class Economy:
                 self._cached_consumption_plans = {} if credit_in_use else tick.household_consumption_plans
         else:
             tick.household_consumption_plans = self._apply_cached_consumption_plans()
+        if self._cushion_shopping(settled_income):
+            self._remember_shop(tick.household_consumption_plans, tick.unemployment_rate)
 
     def _phase_labor_matching(self, tick: _TickScratch) -> None:
         """Resolve the labor market (with the payment Services-project hire) and record labor events."""

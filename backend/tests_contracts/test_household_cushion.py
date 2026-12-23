@@ -167,6 +167,34 @@ def test_live_town_ignores_the_old_spending_boost():
         _live_town("income_first", True, weeks=20, boost=0.0))
 
 
+def test_performance_mode_remembers_every_week_including_reused_plans():
+    economy = _live_town("income_first", True, weeks=0)
+    economy.performance_mode = True
+    plan_week, seen = economy._plan_payment_consumption, []
+
+    def record(tick, **kwargs):
+        plan_week(tick, **kwargs)
+        budgets = {hid: plan["budget"] for hid, plan in tick.household_consumption_plans.items()}
+        seen.append((tick.unemployment_rate, budgets))
+
+    economy._plan_payment_consumption = record
+    cfg = clone_config()
+    cfg.payment_sequence = "income_first"
+    with use_config(cfg), contextlib.redirect_stdout(io.StringIO()):
+        for week in range(24):
+            # A food-credit program opening and closing switches plan reuse off and on.
+            economy.government.food_credit_policy = "on" if 10 <= week < 14 else "off"
+            economy.step()
+    remembered, usual = seen[0][0], dict(seen[0][1])
+    for index, (unemployment, budgets) in enumerate(seen):
+        remembered += (unemployment - remembered) / cfg.households.worry_memory_weeks
+        if index:
+            usual = {hid: 0.95 * usual[hid] + 0.05 * budgets[hid] for hid in usual}
+    assert len(seen) == 24
+    assert economy._remembered_unemployment == pytest.approx(remembered)
+    assert {h.household_id: h.usual_spending for h in economy.households} == pytest.approx(usual)
+
+
 @pytest.mark.parametrize("sequence", ["income_late", "legacy"])
 def test_other_sequences_are_unchanged(sequence):
     on, off = _live_town(sequence, True, weeks=20), _live_town(sequence, False, weeks=20)
