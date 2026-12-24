@@ -50,6 +50,38 @@ def _bank_payroll_credit(economy: Any, firm: Any, gap: float) -> tuple[float, fl
     return amount, amount
 
 
+def _return_to_old_employers(economy: Any, cancelled: set, household_labor_outcomes: dict,
+                             firm_labor_outcomes: dict) -> None:
+    """Give people whose better job fell through their old one back, if that employer can still pay them."""
+    returned = set()
+    for _, hid in sorted(cancelled):
+        old_id, wage = economy._left_for_better_job.get(hid, (None, 0.0))
+        firm = economy.firm_lookup.get(old_id)
+        if firm is None:
+            continue
+        if is_private_payroll_firm(economy, firm):
+            owed = math.fsum(float(firm.actual_wages.get(worker, firm.wage_offer)) for worker in firm.employees)
+            if owed + wage > max(0.0, float(firm.cash_balance)) + MONEY_EPS:
+                continue
+        household = economy.household_lookup[hid]
+        household.employer_id, household.wage = old_id, wage
+        firm.employees.append(hid)
+        firm.actual_wages[hid] = wage
+        firm._invalidate_wage_bill_cache()
+        firm.worker_turnover_this_tick -= 1
+        outcome = firm_labor_outcomes[old_id]
+        outcome["confirmed_layoffs_ids"] = [other for other in outcome["confirmed_layoffs_ids"] if other != hid]
+        household_labor_outcomes[hid] = {
+            "employer_id": old_id, "wage": wage, "employer_category": firm.good_category,
+        }
+        returned.add((old_id, hid))
+    if returned:
+        economy.last_labor_events = [
+            event for event in economy.last_labor_events
+            if not (event["event_type"] == "layoff" and (event["firm_id"], event["household_id"]) in returned)
+        ]
+
+
 def enforce_private_payroll(economy: Any, firm_labor_outcomes: dict, household_labor_outcomes: dict) -> None:
     """Finalize affordable contracts after raises, before crediting work history."""
     if economy.payment_sequence == "legacy":
@@ -155,3 +187,4 @@ def enforce_private_payroll(economy: Any, firm_labor_outcomes: dict, household_l
             row for row in getattr(book, "net_offer_diagnostics", ())
             if (row["offer_id"], row["household_id"]) not in cancelled_hires
         ]
+        _return_to_old_employers(economy, cancelled_hires, household_labor_outcomes, firm_labor_outcomes)

@@ -92,33 +92,130 @@ def test_other_sequences_compare_the_basic_offer_as_before(sequence):
     assert _plan(worker, {"Food": 60.0}, sequence=sequence)["job_switching"] is True
 
 
-def test_live_town_hires_at_exactly_the_pay_a_worker_expects():
+def _market(factory, *, trade="Services", offer=39.0, hires=1, cash=10_000.0, old_cash=10_000.0):
+    """A cook at firm 1 who looks around, and firm 2 that may take them. Nobody else is looking."""
+    cook = factory.household(household_id=1, skills_level=0.5, employer_id=1, wage=50.0)
+    cook.category_experience, cook.job_switch_threshold, cook.job_search_cooldown = {"Food": 520}, 0.10, 0
+    firms = [
+        factory.firm(firm_id=1, good_category="Food", is_baseline=False, employees=[1], actual_wages={1: 50.0},
+                     cash_balance=old_cash),
+        factory.firm(firm_id=2, good_category=trade, is_baseline=False, employees=[], cash_balance=cash),
+    ]
+    economy = factory.economy(households=[cook], firms=firms)
+    economy.payment_sequence = "income_first"
+    production = {fid: {"planned_hires_count": n, "planned_layoffs_ids": []} for fid, n in ((1, 0), (2, hires))}
+    wages = {1: {"wage_offer_next": 30.0}, 2: {"wage_offer_next": offer}}
+    return economy, cook, production, wages
+
+
+def _match(economy, cook, production, wages, ask, **switches):
+    cfg = clone_config()
+    cfg.payment_sequence = "income_first"
+    for name, value in switches.items():
+        setattr(cfg.households, name, value)
+    plans = {1: {"household_id": 1, "skills_level": 0.5, "reservation_wage": ask, "searching_for_job": True,
+                 "job_switching": True, "medical_only": False}}
+    with use_config(cfg):
+        firm_outcomes, household_outcomes = economy._run_labor_matching(production, wages, plans)
+        economy._settle_job_changes(production, plans, firm_outcomes, household_outcomes)
+    return firm_outcomes, household_outcomes
+
+
+def test_turns_down_a_job_in_another_trade_that_pays_less_than_they_wanted(factory):
+    economy, cook, production, wages = _market(factory, offer=39.0)
+    ask = 50.0 * 1.10 / cook.pay_on_offer(1.0, "Food")  # aimed at Food, where ten years count
+    firm_outcomes, household_outcomes = _match(economy, cook, production, wages, ask)
+    assert cook.pay_on_offer(39.0, "Services") < 50.0
+    assert household_outcomes[1] == {"employer_id": 1, "wage": 50.0, "employer_category": "Food"}
+    assert firm_outcomes[2]["hired_households_ids"] == [] and firm_outcomes[2]["actual_wages"] == {}
+    assert firm_outcomes[2]["unfilled_vacancies"] == 1
+    assert firm_outcomes[1]["confirmed_layoffs_ids"] == [] and economy.firms[0].worker_turnover_this_tick == 0
+
+
+def test_housing_firms_are_turned_down_too(factory):
+    economy, cook, production, wages = _market(factory, trade="Housing", offer=200.0)
+    assert _match(economy, cook, production, wages, 10.0)[1][1]["employer_id"] == 1
+
+
+def test_takes_the_job_that_pays_enough(factory):
+    economy, cook, production, wages = _market(factory, trade="Food", offer=45.0)
+    _, household_outcomes = _match(economy, cook, production, wages, 40.0)
+    assert household_outcomes[1]["employer_id"] == 2
+    assert economy._left_for_better_job == {1: (1, 50.0)}
+
+
+def test_nobody_hiring_leaves_the_worker_in_their_job(factory):
+    economy, cook, production, wages = _market(factory, trade="Services", hires=0)
+    economy.firms[1].is_baseline = True
+    assert _match(economy, cook, production, wages, 20.0)[1][1]["employer_id"] == 1
+
+
+@pytest.mark.parametrize("old_cash, employer", [(10_000.0, 1), (0.0, None)])
+def test_goes_back_when_the_new_firm_cannot_pay_and_the_old_one_can(factory, old_cash, employer):
+    from payment_payroll import enforce_private_payroll
+    from payments import PaymentBook
+
+    economy, cook, production, wages = _market(factory, trade="Food", offer=45.0, cash=0.0, old_cash=old_cash)
+    economy.bank, economy.payment_book = None, PaymentBook(economy)
+    firm_outcomes, household_outcomes = _match(economy, cook, production, wages, 40.0)
+    economy.last_labor_events = [
+        {"event_type": "hire", "firm_id": 2, "household_id": 1}, {"event_type": "layoff", "firm_id": 1, "household_id": 1}]
+    for firm in economy.firms:
+        firm.apply_labor_outcome(firm_outcomes[firm.firm_id])
+    cook.employer_id, cook.wage = 2, household_outcomes[1]["wage"]
+    cfg = clone_config()
+    cfg.payment_sequence = "income_first"
+    with use_config(cfg):
+        enforce_private_payroll(economy, firm_outcomes, household_outcomes)
+    assert cook.employer_id == employer and economy.firms[1].employees == []
+    assert economy.firms[0].employees == ([1] if employer else [])
+    if employer:
+        assert cook.wage == 50.0 == economy.firms[0].actual_wages[1] and economy.last_labor_events == []
+
+
+def _moves(know_your_worth, weeks=80):
+    """Job-to-job moves in a small town, checking each hire's pay and each mover's raise."""
     from tools.benchmarks.regression_snapshot import _set_seed
     from tools.runners.run_large_simulation import create_large_economy
 
     cfg = clone_config()
     cfg.payment_sequence = "income_first"
-    hires = moves = 0
+    cfg.households.know_your_worth = know_your_worth
+    hires, moves = 0, []
     with use_config(cfg), contextlib.redirect_stdout(io.StringIO()):
         _set_seed(42)
         economy = create_large_economy(num_households=150, num_firms_per_category=3)
-        match = economy._run_labor_matching
+        settle, match, offers = economy._settle_job_changes, economy._run_labor_matching, {}
 
-        def check(plans, wage_plans, household_plans, *args, **kwargs):
-            nonlocal hires, moves
-            result = match(plans, wage_plans, household_plans, *args, **kwargs)
-            for firm_id, outcome in result[0].items():
+        def remember_offers(production, wage_plans, plans):
+            offers.update(wage_plans)
+            return match(production, wage_plans, plans)
+
+        def check(production, plans, firm_outcomes, household_outcomes):
+            nonlocal hires
+            settle(production, plans, firm_outcomes, household_outcomes)
+            for firm_id, outcome in firm_outcomes.items():
                 trade = economy.firm_lookup[firm_id].good_category
-                for household_id, pay in outcome["actual_wages"].items():
-                    if household_id not in outcome["hired_households_ids"] or trade in ("Housing", "Healthcare"):
-                        continue
-                    worker = economy.household_lookup[household_id]
+                if trade in ("Housing", "Healthcare"):
+                    continue
+                for household_id in outcome["hired_households_ids"]:
+                    worker, pay = economy.household_lookup[household_id], outcome["actual_wages"][household_id]
                     hires += 1
-                    moves += bool(household_plans[household_id]["job_switching"])
-                    assert pay == pytest.approx(worker.pay_on_offer(wage_plans[firm_id]["wage_offer_next"], trade), rel=1e-6)
-            return result
+                    assert pay == pytest.approx(worker.pay_on_offer(offers[firm_id]["wage_offer_next"], trade), rel=1e-6)
+                    if plans[household_id]["job_switching"] and worker.employer_id is not None:
+                        old = economy.firm_lookup[worker.employer_id].good_category
+                        moves.append(pay / worker.wage)
+                        if know_your_worth and household_id not in production[worker.employer_id]["planned_layoffs_ids"]:
+                            assert pay >= worker.pay_worth_moving_for(trade, old) * (1 - 1e-6)
 
-        economy._run_labor_matching = check
-        for _ in range(80):
+        economy._settle_job_changes, economy._run_labor_matching = check, remember_offers
+        for _ in range(weeks):
             economy.step()
-    assert hires > 20 and moves > 0
+    assert hires > 20
+    return moves
+
+
+def test_live_town_workers_move_only_for_the_raise_they_want():
+    moves = _moves(True)
+    assert len(moves) >= 10 and min(moves) >= 1.05
+    assert len(_moves(False)) < len(moves) / 5

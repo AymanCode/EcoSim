@@ -1505,6 +1505,13 @@ class HouseholdAgent(AgentMixin):
         experience_years = self.category_experience.get(category, 0) / 52.0
         return wage_offer * (1.0 + self.skills_level * 0.25 + min(experience_years * 0.03, 0.3))
 
+    def pay_worth_moving_for(self, category: str, employer_category: Optional[str]) -> float:
+        """Pay that makes a job in ``category`` worth leaving the current one for (``know_your_worth``)."""
+        raise_wanted = self.job_switch_threshold
+        if category != employer_category:
+            raise_wanted *= CONFIG.households.trade_change_raise
+        return self.wage * (1.0 + raise_wanted)
+
     def _better_job_offer(
         self, category_posted_wages: Optional[Dict[str, float]], employer_category: Optional[str],
     ) -> Optional[float]:
@@ -1519,13 +1526,8 @@ class HouseholdAgent(AgentMixin):
         for category, posted in (category_posted_wages or {}).items():
             if category.lower() in {"housing", "healthcare"} or posted <= 0.0:
                 continue
-            raise_wanted = self.job_switch_threshold
-            if category != employer_category:
-                raise_wanted *= CONFIG.households.trade_change_raise
-            pay_wanted = self.wage * (1.0 + raise_wanted)
+            pay_wanted = max(0.01, self.pay_worth_moving_for(category, employer_category))
             extras = self.pay_on_offer(1.0, category)
-            if pay_wanted <= 0.0:
-                continue
             ratio = posted * extras / pay_wanted
             if ratio >= 1.0 and (best_offer is None or ratio > best):
                 best, best_offer = ratio, pay_wanted / extras
