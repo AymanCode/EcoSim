@@ -1289,7 +1289,8 @@ class Economy:
         records the week. ``_cushion_gaps`` keeps how empty each cushion is
         for the seller choice that follows, ``_short_of_cushion`` keeps who has
         less saved than they want for ``_remember_shop``, and ``_cushion_wanted``
-        keeps the money they want saved for next week's ``_train_if_worth_it``.
+        keeps the money they want saved for ``_short_of_savings`` and next week's
+        ``_train_if_worth_it``.
         """
         cfg = CONFIG.households
         households = self.households
@@ -1313,7 +1314,7 @@ class Economy:
         target = cushion_target(traits["caution"], worry, cfg)
         gaps = cushion_gap(savings / np.maximum(essentials, 1e-6), target)
         self._short_of_cushion = gaps > 0.0
-        if cfg.train_when_worth_it:
+        if cfg.train_when_worth_it or self._owners_take_spare_cash():
             self._cushion_wanted = dict(zip((h.household_id for h in households), (target * essentials).tolist()))
         if cfg.trade_down:
             self._cushion_gaps = gaps
@@ -1327,6 +1328,14 @@ class Economy:
         prices = [float(f.price) for f in self.firms
                   if (f.good_category or "").lower() == category and math.isfinite(f.price) and f.price > 0.0]
         return float(np.median(prices)) if prices else 0.0
+
+    def _owners_take_spare_cash(self) -> bool:
+        """Whether this town follows ``CONFIG.firms.owners_take_spare_cash``."""
+        return self.payment_sequence == "income_first" and CONFIG.firms.owners_take_spare_cash
+
+    def _short_of_savings(self, household: HouseholdAgent) -> bool:
+        """Whether a household has less saved than it wanted at its last weekly shop."""
+        return savings_held(household) < self._cushion_wanted.get(household.household_id, 0.0)
 
     def _train_if_worth_it(self, household: HouseholdAgent) -> float:
         """Buy one lesson if it earns back its price and leaves the cushion whole (``train_when_worth_it``).
@@ -3853,6 +3862,8 @@ class Economy:
             tick.total_dividends_paid += healthcare_bonus
             dividends = firm.distribute_profits(self.household_lookup)
             tick.total_dividends_paid += dividends
+            if self._owners_take_spare_cash():
+                tick.total_dividends_paid += firm.pay_out_spare_cash(self.household_lookup, self._short_of_savings)
 
         if payment_arm:
             self.payment_state["prior_settled_household_net"] = {
