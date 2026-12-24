@@ -4,6 +4,21 @@ Notable changes and decisions for EcoSim, newest first. The project does not use
 
 ## Unreleased
 
+### 2026-12-23: Hard times leave a mark on households
+
+Two rules on `income_first`, both part of `households.own_job_worry`, each behind its own default-on switch.
+
+- `households.hard_times_memory`: a household remembers the share of its weeks spent out of work with less saved than it wanted. The memory fades over about five years, and 2.5 times it is the least it worries about its own job. Before this, someone a year into a new job shopped as if they had never been out of work.
+- `households.owners_count_as_working`: someone without a job who owns a firm or the bank no longer worries like someone who lost a job. The previous rule missed that.
+
+[Malmendier and Shen](https://www.federalreserve.gov/econres/ifdp/files/ifdp1259.pdf) find that past unemployment lowers spending for years and that people build up more savings: 2.1% less total spending for one standard deviation more of it. Here the same comparison among settled workers gives 0.6% to 0.9%, so the rule is on the gentle side. Settled workers with the heaviest memories spend 2% to 3% less, or 4% to 5% less when they have 2 to 20 weeks saved. The five years and the strength are simulator choices.
+
+Twenty-four paired towns (seeds 42-65, 1,000 households, 520 weeks). By weeks 417-520, steady workers in the most careful third hold 7.4 weeks of savings, against 6.8. Unemployment went from 40.8% to 40.4% over weeks 209-312 and from 32.4% to 33.0% over weeks 417-520. In those last two years services sales per household fell from $19.27 to $18.69, average pay from $53.08 to $52.57, and people short of food rose from 1.2% to 1.5%. Government ran out of cash in 3 of 24 towns, against 2.
+
+Counting every week without a job as hard, savings or not, made wealthy owners hold on to their money and added 2 points of unemployment by weeks 417-520, so a week only counts when savings are short too. I also looked at letting savings decide how long people hold out for better pay. That already happens: people with under a week saved are out of work for about 3 weeks, and those with 4 to 12 weeks saved for about 6.
+
+With both switches off, runs match the previous behavior exactly. `income_late` and `legacy` are unchanged. See [Household Cushions](docs/SIMULATION.md#household-cushions).
+
 ### 2026-12-23: Households shop cheaper as savings run low, and differ about seeing a doctor
 
 Two rules on `income_first`, each behind its own default-on switch.
