@@ -1980,24 +1980,44 @@ class HouseholdAgent(AgentMixin):
 
     def maybe_active_education(self) -> float:
         """
-        Actively invest in education when unemployed and below median skill.
+        Buy a lesson when unemployed, below 0.5 skill and holding over $300 in cash.
 
-        Trigger: skills < 0.5, cash > 300, unemployed.
-        Cost: $100, Skill gain: +0.005
+        ``Economy._train_if_worth_it`` replaces this test when
+        ``CONFIG.households.train_when_worth_it`` applies.
 
         Returns:
-            float: Cost paid (100.0) if education was pursued, 0.0 otherwise
+            float: Cost paid if education was pursued, 0.0 otherwise
         """
         if self.is_employed:
             return 0.0
         if self.skills_level >= 0.5 or self.cash_balance <= 300.0:
             return 0.0
+        return self.buy_lesson()
 
-        cost = 100.0
-        if self.cash_balance >= cost:
+    def training_pays_off(self) -> bool:
+        """Whether one lesson earns back its price within the years this person is willing to wait.
+
+        The person takes the pay they expect to earn and works out how much more
+        the added skill would bring, given their best experience.
+        """
+        cfg = CONFIG.households
+        low, high = cfg.frugality_range
+        patience = min(1.0, max(0.0, (self.frugality - low) / (high - low))) if high > low else 0.5
+        shortest, longest = cfg.training_patience_years
+        trade = max(self.category_experience, key=self.category_experience.get, default="")
+        gain = min(cfg.training_skill_gain, 1.0 - self.skills_level)
+        raise_a_week = self.expected_wage * 0.25 * gain / self.pay_on_offer(1.0, trade)
+        years = shortest + (longest - shortest) * patience
+        return raise_a_week * CONFIG.time.ticks_per_year * years >= cfg.training_cost
+
+    def buy_lesson(self) -> float:
+        """Pay for one lesson in cash and gain its skill. Returns the price paid, 0.0 if cash is short."""
+        price = CONFIG.households.training_cost
+        if self.cash_balance + 1e-9 >= price:  # a bank withdrawal can land a hair short
+            cost = min(price, self.cash_balance)
             self.cash_balance -= cost
             before = self.skills_level
-            self.skills_level = min(1.0, self.skills_level + 0.005)
+            self.skills_level = min(1.0, self.skills_level + CONFIG.households.training_skill_gain)
             if CONFIG.households.skills_dynamics:
                 # Paid schooling is not an on-the-job gain: it raises the floor
                 # that wear-off while out of work stops at, so it is not lost.

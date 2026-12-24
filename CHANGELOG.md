@@ -4,6 +4,21 @@ Notable changes and decisions for EcoSim, newest first. The project does not use
 
 ## Unreleased
 
+### 2026-12-23: People train only when it is worth the price
+
+`households.train_when_worth_it` (default on, `income_first` only). A $100 lesson adds 0.005 skill, which raises pay by about 5 cents a week, so it takes about 37 years to earn back. Even so, 400 of every 1,000 people spent $590 to $680 each on lessons while out of work, 85% to 92% of it in the first year.
+
+- People out of work now buy a lesson only when the extra pay it would bring covers its price within the years they are willing to wait: 2 for the least patient, 10 for the most (`training_patience_years`, a simulator choice).
+- They pay only from savings above the cushion they want, and money at the bank counts.
+- The price and the skill gained are now settings (`training_cost`, `training_skill_gain`). At today's $100 nobody buys a lesson. Cheaper or more useful lessons bring training back.
+- Doctors and medical training are outside the rule. Doctors are about 2% of households, the most skilled ones, named when a town starts, and they never bought these lessons.
+
+Twenty-four paired towns (seeds 42-65, 1,000 households, 520 weeks). In year 2, households with under a week saved fell from 15.9% to 10.6%, and food sales per household rose from $19.06 to $20.07 a week. By weeks 417-520 the towns were about the same: unemployment 33.8% before and 34.1% after, services sales per household $19.05 and $18.76. People short of food went from 1.5% to 2.1%, nearly all of it in one town, and government ran out of cash in 3 towns instead of 2. With lessons at $8, people bought them again and average skill rose.
+
+I left out a rule for waiting until prices drop. Households paid more than 10% above the price they remembered in only 0.2% to 3.5% of buying weeks, so there was little to wait for.
+
+With the switch off, runs match the previous behavior exactly. `income_late` and `legacy` are unchanged. See [Labor Market](docs/SIMULATION.md#labor-market).
+
 ### 2026-12-23: Workers judge a job by what it would pay them
 
 `households.know_your_worth` (default on, `income_first` only). A worker looking around compared the basic posted wage with their own full pay, which already includes about a third more for skill and experience. Almost no offer looked better, so 0.5% of workers a year moved to better pay.
