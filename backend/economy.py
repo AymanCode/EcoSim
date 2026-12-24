@@ -297,6 +297,8 @@ class Economy:
         self._cushion_gaps: Optional[np.ndarray] = None
         # hard_times_memory: which households had less saved than they want at this week's shop.
         self._short_of_cushion: Optional[np.ndarray] = None
+        # know_your_worth: old employer, old pay and new pay of everyone who took a better job this week, by household ID.
+        self._left_for_better_job: Dict[int, Tuple[int, float, float]] = {}
         # own_job_worry: the last week each firm lost a noticeable share of its workers, by firm ID.
         self._layoff_weeks: Dict[int, int] = {}
 
@@ -3081,6 +3083,9 @@ class Economy:
             firm_wage_plans,
             household_labor_plans
         )
+        self._settle_job_changes(
+            firm_production_plans, household_labor_plans, tick.firm_labor_outcomes, tick.household_labor_outcomes,
+        )
         self._record_labor_events(
             firm_labor_outcomes=tick.firm_labor_outcomes,
             firm_wage_plans=firm_wage_plans,
@@ -4571,6 +4576,65 @@ class Economy:
             self._compare_labor_match_outcomes(fast_outcomes, legacy_outcomes)
 
         return fast_outcomes
+
+    def _settle_job_changes(
+        self,
+        firm_production_plans: Dict[int, Dict],
+        household_labor_plans: Dict[int, Dict],
+        firm_labor_outcomes: Dict[int, Dict],
+        household_labor_outcomes: Dict[int, Dict],
+    ) -> None:
+        """Under ``know_your_worth``, a worker leaves a job only for the raise they wanted.
+
+        Matching knows one asking wage per worker, so it can offer a job in
+        another trade that pays them less. They turn that down and stay, as
+        they do when no offer came. ``_left_for_better_job`` keeps the old job
+        of those who go, in case the new employer cannot pay them.
+        """
+        self._left_for_better_job = {}
+        if self.payment_sequence != "income_first" or not CONFIG.households.know_your_worth:
+            return
+        for household in self.households:
+            household_id, old_id = household.household_id, household.employer_id
+            if old_id is None or not household_labor_plans.get(household_id, {}).get("job_switching"):
+                continue
+            old_firm = self.firm_lookup.get(old_id)
+            if old_firm is None:
+                continue
+            offer = household_labor_outcomes[household_id]
+            new_id = offer["employer_id"]
+            if household_id in firm_production_plans[old_id].get("planned_layoffs_ids", ()):
+                # Losing the job anyway, so any offer they asked for will do. The
+                # old firm let them go: matching must not also count them as lost to a rival.
+                departures = firm_labor_outcomes[old_id]["confirmed_layoffs_ids"]
+                if new_id is not None and departures.count(household_id) > 1:
+                    firm_labor_outcomes[old_id]["confirmed_layoffs_ids"] = list(dict.fromkeys(departures))
+                    old_firm.worker_turnover_this_tick -= 1
+                continue
+            if new_id == old_id:
+                continue
+            if new_id is not None:
+                trade = self.firm_lookup[new_id].good_category
+                wanted = household.pay_worth_moving_for(trade, old_firm.good_category)
+                # Matching keeps wages in float32, so allow for its rounding.
+                if trade.lower() != "housing" and offer["wage"] >= wanted * (1.0 - 1e-6):
+                    self._left_for_better_job[household_id] = (old_id, household.wage, offer["wage"])
+                    continue
+                turned_down = firm_labor_outcomes[new_id]
+                turned_down["hired_households_ids"].remove(household_id)
+                turned_down["actual_wages"].pop(household_id, None)
+                openings = int(firm_production_plans[new_id].get("planned_hires_count", 0) or 0)
+                unfilled = max(0, openings - len(turned_down["hired_households_ids"]))
+                if unfilled > int(turned_down["unfilled_vacancies"]):
+                    turned_down["unfilled_vacancies"] = unfilled
+                    turned_down["failed_match_reason"] = (
+                        turned_down["failed_match_reason"] or "eligible_candidates_exhausted")
+                left = firm_labor_outcomes[old_id]
+                left["confirmed_layoffs_ids"] = [hid for hid in left["confirmed_layoffs_ids"] if hid != household_id]
+                old_firm.worker_turnover_this_tick -= 1
+            household_labor_outcomes[household_id] = {
+                "employer_id": old_id, "wage": household.wage, "employer_category": old_firm.good_category,
+            }
 
     def _record_labor_events(
         self,

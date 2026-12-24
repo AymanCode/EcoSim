@@ -1497,6 +1497,42 @@ class HouseholdAgent(AgentMixin):
             return accessible_liquidity(self.cash_balance, self.bank_deposit)
         return self.cash_balance
 
+    def pay_on_offer(self, wage_offer: float, category: str) -> float:
+        """What a basic offer in ``category`` would pay this worker.
+
+        The same skill and experience extras labor matching adds at hiring.
+        """
+        experience_years = self.category_experience.get(category, 0) / 52.0
+        return wage_offer * (1.0 + self.skills_level * 0.25 + min(experience_years * 0.03, 0.3))
+
+    def pay_worth_moving_for(self, category: str, employer_category: Optional[str]) -> float:
+        """Pay that makes a job in ``category`` worth leaving the current one for (``know_your_worth``)."""
+        raise_wanted = self.job_switch_threshold
+        if category != employer_category:
+            raise_wanted *= CONFIG.households.trade_change_raise
+        return self.wage * (1.0 + raise_wanted)
+
+    def _better_job_offer(
+        self, category_posted_wages: Optional[Dict[str, float]], employer_category: Optional[str],
+    ) -> Optional[float]:
+        """The basic offer that is worth moving for, or None when no trade pays enough more (``know_your_worth``).
+
+        A worker wants its own ``job_switch_threshold`` as a raise, and
+        ``trade_change_raise`` times that to leave its trade. It aims for the
+        trade whose average offer beats that by most. Housing and healthcare
+        hire separately.
+        """
+        best, best_offer = 0.0, None
+        for category, posted in (category_posted_wages or {}).items():
+            if category.lower() in {"housing", "healthcare"} or posted <= 0.0:
+                continue
+            pay_wanted = max(0.01, self.pay_worth_moving_for(category, employer_category))
+            extras = self.pay_on_offer(1.0, category)
+            ratio = posted * extras / pay_wanted
+            if ratio >= 1.0 and (best_offer is None or ratio > best):
+                best, best_offer = ratio, pay_wanted / extras
+        return best_offer
+
     def plan_labor_supply(
         self,
         unemployment_benefit: float = 0.0,
@@ -1619,8 +1655,12 @@ class HouseholdAgent(AgentMixin):
                 and self.medical_training_status not in {"student", "resident", "doctor"}
                 and self.job_search_cooldown <= 0
                 and posted_wage_signal > 0):
-            threshold = self.wage * (1.0 + self.job_switch_threshold)
-            if posted_wage_signal >= threshold:
+            if CONFIG.payment_sequence == "income_first" and CONFIG.households.know_your_worth:
+                better_offer = self._better_job_offer(category_posted_wages, employer_category)
+                if better_offer is not None:
+                    searching_for_job = job_switching = True
+                    reservation_wage_for_tick = max(1.0, better_offer)
+            elif posted_wage_signal >= self.wage * (1.0 + self.job_switch_threshold):
                 searching_for_job = True
                 job_switching = True
 
