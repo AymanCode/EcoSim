@@ -4,6 +4,22 @@ Notable changes and decisions for EcoSim, newest first. The project does not use
 
 ## Unreleased
 
+### 2026-12-23: Workers judge a job by what it would pay them
+
+`households.know_your_worth` (default on, `income_first` only). A worker looking around compared the basic posted wage with their own full pay, which already includes about a third more for skill and experience. Almost no offer looked better, so 0.5% of workers a year moved to better pay.
+
+- Workers now work out what each trade's average offer would pay them, with the same skill and experience extras they get when hired. They still look around about once a year.
+- They move for a raise of their own `job_switch_threshold` (10% to 25%), or `trade_change_raise` (1.5) times that to change trade, and turn down a job that pays less than that.
+- A better job can fall through because the new firm cannot pay. The worker then goes back to the old employer, at the pay they would have had by staying, if it can still afford them.
+
+About 11% of workers a year now move to better pay, with a median raise of 32%. [Pew](https://www.pewresearch.org/social-trends/2022/07/28/majority-of-u-s-workers-changing-jobs-are-seeing-real-wage-gains/) puts US job changes at about 30% of workers a year in 2022, with 60% of changers earning more in real terms, which is about 18%. Half of them gained 9.7% or more, so moves here are rarer and larger than in life. The extra raise for changing trade is a simulator choice.
+
+Twenty-four paired towns (seeds 42-65, 1,000 households, 520 weeks). By weeks 417-520, average pay rose from $52.57 to $53.88 and services sales per household from $18.69 to $19.05. Unemployment went from 40.4% to 41.7% over weeks 209-312 and from 33.0% to 33.8% over weeks 417-520, and households with under a week saved from 39% to 42%. Government ran out of cash in 2 of 24 towns, against 3. Without the extra raise to change trade, 24% a year moved up, but government ran out of cash in 6 towns, so I kept it.
+
+I left out two ideas that changed almost nothing: experience that fades while unused, and faster learning for some people. About 30% of people still have almost no work in the last two years, because firms fill jobs by skill.
+
+With the switch off, runs match the previous behavior exactly. `income_late` and `legacy` are unchanged. See [Labor Market](docs/SIMULATION.md#labor-market).
+
 ### 2026-12-23: Hard times leave a mark on households
 
 Two rules on `income_first`, both part of `households.own_job_worry`, each behind its own default-on switch.
