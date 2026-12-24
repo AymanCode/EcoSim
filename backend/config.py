@@ -174,6 +174,14 @@ class HouseholdBehaviorConfig:
     trade_down_price_weight: float = 5.0  # extra weight on price against the median, times price_sensitivity, with no cushion
     trade_down_quality_drop: float = 0.50  # share of the taste for quality given up with no cushion
 
+    # know_your_worth (income_first only; off: a worker compares the basic
+    #   posted wage in its trade with its own full pay, which already includes
+    #   skill and experience, so almost nobody looks for a better job).
+    #   A worker who looks around judges each trade by what it would pay them
+    #   and moves for a raise of its own job_switch_threshold.
+    know_your_worth: bool = True
+    trade_change_raise: float = 1.5  # changing trade takes this many times that raise
+
     # Job acceptance (H1 - no job worse than benefits)
     min_job_premium_over_unemployment: float = 1.05  # Jobs must pay 5% more than unemployment benefits
 
