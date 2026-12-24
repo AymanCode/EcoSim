@@ -4,6 +4,20 @@ Notable changes and decisions for EcoSim, newest first. The project does not use
 
 ## Unreleased
 
+### 2026-12-24: Households use the bank for everyday money
+
+`households.everyday_banking` (default on, `income_first` only). Households kept 3 to 10 weeks of spending, at least $150, as cash before they banked anything. A worker typically had about $44, so by year 10 only 3% of people paid into the bank in a year, and a tenth of them held about 97% of its deposits.
+
+- Each week a household now keeps its own shopping and rent as cash and banks the rest. It takes money out when it needs more.
+- Rules that looked at cash alone count bank money too: the highest price a household accepts, the pay it settles for when out of work, finding a home, starting a firm and paying for bad luck. Otherwise a careful saver would look poor to them.
+- The wealth figures, the poverty count and the savings on household cards include bank money. Household cash totals do not.
+
+Twenty-four paired towns (seeds 42-65, 1,000 households, 520 weeks). By weeks 417-520, people with money in the bank rose from 45% to 64%, and the median household went from $27 in cash and $2 at the bank to $15 and $25. The town itself barely changed: unemployment 34.1% before and 34.3% after, average pay $53.90 and $53.77, services sales per household $18.76 and $18.73. Government ran out of cash in 2 towns instead of 3.
+
+I also tried letting people take out all of their deposit in one week instead of 90%. They ended up with slightly less saved and nothing else improved, so the 90% stays.
+
+With the switch off, runs match the previous behavior exactly. `income_late` and `legacy` are unchanged. See [Bank And Credit](docs/SIMULATION.md#bank-and-credit).
+
 ### 2026-12-23: People train only when it is worth the price
 
 `households.train_when_worth_it` (default on, `income_first` only). A $100 lesson adds 0.005 skill, which raises pay by about 5 cents a week, so it takes about 37 years to earn back. Even so, 400 of every 1,000 people spent $590 to $680 each on lessons while out of work, 85% to 92% of it in the first year.

@@ -44,6 +44,7 @@ from experiments import ExperimentError, ExperimentRegistry  # noqa: F401
 from frame_events import TickEventCollector
 from frame_projection import build_curated_metrics, build_firm_list
 from utils.category_utils import get_good_category_capitalized
+from household_banking import money_in_reach, savings_held
 from sim_setup import build_economy_from_setup
 from tools.runners.run_large_simulation import (
     create_large_economy,
@@ -908,7 +909,7 @@ class SimulationManager:
 
         total_net_worth = 0.0
         for household in self.economy.households:
-            total_net_worth += household.cash_balance
+            total_net_worth += savings_held(household)
             for good, qty in household.goods_inventory.items():
                 sector = self._infer_sector_from_good(good)
                 total_net_worth += float(qty) * float(price_by_sector.get(sector, 0.0))
@@ -1987,8 +1988,9 @@ class SimulationManager:
         if not self.economy:
             return {}
 
-        econ_metrics = self.economy.get_economic_metrics()
-        stats = compute_household_stats(self.economy.households)
+        with use_config(self.config):  # called outside the run loop, which holds the session's settings
+            econ_metrics = self.economy.get_economic_metrics()
+            stats = compute_household_stats(self.economy.households)
         final_gdp = sum(self.economy.last_tick_revenue.values())
         return {
             "gdp": float(final_gdp),
@@ -2482,10 +2484,11 @@ class SimulationManager:
         )
         cash_pressure = 0.0
         poverty_threshold = max(1.0, float(hh_cfg.poverty_threshold))
-        if h.cash_balance < poverty_threshold:
+        money = money_in_reach(h)
+        if money < poverty_threshold:
             cash_pressure = min(
                 hh_cfg.happiness_pressure_cap,
-                (poverty_threshold - h.cash_balance)
+                (poverty_threshold - money)
                 / max(poverty_threshold, 1.0)
                 * hh_cfg.happiness_pressure_cap,
             )
@@ -2756,7 +2759,7 @@ class SimulationManager:
                     # Calculate Total Net Worth (Cash + Inventory Value)
                     total_net_worth = 0.0
                     for h in self.economy.households:
-                        total_net_worth += h.cash_balance
+                        total_net_worth += savings_held(h)
                         for good, qty in h.goods_inventory.items():
                             cat = self._infer_sector_from_good(good)
                             price = mean_prices.get(cat, 0.0)
@@ -2815,7 +2818,7 @@ class SimulationManager:
                             employer_category = "Healthcare Training"
 
                         # Calculate Personal Net Worth
-                        personal_net_worth = h.cash_balance
+                        personal_net_worth = savings_held(h)
                         for good, qty in h.goods_inventory.items():
                             cat = self._infer_sector_from_good(good)
                             personal_net_worth += qty * mean_prices.get(cat, 0.0)
@@ -2846,6 +2849,7 @@ class SimulationManager:
                             "reservationWage": h.reservation_wage,
                             "isEmployed": h.is_employed,
                             "cash": h.cash_balance,
+                            "savings": savings_held(h),
                             "netWorth": personal_net_worth,
                             "happiness": h.happiness,
                             "health": h.health,

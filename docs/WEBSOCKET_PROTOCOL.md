@@ -122,13 +122,14 @@ All keys of the previous frame are unchanged (the `lean` profile omits the ones 
     bailouts and spending on programs are not included. Under the newer payment sequences
     (`payment_sequence` other than `legacy`), town-hall-funded demand-shock payments to households and rent
     relief paid to landlords on a household's behalf are not included either.
-  - `gini`, `wealthP10`, `wealthP50`, `wealthP90`: Gini coefficient of household cash and its 10th, 50th and
-    90th percentiles (currency). Stride-cached: recomputed every 5 ticks, on the first tick after SETUP and
+  - `gini`, `wealthP10`, `wealthP50`, `wealthP90`: Gini coefficient of household savings and their 10th, 50th and
+    90th percentiles (currency). Savings are cash, plus bank deposits on `income_first` with
+    `households.everyday_banking` (default on). Stride-cached: recomputed every 5 ticks, on the first tick after SETUP and
     on LLM-decision ticks; `wealthAsOfTick` is the tick they were computed on. `null` when the economy has
     no households.
-  - `topTenthShare`, `bottomHalfShare`: percent of all household cash held by the richest tenth and by the
+  - `topTenthShare`, `bottomHalfShare`: percent of all household savings (as for `gini`) held by the richest tenth and by the
     poorer half of households. Stride-cached with `gini` (same `wealthAsOfTick`). `null` when
-    the cached metrics lack them; `0.0` when total household cash is zero or less.
+    the cached metrics lack them; `0.0` when total household savings are zero or less.
 - `firms`: every operating firm, richest first (`cash` descending), every tick. Each is `{"id", "name",
   "sector", "cash", "staff", "price", "lastRevenue", "lastProfit", "state", "isBaseline"}`: `name` is the
   firm's good name, `cash` and this tick's `lastRevenue`/`lastProfit` are currency, `staff` is the employee
@@ -165,7 +166,9 @@ Added inside `metrics`:
   household details for pinned subjects.
 - Per tracked household in `metrics.trackedSubjects`: `rentArrears` (rent owed,
   `0.0` under the legacy payment sequence) and `leaseRenewalTick` (tick of the
-  next lease renewal, `-1` when the household has no lease), every tick.
+  next lease renewal, `-1` when the household has no lease) and `savings`
+  (cash, plus the bank deposit on `income_first` with `households.everyday_banking`),
+  every tick. `cash` is still cash alone.
 - Policy-change records in `metrics.policyChanges` carry `actionId`: a
   12-character id for user actions and `null` for automatic ones.
 - Per tracked household, `recentEvents` lists its last five events as

@@ -41,11 +41,11 @@ METRIC_DEFINITIONS = {
     },
     "gini_coefficient": {
         "units": "fraction",
-        "definition": "Gini of household cash_balance only; excludes deposits, debt and ownership.",
+        "definition": "Gini of household cash, plus bank deposits on income_first with households.everyday_banking; excludes debt and ownership.",
     },
     "households_below_poverty": {
         "units": "households",
-        "definition": "Cash below government's current min_cash_threshold; threshold can change with benefits, not an independent poverty standard.",
+        "definition": "Cash (plus bank deposits on income_first with households.everyday_banking) below government's current min_cash_threshold; threshold can change with benefits, not an independent poverty standard.",
     },
     "unemployment_rate": {
         "units": "fraction",

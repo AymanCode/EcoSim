@@ -7,7 +7,8 @@
 //   - grocery benefit status and budget when the frame actually reported them;
 //   - the open firms: id, name, sector, cash, staff, state, isBaseline;
 //   - the tracked households: id, age, isEmployed, canWork, housingSecurity,
-//     employer, employerCategory, wage, cash, rentArrears, unemploymentDuration;
+//     employer, employerCategory, wage, cash, rentArrears, unemploymentDuration
+//     (cash is what they have saved, bank money included when the frame sends it);
 //   - firms closed in the last year: id, name, sector, closedTick, lastStaff;
 //   - the town-wide `eventCounts` (`eventCounts[tick]`).
 // Kept across ticks: every event in tick order, the policy changes, a directory
@@ -240,7 +241,7 @@ function ingestFrame(arm, frame) {
   const firmsClosed = list(frame.firmsClosed)
   arm.snapshots[tick] = {
     firms: firms.map(firm => pick(firm, FIRM_FIELDS)),
-    subjects: list(frame.metrics?.trackedSubjects).map(subject => pick(subject, SUBJECT_FIELDS)),
+    subjects: list(frame.metrics?.trackedSubjects).map(subject => ({ ...pick(subject, SUBJECT_FIELDS), cash: subject?.savings ?? subject?.cash ?? null })),
     firmsClosed: firmsClosed.map(firm => pick(firm, CLOSED_FIELDS)),
   }
   arm.eventCounts[tick] = frame.eventCounts ? { ...frame.eventCounts } : null

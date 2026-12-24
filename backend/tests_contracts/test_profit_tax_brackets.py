@@ -310,9 +310,12 @@ def _run_hash(sequence, style, price_on_effective, households, firms_per_categor
 
 
 def test_flat_effective_pricing_matches_flat_headline_pricing():
-    """Under flat, the effective rate equals the lever whenever profit > 0."""
-    left = _run_hash("income_first", "flat", True, 80, 3, 15)
-    right = _run_hash("income_first", "flat", False, 80, 3, 15)
+    """Under flat, the effective rate equals the lever whenever profit > 0.
+
+    A 25% lever divides back exactly in binary; 20% can come back one rounding step off.
+    """
+    left = _run_hash("income_first", "flat", True, 80, 3, 15, lever=0.25)
+    right = _run_hash("income_first", "flat", False, 80, 3, 15, lever=0.25)
     assert left == right
 
 

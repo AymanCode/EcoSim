@@ -65,7 +65,7 @@ The authoritative lifecycle is `Economy.step()` in [`backend/economy.py`](../bac
 6. Process firm investment loan requests through the bank.
 7. Enforce the active minimum-wage floor in firm wage plans, then snapshot the posted offers. `Economy.get_posted_wage_offers()` returns that snapshot (private firms by default; `include_baseline=True` adds government baseline firms), and `FirmAgent.get_wage_offer_floor(benefit)` returns the floor each firm's offer rule applies: `max(minimum wage, 1.5x benefit)` for annual-review firms and private Food-type firms on the weekly rule, the minimum wage alone for baseline, healthcare and weekly-rule Services firms. Neither changes any offer.
 8. Households update education status, job-search cooldowns tick, labor plans are created, and unemployment guardrails normalize search/reservation state.
-9. If the bank exists, households may request consumption loans and the bank may originate them. On `income_first`, `CONFIG.households.count_bank_savings` (default on) makes the loan request, the money part of job desperation and the employed worker's money-stress job search read cash plus withdrawable deposits; with it off, and on the other payment sequences, they read cash alone.
+9. If the bank exists, households may request consumption loans and the bank may originate them. On `income_first`, `CONFIG.households.count_bank_savings` (default on) makes the loan request, the money part of job desperation and the employed worker's money-stress job search read cash plus withdrawable deposits; with it off, and on the other payment sequences, they read cash alone. `CONFIG.households.everyday_banking` covers the remaining rules: see [Bank And Credit](#bank-and-credit).
 10. Labor matching runs through the configured matcher, records hire/layoff events, and records failed-hiring regime events.
 11. Firms and households apply labor outcomes; firm rosters are synchronized with household employment state.
 12. Firms produce goods/services and update expected sales.
@@ -227,6 +227,8 @@ Current bank-integrated paths include:
 - medical loans
 - repayment collection and default handling
 - firm and household credit score updates
+
+**Everyday banking** (`CONFIG.households.everyday_banking`, default on, `income_first` only; `backend/household_banking.py`). At the end of each week a household keeps next week's money as cash, which is what it just spent on shopping (or its minimum food, if that is more) plus its rent, and banks the rest. It takes money out again when the week's shopping, rent, loans or doctor cost more than its cash, up to 90% of its deposit each time. Business profits its owners receive after banking are banked a week later. These rules count that money too: the highest price a household accepts, the pay it settles for when out of work, finding a home, starting a firm and paying for bad luck. So do the reported wealth figures (Gini, percentiles, shares), the count of households below the poverty line and the savings on household cards; `total_household_cash` is still cash alone. With the switch off, and on the other sequences, a household keeps 3 to 10 weeks of spending (at least $50 a week) as cash, banks a part of the rest, and those rules and figures read cash alone.
 
 **An owned bank (payment sequences, on by default).** Towns on `income_first` or `income_late` start with a bank that three randomly chosen families own (`backend/owned_bank.py`, `payment_owned_bank_enabled`). The `legacy` sequence keeps the ownerless bank.
 

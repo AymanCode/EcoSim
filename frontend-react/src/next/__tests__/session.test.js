@@ -75,6 +75,12 @@ describe('buildArm', () => {
     ])
   })
 
+  test('a household shows what it has saved, bank money included when the frame sends it', () => {
+    const arm = createArm({ label: 'Town A', color: 'a' })
+    ingest(arm, { tick: 1, metrics: { trackedSubjects: [{ id: 1, cash: 20, savings: 340 }, { id: 2, cash: 20 }] } })
+    expect(arm.snapshots[1].subjects.map(s => s.cash)).toEqual([340, 20])
+  })
+
   test('concatenates events in order and records the policy change', () => {
     const arm = fixtureArm()
     expect(arm.events.length).toBe(79)
