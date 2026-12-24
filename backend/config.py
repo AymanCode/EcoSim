@@ -1258,6 +1258,11 @@ class SimulationConfig:
         if inflation.distress_weeks < 1 or not inflation.payroll_reserve_weeks > 0:
             raise ValueError("inflation.distress_weeks must be >= 1 and payroll_reserve_weeks positive")
 
+        for name in ("training_cost", "training_skill_gain"):
+            value = float(getattr(self.households, name))
+            if not math.isfinite(value) or value < 0.0:
+                raise ValueError(f"households.{name} must be finite and nonnegative")
+
         # Validate bounds
         if not (0.0 <= self.households.min_savings_rate <= 1.0):
             raise ValueError("min_savings_rate must be in [0, 1]")

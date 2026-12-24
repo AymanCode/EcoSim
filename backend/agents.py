@@ -2005,7 +2005,8 @@ class HouseholdAgent(AgentMixin):
         patience = min(1.0, max(0.0, (self.frugality - low) / (high - low))) if high > low else 0.5
         shortest, longest = cfg.training_patience_years
         trade = max(self.category_experience, key=self.category_experience.get, default="")
-        raise_a_week = self.expected_wage * 0.25 * cfg.training_skill_gain / self.pay_on_offer(1.0, trade)
+        gain = min(cfg.training_skill_gain, 1.0 - self.skills_level)
+        raise_a_week = self.expected_wage * 0.25 * gain / self.pay_on_offer(1.0, trade)
         years = shortest + (longest - shortest) * patience
         return raise_a_week * CONFIG.time.ticks_per_year * years >= cfg.training_cost
 

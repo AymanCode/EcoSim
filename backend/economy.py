@@ -297,8 +297,8 @@ class Economy:
         self._cushion_gaps: Optional[np.ndarray] = None
         # hard_times_memory: which households had less saved than they want at this week's shop.
         self._short_of_cushion: Optional[np.ndarray] = None
-        # train_when_worth_it: money each household held above its cushion at the last shop.
-        self._above_cushion: Optional[np.ndarray] = None
+        # train_when_worth_it: the cushion each household wanted at the last shop, in dollars, by household ID.
+        self._cushion_wanted: Dict[int, float] = {}
         # know_your_worth: old employer, old pay and new pay of everyone who took a better job this week, by household ID.
         self._left_for_better_job: Dict[int, Tuple[int, float, float]] = {}
         # own_job_worry: the last week each firm lost a noticeable share of its workers, by firm ID.
@@ -1242,7 +1242,8 @@ class Economy:
                             0.0, entry["estimated_discretionary_liquidity"] - reserve
                         )
 
-        self._cushion_gaps = self._short_of_cushion = self._above_cushion = None
+        self._cushion_gaps = self._short_of_cushion = None
+        self._cushion_wanted = {}
         if self._cushion_shopping(settled_income):
             return self._cushion_budgets(pressure, unemployment_rate)
 
@@ -1286,8 +1287,8 @@ class Economy:
         out of the reachable money. Changes no household: ``_remember_shop``
         records the week. ``_cushion_gaps`` keeps how empty each cushion is
         for the seller choice that follows, ``_short_of_cushion`` keeps who has
-        less saved than they want for ``_remember_shop``, and ``_above_cushion``
-        keeps the money beyond it for next week's ``_train_if_worth_it``.
+        less saved than they want for ``_remember_shop``, and ``_cushion_wanted``
+        keeps the money they want saved for next week's ``_train_if_worth_it``.
         """
         cfg = CONFIG.households
         households = self.households
@@ -1316,7 +1317,8 @@ class Economy:
         target = cushion_target(traits["caution"], worry, cfg)
         gaps = cushion_gap(savings / np.maximum(essentials, 1e-6), target)
         self._short_of_cushion = gaps > 0.0
-        self._above_cushion = savings - target * essentials
+        if cfg.train_when_worth_it:
+            self._cushion_wanted = dict(zip((h.household_id for h in households), (target * essentials).tolist()))
         if cfg.trade_down:
             self._cushion_gaps = gaps
         return cushion_budgets(
@@ -1324,19 +1326,19 @@ class Economy:
             usual_spending=usual, caution=traits["caution"], patience=traits["patience"], worry=worry, cfg=cfg,
         )
 
-    def _train_if_worth_it(self, index: int, household: HouseholdAgent) -> float:
+    def _train_if_worth_it(self, household: HouseholdAgent) -> float:
         """Buy one lesson if it earns back its price and leaves the cushion whole (``train_when_worth_it``).
 
-        Returns the price paid. Without a cushion to go by (before the first
-        shop, or with ``personal_cushion`` off) it takes over $300 within reach.
+        Returns the price paid. Cash and withdrawable bank savings count. Without
+        a cushion to go by (before the first shop, or with ``personal_cushion``
+        off) it takes over $300 of them.
         """
         if household.is_employed or household.skills_level >= 0.5 or not household.training_pays_off():
             return 0.0
         cost = CONFIG.households.training_cost
-        if self._above_cushion is None:
-            if household._money_within_reach() <= 300.0:
-                return 0.0
-        elif self._above_cushion[index] < cost:
+        savings = household_accessible_liquidity(household.cash_balance, household.bank_deposit)
+        cushion = self._cushion_wanted.get(household.household_id)
+        if savings <= 300.0 if cushion is None else savings - cost < cushion:
             return 0.0
         return household.buy_lesson() if self._ensure_cash_for_payment(household, cost) else 0.0
 
@@ -3018,9 +3020,9 @@ class Economy:
         bank = self.bank
         firm_lookup = self.firm_lookup
         weigh_training = self.payment_sequence == "income_first" and CONFIG.households.train_when_worth_it
-        for index, household in enumerate(self.households):
+        for household in self.households:
             if weigh_training and household.medical_training_status == "none":
-                total_education_spending += self._train_if_worth_it(index, household)
+                total_education_spending += self._train_if_worth_it(household)
             else:
                 total_education_spending += household.maybe_active_education()
             if tick_cooldowns:
@@ -3078,8 +3080,9 @@ class Economy:
                 self._cached_consumption_plans = {} if credit_in_use else tick.household_consumption_plans
         else:
             tick.household_consumption_plans = self._apply_cached_consumption_plans()
-            if CONFIG.households.hard_times_memory and self._cushion_shopping(settled_income):
-                # The basket is reused, but who is short of savings must be this week's answer.
+            cushions_used = CONFIG.households.hard_times_memory or CONFIG.households.train_when_worth_it
+            if cushions_used and self._cushion_shopping(settled_income):
+                # The basket is reused, but who is short of savings and the cushion they want must be this week's answer.
                 self._household_consumption_budgets(tick.unemployment_rate, tick.gov_benefit, settled_income=True)
         if self._cushion_shopping(settled_income):
             self._remember_shop(tick.household_consumption_plans, tick.unemployment_rate)
