@@ -129,6 +129,17 @@ def test_bank_money_rents_a_home(factory):
     assert _rent_a_home(factory, on=False)[0].renting_from_firm_id is None
 
 
+def test_a_bank_short_of_cash_takes_no_rent_without_giving_a_home(factory):
+    with use_config(_config()):
+        landlord = factory.firm(firm_id=2, category="Housing", price=60.0, max_rental_units=3, cash_balance=0.0)
+        economy, person, bank = _banked(factory, cash=10.0, deposit=1_000.0, firms=[landlord])
+        person.renting_from_firm_id, person.owns_housing = None, False
+        bank.cash_reserves = 20.0
+        settle_payment_rent(economy)
+    assert person.renting_from_firm_id is None and landlord.cash_balance == 0.0
+    assert person.cash_balance == pytest.approx(30.0) and person.bank_deposit == pytest.approx(980.0)
+
+
 def _start_a_firm(factory, *, on):
     with use_config(_config(on=on)):
         landlord = factory.firm(firm_id=1, category="Housing", max_rental_units=10)
@@ -146,6 +157,23 @@ def test_bank_money_starts_a_firm(factory):
     assert person.cash_balance == pytest.approx(0.0)
     assert person.bank_deposit == bank.total_deposits == pytest.approx(3_100.0)
     assert len(_start_a_firm(factory, on=False)[0].firms) == 1
+
+
+@pytest.mark.parametrize("startup_loans", [False, True])
+def test_a_bank_short_of_cash_leaves_the_firm_to_someone_who_can_pay(factory, startup_loans):
+    with use_config(_config()):
+        landlord = factory.firm(firm_id=1, category="Housing", max_rental_units=10)
+        economy, saver, bank = _banked(factory, cash=100.0, deposit=8_000.0, firms=[landlord])
+        neighbour = factory.household(household_id=2, cash_balance=6_000.0)
+        economy.households.append(neighbour)
+        economy.household_lookup[2] = neighbour
+        economy.config.payment_bank_startup_loans_enabled = startup_loans
+        economy.government.cash_balance = 0.0
+        bank.cash_reserves = 1_000.0
+        economy.target_total_firms = 4
+        economy._maybe_create_new_firms()
+    assert economy.firms[-1].owners == [2] and neighbour.cash_balance == pytest.approx(1_000.0)
+    assert (saver.cash_balance, saver.bank_deposit, bank.cash_reserves) == (100.0, 8_000.0, 1_000.0)
 
 
 class _BadLuck:

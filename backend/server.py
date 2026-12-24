@@ -1988,8 +1988,9 @@ class SimulationManager:
         if not self.economy:
             return {}
 
-        econ_metrics = self.economy.get_economic_metrics()
-        stats = compute_household_stats(self.economy.households)
+        with use_config(self.config):  # called outside the run loop, which holds the session's settings
+            econ_metrics = self.economy.get_economic_metrics()
+            stats = compute_household_stats(self.economy.households)
         final_gdp = sum(self.economy.last_tick_revenue.values())
         return {
             "gdp": float(final_gdp),

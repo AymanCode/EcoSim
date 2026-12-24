@@ -7078,7 +7078,11 @@ class Economy:
                 reserve = (max(0.0, prior_food.get(household.household_id, 0.0))
                            + max(0.0, household.monthly_rent)
                            + max(0.0, debt_due))
-                eligible.append((household, money_in_reach(household) - reserve))
+                money = money_in_reach(household)
+                if everyday_banking() and self.bank is not None:
+                    # A bank short of cash cannot pay out the whole deposit.
+                    money = min(money, household.cash_balance + max(0.0, self.bank.cash_reserves))
+                eligible.append((household, money - reserve))
             if self._bank_startup_enabled():
                 if tier_roll < bank_threshold:
                     startup_requested = requested

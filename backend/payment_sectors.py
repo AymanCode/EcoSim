@@ -469,8 +469,9 @@ def settle_payment_rent(economy):
             continue
         firm = min(eligible, key=lambda f: (f.price, f.firm_id))
         rent = max(0.0, float(firm.price))
-        if everyday_banking():
-            economy._ensure_cash_for_payment(household, rent)
+        if everyday_banking() and not economy._ensure_cash_for_payment(household, rent):
+            failures += 1  # the bank ran short; what it paid out stays with the household
+            continue
         if rent > EPS and collect(household, firm, rent) + EPS < rent:
             failures += 1
             continue

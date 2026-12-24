@@ -373,6 +373,16 @@ def test_finish_cancels_a_loop_that_outlives_the_wait_then_finalizes(monkeypatch
     assert manager.run_finalized is True
 
 
+def test_the_saved_gini_counts_bank_money_like_the_live_one(monkeypatch):
+    monkeypatch.setenv("ECOSIM_ENABLE_WAREHOUSE", "0")
+    manager = server.SimulationManager(session_id="final-gini")
+    manager.initialize({**SMALL, "payment_sequence": "income_first"})
+    for household in manager.economy.households:
+        household.cash_balance, household.bank_deposit = 10.0, 0.0
+    manager.economy.households[0].bank_deposit = 10_000.0
+    assert manager._collect_final_metrics()["gini_coefficient"] > 0.9
+
+
 def test_stop_fails_without_draining_when_the_loop_will_not_stop(monkeypatch):
     client, registry = _client(monkeypatch)
     with client.websocket_connect("/ws") as ws:
