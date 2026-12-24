@@ -131,6 +131,28 @@ def test_live_town_remembers_only_hard_weeks(trade_down):
     assert 0.0 < max(memories) <= most + 1e-12 and min(memories) == 0.0
 
 
+def test_weeks_that_reuse_a_plan_still_check_savings():
+    economy = _live_town("income_first", True, weeks=0)
+    economy.performance_mode = True
+    remember, wrong, reused = economy._remember_shop, 0, 0
+
+    def check(plans, unemployment_rate):
+        nonlocal wrong, reused
+        kept = economy._short_of_cushion.copy()
+        economy._household_consumption_budgets(unemployment_rate, 0.0, settled_income=True)
+        wrong += int((kept != economy._short_of_cushion).sum())
+        reused += economy.current_tick % 5 != 0
+        remember(plans, unemployment_rate)
+
+    economy._remember_shop = check
+    cfg = clone_config()
+    cfg.payment_sequence = "income_first"
+    with use_config(cfg), contextlib.redirect_stdout(io.StringIO()):
+        for _ in range(24):
+            economy.step()
+    assert reused > 10 and wrong == 0
+
+
 def test_switches_off_leave_no_memory():
     assert all(h.hard_times == 0.0 for h in _town(hard_times_memory=False).households)
     assert all(h.hard_times == 0.0 for h in _town(own_job_worry=False).households)

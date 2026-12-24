@@ -3051,6 +3051,9 @@ class Economy:
                 self._cached_consumption_plans = {} if credit_in_use else tick.household_consumption_plans
         else:
             tick.household_consumption_plans = self._apply_cached_consumption_plans()
+            if CONFIG.households.hard_times_memory and self._cushion_shopping(settled_income):
+                # The basket is reused, but who is short of savings must be this week's answer.
+                self._household_consumption_budgets(tick.unemployment_rate, tick.gov_benefit, settled_income=True)
         if self._cushion_shopping(settled_income):
             self._remember_shop(tick.household_consumption_plans, tick.unemployment_rate)
 
