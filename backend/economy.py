@@ -63,7 +63,7 @@ from agents import (
 from utils.category_utils import build_good_category_lookup
 from food_credit import WEEKLY_GRANT, eligible_count, fund_basket, goods_quotes, select_recipients
 from inflation import ConsumerPriceIndex, WageReview
-from household_cushion import comfort_shares, cushion_budgets, cushion_gap, cushion_target, own_job_worry, trait_position, worry_level
+from household_cushion import comfort_shares, cushion_budgets, cushion_gap, cushion_target, hard_times_worry, own_job_worry, trait_position, worry_level
 from firm_research import PROJECT_MODELS, RESEARCH_CATEGORIES, ResearchState, sample_entry_quality
 from owned_bank import close_bank_week
 from payments import PaymentBook, MONEY_EPS, proportional
@@ -295,6 +295,8 @@ class Economy:
         # trade_down: how empty each cushion was when budgets were last set, in
         # self.households order; None when the shop does not follow cushions.
         self._cushion_gaps: Optional[np.ndarray] = None
+        # hard_times_memory: which households had less saved than they want at this week's shop.
+        self._short_of_cushion: Optional[np.ndarray] = None
         # own_job_worry: the last week each firm lost a noticeable share of its workers, by firm ID.
         self._layoff_weeks: Dict[int, int] = {}
 
@@ -1236,7 +1238,7 @@ class Economy:
                             0.0, entry["estimated_discretionary_liquidity"] - reserve
                         )
 
-        self._cushion_gaps = None
+        self._cushion_gaps = self._short_of_cushion = None
         if self._cushion_shopping(settled_income):
             return self._cushion_budgets(pressure, unemployment_rate)
 
@@ -1278,8 +1280,9 @@ class Economy:
 
         Rent, loan installments and money held for a queued visit are already
         out of the reachable money. Changes no household: ``_remember_shop``
-        records the week, and ``_cushion_gaps`` keeps how empty each cushion is
-        for the seller choice that follows.
+        records the week. ``_cushion_gaps`` keeps how empty each cushion is
+        for the seller choice that follows, and ``_short_of_cushion`` keeps
+        who has less saved than they want for ``_remember_shop``.
         """
         cfg = CONFIG.households
         households = self.households
@@ -1305,10 +1308,10 @@ class Economy:
         usual = np.array([np.nan if h.usual_spending is None else h.usual_spending for h in households], dtype=np.float64)
         savings, essentials = reachable - income, food_need * median_price("food") + rent
         worry = self._worry(worry_level(unemployment_rate, remembered, cfg))
+        gaps = cushion_gap(savings / np.maximum(essentials, 1e-6), cushion_target(traits["caution"], worry, cfg))
+        self._short_of_cushion = gaps > 0.0
         if cfg.trade_down:
-            self._cushion_gaps = cushion_gap(
-                savings / np.maximum(essentials, 1e-6), cushion_target(traits["caution"], worry, cfg),
-            )
+            self._cushion_gaps = gaps
         return cushion_budgets(
             income=income, savings=savings, essentials=essentials, min_food_cost=self._min_food_cost(),
             usual_spending=usual, caution=traits["caution"], patience=traits["patience"], worry=worry, cfg=cfg,
@@ -1322,7 +1325,14 @@ class Economy:
         weeks_in_job, layoff_weeks = self._job_news()
         let_go = np.array([h.employer_id in layoff_weeks for h in self.households], dtype=bool)
         share = cfg.own_job_worry_share
-        return (1.0 - share) * town + share * own_job_worry(weeks_in_job, let_go, cfg)
+        own = own_job_worry(weeks_in_job, let_go, cfg)
+        if cfg.owners_count_as_working:
+            owners = {owner for firm in self.firms for owner in firm.owners}
+            owners.update(self.bank.owner_household_ids if self.bank is not None else ())
+            own = np.where([h.employer_id is None and h.household_id in owners for h in self.households], 0.0, own)
+        if cfg.hard_times_memory:
+            own = np.maximum(own, hard_times_worry(np.array([h.hard_times for h in self.households]), cfg))
+        return (1.0 - share) * town + share * own
 
     def _job_news(self) -> Tuple[np.ndarray, Dict[int, int]]:
         """Weeks each household has been in its job, and recent layoff weeks by firm, as of this shop.
@@ -1371,6 +1381,10 @@ class Economy:
             weeks_in_job, self._layoff_weeks = self._job_news()
             for household, weeks in zip(self.households, weeks_in_job.tolist()):
                 household.shop_employer_id, household.weeks_in_job = household.employer_id, weeks
+            if cfg.hard_times_memory and self._short_of_cushion is not None:
+                for household, short in zip(self.households, self._short_of_cushion.tolist()):
+                    hard = household.employer_id is None and short
+                    household.hard_times += (hard - household.hard_times) / cfg.hard_times_memory_weeks
         weight = cfg.usual_spending_weight
         for household in self.households:
             plan = plans.get(household.household_id)
@@ -3037,6 +3051,9 @@ class Economy:
                 self._cached_consumption_plans = {} if credit_in_use else tick.household_consumption_plans
         else:
             tick.household_consumption_plans = self._apply_cached_consumption_plans()
+            if CONFIG.households.hard_times_memory and self._cushion_shopping(settled_income):
+                # The basket is reused, but who is short of savings must be this week's answer.
+                self._household_consumption_budgets(tick.unemployment_rate, tick.gov_benefit, settled_income=True)
         if self._cushion_shopping(settled_income):
             self._remember_shop(tick.household_consumption_plans, tick.unemployment_rate)
 
