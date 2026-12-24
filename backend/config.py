@@ -704,10 +704,12 @@ class FirmBehaviorConfig:
     #   Each week every owner takes home a small part of their share of the cash
     #   the business does not need. The business first keeps a cushion of weeks of
     #   its own costs and loan payments, longer for cautious owners (low
-    #   risk_tolerance), and never less than owner_cushion_min. Clinics are left out.
+    #   risk_tolerance), and never less than owner_cushion_min, plus what a
+    #   research project still has to be paid. Clinics are left out.
     owners_take_spare_cash: bool = True
     owner_cushion_weeks_range: Tuple[float, float] = (8.0, 28.0)  # boldest owner, most cautious owner
     owner_cushion_min: float = 10000.0  # about what a shop opens with
+    owner_cost_memory: float = 0.95  # after a quiet week the costs owners plan for fall at most 5%
     owner_draw_rate: float = 0.05  # part of the spare cash taken each week
     owner_draw_rate_short: float = 0.10  # the same for an owner with less saved than they want
 

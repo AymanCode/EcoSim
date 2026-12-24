@@ -13,7 +13,7 @@ from sim_setup import build_economy_from_setup
 def _shop(factory, *, cash, risk=0.5, category="Housing", costs=1_000.0, owners=(1,), **fields):
     shop = factory.firm(firm_id=9, good_category=category, cash_balance=cash, **fields)
     shop.risk_tolerance = risk
-    shop.last_tick_total_costs = costs
+    shop.last_tick_total_costs = shop.usual_costs = costs
     shop.owners = list(owners)
     return shop
 
@@ -22,8 +22,8 @@ def _people(factory, *ids):
     return {i: factory.household(household_id=i, cash_balance=0.0) for i in ids}
 
 
-def _pay(shop, people, short=()):
-    return shop.pay_out_spare_cash(people, lambda person: person.household_id in short)
+def _pay(shop, people, short=(), **kwargs):
+    return shop.pay_out_spare_cash(people, lambda person: person.household_id in short, **kwargs)
 
 
 def test_on_by_default():
@@ -77,6 +77,64 @@ def test_clinics_ownerless_and_struggling_businesses_pay_nothing(factory, change
     shop.survival_mode = survival
     assert _pay(shop, _people(factory, 1)) == 0.0
     assert shop.cash_balance == 100_000.0
+
+
+def test_manager_pay_counts_toward_the_cushion(factory):
+    people = _people(factory, 1)
+    shop = _shop(factory, cash=33_000.0, risk=0.0)  # 28 weeks of $1,000 costs and $200 manager pay is $33,600
+    assert _pay(shop, people, manager_pay=200.0) == 0.0
+
+
+def test_a_quiet_week_does_not_empty_the_till(factory):
+    people = _people(factory, 1)
+    shop = _shop(factory, cash=28_000.0, risk=0.0)
+    assert _pay(shop, people) == 0.0
+    shop.last_tick_total_costs = 0.0  # nobody worked this week
+    assert _pay(shop, people) == pytest.approx(28_000.0 * 0.05 * 0.05)  # the cushion shrinks 5% a week, not at once
+    shop.last_tick_total_costs = 1_000.0
+    assert _pay(shop, people) == 0.0
+
+
+def test_a_full_research_budget_is_never_taken_home(factory):
+    def finish(*, owners):
+        shop = _shop(factory, cash=100_600.0, category="Food", costs=100.0, owners=owners, is_baseline=False)
+        people = _people(factory, 1)
+        cfg = clone_config()
+        cfg.firms.quality_research_model = "project_cash"
+        with use_config(cfg):
+            for week in range(40):
+                shop.advance_research(tick=week, operating_cash_generation=0.0)
+                _pay(shop, people)
+        return shop.research_state.completed, shop.research_state.paused_ticks
+
+    assert finish(owners=(1,)) == finish(owners=()) == (1, 0)
+
+
+def test_a_draw_never_exceeds_the_spare_cash(factory):
+    cfg = clone_config()
+    cfg.firms.owner_draw_rate = 1.5
+    shop = _shop(factory, cash=100_000.0, risk=0.0)
+    with use_config(cfg):
+        _pay(shop, _people(factory, 1))
+    assert shop.cash_balance == pytest.approx(28_000.0)
+
+
+def test_savings_targets_stay_current_in_weeks_that_reuse_the_shopping(monkeypatch):
+    cfg = clone_config()
+    cfg.households.train_when_worth_it = cfg.households.hard_times_memory = False
+    setup = SimpleNamespace(
+        num_households=60, num_firms=2, enable_llm_government=False, initial_policy={},
+        disable_stabilizers=False, disabled_agents=[], payment_sequence="income_first",
+    )
+    with use_config(cfg), contextlib.redirect_stdout(io.StringIO()):
+        economy, _ = build_economy_from_setup(setup, 7)
+        economy.performance_mode = True
+        weeks = []
+        real = economy._cushion_budgets
+        monkeypatch.setattr(economy, "_cushion_budgets", lambda *a: weeks.append(economy.current_tick) or real(*a))
+        for _ in range(8):
+            economy.step()
+    assert weeks == list(range(weeks[0], weeks[0] + 8))
 
 
 def _landlord_after(sequence, *, on):

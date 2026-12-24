@@ -3091,7 +3091,8 @@ class Economy:
                 self._cached_consumption_plans = {} if credit_in_use else tick.household_consumption_plans
         else:
             tick.household_consumption_plans = self._apply_cached_consumption_plans()
-            cushions_used = CONFIG.households.hard_times_memory or CONFIG.households.train_when_worth_it
+            cushions_used = (CONFIG.households.hard_times_memory or CONFIG.households.train_when_worth_it
+                             or self._owners_take_spare_cash())
             if cushions_used and self._cushion_shopping(settled_income):
                 # The basket is reused, but who is short of savings and the cushion they want must be this week's answer.
                 self._household_consumption_budgets(tick.unemployment_rate, tick.gov_benefit, settled_income=True)
@@ -3863,7 +3864,10 @@ class Economy:
             dividends = firm.distribute_profits(self.household_lookup)
             tick.total_dividends_paid += dividends
             if self._owners_take_spare_cash():
-                tick.total_dividends_paid += firm.pay_out_spare_cash(self.household_lookup, self._short_of_savings)
+                tick.total_dividends_paid += firm.pay_out_spare_cash(
+                    self.household_lookup, self._short_of_savings,
+                    manager_pay=self.payment_book.funded_ceo.get(firm.firm_id, 0.0),
+                )
 
         if payment_arm:
             self.payment_state["prior_settled_household_net"] = {

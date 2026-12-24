@@ -137,7 +137,7 @@ Baseline firms are protected from bankruptcy and provide a safety-net floor. Pub
 
 **Owners take spare cash home** (`CONFIG.firms.owners_take_spare_cash`, default on, `income_first` only). Every week owners share part of that week's profit. With the switch on they also take home some of the cash the business does not need, since money left in the till earns them nothing.
 
-- The business keeps a cushion first: 8 weeks of its costs and loan payments for the boldest owner, 28 for the most cautious (`owner_cushion_weeks_range`, read from `risk_tolerance`), and never under $10,000 (`owner_cushion_min`). This week's equipment, expansion and research are already paid by then.
+- The business keeps a cushion first: 8 weeks of its costs and loan payments for the boldest owner, 28 for the most cautious (`owner_cushion_weeks_range`, read from `risk_tolerance`), and never under $10,000 (`owner_cushion_min`). Costs include the manager's pay, and after a quiet week the costs it plans for fall by at most 5%, so one week without staff does not empty the till. This week's equipment and expansion are already paid by then, and what a research project still has to be paid stays in the business.
 - Each owner has an equal share of what is above the cushion and takes 5% of it a week, or 10% while they have less saved than they want.
 - Clinics, businesses that owe wages, businesses in survival mode and businesses without an owner pay nothing extra.
 
