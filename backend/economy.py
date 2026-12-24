@@ -5713,7 +5713,8 @@ class Economy:
             amount = min(needed, withdrawable_deposit(hh.bank_deposit))
             # The shopping plan already counts every withdrawable speck as spendable,
             # so skipping a tiny one here leaves the rent short by that much.
-            if amount <= 0.0:
+            # A bank with no reserves pays nothing; negative reserves would reverse the transfer.
+            if amount <= 0.0 or self.bank.cash_reserves <= 0.0:
                 continue
             actual = self.bank.withdraw(hh.household_id, amount)
             hh.cash_balance += actual

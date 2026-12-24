@@ -149,7 +149,7 @@ def _settle_week(econ, hh, landlord, topup):
     return payment_snapshot(econ)["rent"]
 
 
-@pytest.mark.parametrize("short", [1e-7, 5e-7, 1e-4, 0.005])
+@pytest.mark.parametrize("short", [1e-7, 5e-7, 1e-4, 0.005, 0.0099995])
 def test_rent_short_by_under_a_cent_never_builds_into_a_debt(short):
     hh, landlord, econ = _renter(0.0)
     for _ in range(60):

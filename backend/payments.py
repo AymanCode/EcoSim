@@ -14,10 +14,10 @@ RENT_DEBT_MIN = 0.01
 def owes_rent(arrears):
     """True when unpaid rent is a real debt: one cent or more.
 
-    MONEY_EPS keeps a debt of exactly one cent on the owing side, because
-    10.00 - 9.99 comes out slightly under 0.01.
+    The 1e-9 only absorbs arithmetic noise: 10.00 - 9.99 comes out slightly
+    under 0.01 but is a debt of exactly one cent.
     """
-    return arrears >= RENT_DEBT_MIN - MONEY_EPS
+    return arrears >= RENT_DEBT_MIN - 1e-9
 
 
 def _amount(value):

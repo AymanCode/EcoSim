@@ -146,6 +146,20 @@ def test_last_speck_of_savings_reaches_cash_before_rent(factory, deposit):
         assert after == pytest.approx(before, abs=1e-12)
 
 
+@pytest.mark.parametrize("reserves", [0.0, -2.0])
+@pytest.mark.parametrize("cash", [9.9999995, 9.5])
+def test_a_bank_without_reserves_never_takes_money_from_a_saver(factory, reserves, cash):
+    cfg = clone_config()
+    cfg.payment_sequence = "income_first"
+    with use_config(cfg):
+        e, hh, _ = _scenario(factory, "income_first", cash=cash, deposit=1.0)
+        hh.renting_from_firm_id, hh.monthly_rent = 2, 10.0
+        e.bank = BankAgent(cash_reserves=reserves, total_deposits=1.0)
+        e._payment_withdraw_deposits(payment_deposit_quotes(e, {}, {}))
+        assert (hh.cash_balance, hh.bank_deposit) == (cash, 1.0)
+        assert (e.bank.cash_reserves, e.bank.total_deposits) == (reserves, 1.0)
+
+
 @pytest.mark.parametrize("timing", ["income_first", "income_late"])
 def test_cached_choices_recheck_cash_and_actual_quote_without_mutating_cache(factory, timing):
     cfg = clone_config()
