@@ -548,6 +548,14 @@ def _qualified_capacity(economy, firm):
     return capacity
 
 
+def _care_willingness(household):
+    """Weekly chance of going to a due visit that this household's attitude leaves, 0 to 1."""
+    cfg = CONFIG.households
+    low, high = sorted(cfg.healthcare_preference_range)
+    position = 0.5 if high <= low else max(0.0, min(1.0, (household.healthcare_preference - low) / (high - low)))
+    return cfg.care_slowest_share + (1.0 - cfg.care_slowest_share) * position
+
+
 def enqueue_payment_care_requests(economy):
     """Keep one illness episode while price changes the decision to request."""
     from payment_loans import prepare_household_dues
@@ -561,6 +569,7 @@ def enqueue_payment_care_requests(economy):
     economy.payment_care_due_age_255_plus = 0
     slope = float(CONFIG.payment_care_request_slope)
     tick = int(economy.current_tick)
+    attitude = getattr(economy, "payment_sequence", None) == "income_first" and CONFIG.households.care_attitude
     for household in economy.households:
         if household.payment_care_due_tick >= 0:
             age = max(0, tick - household.payment_care_due_tick)
@@ -604,6 +613,8 @@ def enqueue_payment_care_requests(economy):
         charge = 0.0 if payment_care_covered(economy) else price
         ratio = 0.0 if charge <= EPS else min(1.0, charge / max(liquidity, 1.0))
         probability = max(0.0, min(1.0, 1.0 - slope * ratio))
+        if attitude:
+            probability *= _care_willingness(household)
         critical = household.health <= float(household.healthcare_critical_threshold)
         draw = household._deterministic_unit_random(tick, salt=47 + household.payment_care_episode_id)
         retry = bool(household.payment_care_due_retry)

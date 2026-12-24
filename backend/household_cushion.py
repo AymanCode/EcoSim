@@ -64,6 +64,17 @@ def own_job_worry(weeks_in_job: np.ndarray, coworkers_let_go: np.ndarray, cfg: A
     return np.where(coworkers_let_go, np.maximum(risk, cfg.layoff_worry), risk)
 
 
+def cushion_target(caution: np.ndarray, worry: Union[float, np.ndarray], cfg: Any) -> np.ndarray:
+    """Weeks of its own essentials each household wants to have saved."""
+    target = _between(cfg.cushion_weeks_range, caution)
+    return target * (1.0 + worry * _between(cfg.worry_cushion_gain_range, caution))
+
+
+def cushion_gap(weeks: np.ndarray, target: np.ndarray) -> np.ndarray:
+    """How empty each cushion is: 0 when full, 1 with nothing saved."""
+    return np.clip((target - weeks) / target, 0.0, 1.0)
+
+
 def cushion_budgets(
     *,
     income: np.ndarray,
@@ -89,12 +100,10 @@ def cushion_budgets(
     - When income falls well short of its usual spending, savings cover part of the gap.
     - Minimum food comes first, from savings if needed.
     """
-    target = _between(cfg.cushion_weeks_range, caution)
-    target = target * (1.0 + worry * _between(cfg.worry_cushion_gain_range, caution))
+    target = cushion_target(caution, worry, cfg)
     weeks = savings / np.maximum(essentials, 1e-6)
 
-    gap = np.clip((target - weeks) / target, 0.0, 1.0)
-    hold_back = _between(cfg.cushion_fill_range, caution) * gap
+    hold_back = _between(cfg.cushion_fill_range, caution) * cushion_gap(weeks, target)
     slow, fast = cfg.cushion_excess_spend_range
     excess = np.maximum(0.0, weeks - target) * essentials
     excess_spend = excess * (fast - (fast - slow) * patience) * (1.0 - cfg.worry_excess_hold * worry)

@@ -63,7 +63,7 @@ from agents import (
 from utils.category_utils import build_good_category_lookup
 from food_credit import WEEKLY_GRANT, eligible_count, fund_basket, goods_quotes, select_recipients
 from inflation import ConsumerPriceIndex, WageReview
-from household_cushion import comfort_shares, cushion_budgets, own_job_worry, trait_position, worry_level
+from household_cushion import comfort_shares, cushion_budgets, cushion_gap, cushion_target, own_job_worry, trait_position, worry_level
 from firm_research import PROJECT_MODELS, RESEARCH_CATEGORIES, ResearchState, sample_entry_quality
 from owned_bank import close_bank_week
 from payments import PaymentBook, MONEY_EPS, proportional
@@ -292,6 +292,9 @@ class Economy:
         self._household_static_traits_cache: Optional[Tuple[List[HouseholdAgent], int, bool, Dict[str, object]]] = None
         # personal_cushion: unemployment as households remember it over about a year.
         self._remembered_unemployment: Optional[float] = None
+        # trade_down: how empty each cushion was when budgets were last set, in
+        # self.households order; None when the shop does not follow cushions.
+        self._cushion_gaps: Optional[np.ndarray] = None
         # own_job_worry: the last week each firm lost a noticeable share of its workers, by firm ID.
         self._layoff_weeks: Dict[int, int] = {}
 
@@ -1233,6 +1236,7 @@ class Economy:
                             0.0, entry["estimated_discretionary_liquidity"] - reserve
                         )
 
+        self._cushion_gaps = None
         if self._cushion_shopping(settled_income):
             return self._cushion_budgets(pressure, unemployment_rate)
 
@@ -1273,7 +1277,9 @@ class Economy:
         """Shopping budgets under ``personal_cushion``, in self.households order.
 
         Rent, loan installments and money held for a queued visit are already
-        out of the reachable money. Reads only; ``_remember_shop`` records the week.
+        out of the reachable money. Changes no household: ``_remember_shop``
+        records the week, and ``_cushion_gaps`` keeps how empty each cushion is
+        for the seller choice that follows.
         """
         cfg = CONFIG.households
         households = self.households
@@ -1297,11 +1303,15 @@ class Economy:
 
         remembered = unemployment_rate if self._remembered_unemployment is None else self._remembered_unemployment
         usual = np.array([np.nan if h.usual_spending is None else h.usual_spending for h in households], dtype=np.float64)
+        savings, essentials = reachable - income, food_need * median_price("food") + rent
+        worry = self._worry(worry_level(unemployment_rate, remembered, cfg))
+        if cfg.trade_down:
+            self._cushion_gaps = cushion_gap(
+                savings / np.maximum(essentials, 1e-6), cushion_target(traits["caution"], worry, cfg),
+            )
         return cushion_budgets(
-            income=income, savings=reachable - income,
-            essentials=food_need * median_price("food") + rent, min_food_cost=self._min_food_cost(),
-            usual_spending=usual, caution=traits["caution"], patience=traits["patience"],
-            worry=self._worry(worry_level(unemployment_rate, remembered, cfg)), cfg=cfg,
+            income=income, savings=savings, essentials=essentials, min_food_cost=self._min_food_cost(),
+            usual_spending=usual, caution=traits["caution"], patience=traits["patience"], worry=worry, cfg=cfg,
         )
 
     def _worry(self, town: float) -> Union[float, np.ndarray]:
@@ -1630,6 +1640,7 @@ class Economy:
         all_households = self.households
         balances = getattr(self, "payment_state", {}).get("food_credit", {}) if settled_income else {}
         credit_quotes = goods_quotes(self) if balances else {}
+        cushion_gaps = self._cushion_gaps
         for idx in (range(len(all_households)) if indices is None else indices):
             household = all_households[idx]
             budget = budgets[idx]
@@ -1680,6 +1691,7 @@ class Economy:
                     category_fraction_override=precomputed_fractions[idx],
                     category_array_cache=category_array_cache,
                     min_food_first=min_food_first or household.household_id in food_first_ids,
+                    cushion_gap=0.0 if cushion_gaps is None else float(cushion_gaps[idx]),
                 )
                 household_consumption_plans[household.household_id] = {
                     "household_id": household.household_id,

@@ -4,6 +4,21 @@ Notable changes and decisions for EcoSim, newest first. The project does not use
 
 ## Unreleased
 
+### 2026-12-23: Households shop cheaper as savings run low, and differ about seeing a doctor
+
+Two rules on `income_first`, each behind its own default-on switch.
+
+- `households.trade_down`: the emptier a household's cushion, the more it picks among the Food and Services shops it knows by price, and the less by quality. Its own `price_sensitivity` sets how far it goes. Before this, a household with under a week saved paid 23% above the cheapest Food shop and a comfortable one 24%. Now they pay 9% and 14%.
+- `households.care_attitude`: `healthcare_preference` was stored but never used. It now decides how readily a household goes to a visit that is due. The most willing third wait 3.1 weeks on average and the least willing 4.8, where everyone waited 3.6 to 3.9 before. Someone in critical health still goes at once.
+
+Studies of the Great Recession find that households traded down to cheaper goods in the US ([Jaimovich, Rebelo and Wong, 2019](https://collaborate.princeton.edu/en/publications/trading-down-and-the-business-cycle/)) and in Britain ([Griffith, O'Connell and Smith, 2016](https://ideas.repec.org/p/cpr/ceprdp/10096.html)). I did not find a figure for how far, so the strength of both rules is a simulator choice.
+
+Twenty-four paired towns (seeds 42-65, 1,000 households, 520 weeks). By weeks 417-520, 40% of households had under a week saved, against 50%. Food sales per household fell from $17.55 to $16.38 and average pay from $54.82 to $53.08, while services sales rose from $17.93 to $19.27. Unemployment went from 43.8% to 40.8% over weeks 209-312 and from 33.5% to 32.4% over weeks 417-520. Government ran out of cash in 2 of 24 towns, against 6.
+
+I also tried giving services a smaller share of the budget as savings run low. On top of the cheaper shops it moved services spending by about 40 cents for the poorest households and changed no town result, so I left it out.
+
+With both switches off, runs match the previous behavior exactly. `income_late` and `legacy` are unchanged. See [Household Cushions](docs/SIMULATION.md#household-cushions).
+
 ### 2026-12-23: Households worry about their own job, not only the town
 
 On `income_first`, half of a household's worry now comes from its own job. Someone out of work or just hired worries the most, the worry fades over a year in the job, and it returns for 13 weeks when 5% or more of the coworkers are let go. The other half still follows the town. Before this, a worker with ten safe years and one hired last week held back the same amount.

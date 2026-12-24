@@ -1049,6 +1049,7 @@ class HouseholdAgent(AgentMixin):
         category_array_cache: Optional[Dict[str, Dict[str, object]]] = None,
         debug_category_fractions: Optional[Dict[str, float]] = None,
         min_food_first: bool = False,
+        cushion_gap: float = 0.0,
     ) -> Dict[int, float]:
         """
         Plan purchases using budget allocations influenced by preferences/traits.
@@ -1059,6 +1060,10 @@ class HouseholdAgent(AgentMixin):
         by the budget and the food satiation cap, is set aside for food before
         the category fractions split the rest, and at least that much is spent
         on food.
+
+        ``cushion_gap`` (0 to 1, ``CONFIG.households.trade_down``) is how empty
+        the household's cushion is. It moves the choice among known Food and
+        Services sellers toward cheaper ones; the category budgets stay the same.
         """
         planned: Dict[int, float] = {}
 
@@ -1243,6 +1248,12 @@ class HouseholdAgent(AgentMixin):
             # Utilities and softmax weights (only on awareness pool)
             inv_price_cap = 1.0 / max(price_cap, 1e-6)
             utilities = lavishness * qualities - sensitivity * (prices * inv_price_cap)
+            if cushion_gap > 0.0:
+                usual_price = max(precomputed[1] if precomputed else float(np.median(prices)), 1e-6)
+                utilities -= cushion_gap * (
+                    household_cfg.trade_down_quality_drop * lavishness * qualities
+                    + household_cfg.trade_down_price_weight * sensitivity * (prices / usual_price)
+                )
             # Add deterministic seeded noise to break ties in purchasing decisions.
             if household_cfg.fix_seller_choice_noise:
                 utilities += self._firm_tie_break_noise(category, firm_ids)
