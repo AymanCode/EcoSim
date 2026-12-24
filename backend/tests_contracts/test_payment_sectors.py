@@ -9,6 +9,7 @@ from payment_sectors import (PaymentGoodsMarket, _sale_quantity, apply_payment_h
                              payment_deposit_quotes,
                              enqueue_payment_care_requests, requeue_payment_care_due,
                              settle_payment_care, settle_payment_rent)
+from payment_reporting import payment_snapshot
 from payments import PaymentBook
 
 
@@ -121,6 +122,66 @@ def test_partial_rent_creates_mirrored_arrears_then_expires_after_two_more_settl
     assert 1 not in landlord.current_tenants
     assert hh.rent_arrears == 0.0
     assert landlord.rent_arrears_receivable_by_tenant == {}
+
+
+def _renter(cash):
+    landlord = _firm(3, "Home", "Housing", 10.0, 0.0)
+    landlord.current_tenants = [1]
+    landlord.rent_arrears_receivable_by_tenant = {}
+    hh = _household(1, cash)
+    hh.renting_from_firm_id, hh.monthly_rent = 3, 10.0
+    econ = _economy([hh], [landlord])
+    econ.payment_sequence = "income_first"
+    return hh, landlord, econ
+
+
+def _settle_week(econ, hh, landlord, topup):
+    """One rent week: a fresh payment book, new cash in, and every record must agree."""
+    hh.cash_balance += topup
+    econ.payment_book = PaymentBook(econ)
+    before = hh.cash_balance + landlord.cash_balance
+    landlord_before = landlord.cash_balance
+    settle_payment_rent(econ)
+    assert hh.cash_balance + landlord.cash_balance == pytest.approx(before, abs=1e-9)
+    booked = econ.payment_book.rent_receipts[3]
+    assert landlord.cash_balance - landlord_before == pytest.approx(booked, abs=1e-9)
+    assert landlord.rent_arrears_receivable_by_tenant.get(1, 0.0) == hh.rent_arrears
+    return payment_snapshot(econ)["rent"]
+
+
+@pytest.mark.parametrize("short", [1e-7, 5e-7, 1e-4, 0.005])
+def test_rent_short_by_under_a_cent_never_builds_into_a_debt(short):
+    hh, landlord, econ = _renter(0.0)
+    for _ in range(60):
+        report = _settle_week(econ, hh, landlord, 10.0 - short)
+        assert hh.renting_from_firm_id == 3 and hh.owns_housing
+        assert hh.rent_arrears == 0.0 and hh.rent_notice_remaining == 0
+        assert report["households_in_arrears"] == 0
+        assert report["arrears_outstanding"] == 0.0
+        assert report["evictions_this_tick"] == 0
+
+
+@pytest.mark.parametrize("short", [0.01, 0.02, 5.0])
+def test_rent_short_by_a_cent_or_more_keeps_the_notice_schedule(short):
+    hh, landlord, econ = _renter(0.0)
+    for notice in (2, 1):
+        report = _settle_week(econ, hh, landlord, 10.0 - short)
+        assert hh.rent_notice_remaining == notice
+        assert hh.renting_from_firm_id == 3
+        assert report["households_in_arrears"] == 1
+    report = _settle_week(econ, hh, landlord, 10.0 - short)
+    assert hh.renting_from_firm_id is None
+    assert landlord.current_tenants == []
+    assert report["evictions_this_tick"] == 1
+
+
+def test_paying_a_debt_down_to_under_a_cent_ends_the_notice():
+    hh, landlord, econ = _renter(0.0)
+    _settle_week(econ, hh, landlord, 5.0)
+    assert hh.rent_notice_remaining == 2
+    report = _settle_week(econ, hh, landlord, 14.996)
+    assert hh.rent_arrears == 0.0 and hh.rent_notice_remaining == 0
+    assert report["households_in_arrears"] == 0
 
 
 def test_piecewise_subsidy_math_handles_exact_cap_boundary():

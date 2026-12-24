@@ -12,6 +12,7 @@ from collections import defaultdict
 from config import CONFIG
 from household_liquidity import accessible_liquidity
 from food_credit import goods_quotes
+from payments import owes_rent
 from utils.category_utils import get_good_category
 
 EPS = 1e-6
@@ -419,12 +420,14 @@ def settle_payment_rent(economy):
                 relief_current = relief_old = 0.0
         prior_collected = collect(household, firm, old - relief_old, old=True)
         total_arrears = max(0.0, old - relief_old - prior_collected + current_short - relief_current)
+        if not owes_rent(total_arrears):
+            total_arrears = 0.0  # Under a cent counts as paid; the landlord's claim goes too.
         household.rent_arrears = total_arrears
         receivables = getattr(firm, "rent_arrears_receivable_by_tenant", None)
         if receivables is None:
             receivables = {}
             firm.rent_arrears_receivable_by_tenant = receivables
-        if total_arrears > EPS:
+        if total_arrears > 0.0:
             receivables[household.household_id] = total_arrears
             notice = int(getattr(household, "rent_notice_remaining", 0))
             if notice == 0:

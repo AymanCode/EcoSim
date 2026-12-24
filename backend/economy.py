@@ -5711,7 +5711,9 @@ class Economy:
         for hh in self.households:
             needed = max(0.0, float(quotes.get(hh.household_id, 0.0)))
             amount = min(needed, withdrawable_deposit(hh.bank_deposit))
-            if amount <= MONEY_EPS:
+            # The shopping plan already counts every withdrawable speck as spendable,
+            # so skipping a tiny one here leaves the rent short by that much.
+            if amount <= 0.0:
                 continue
             actual = self.bank.withdraw(hh.household_id, amount)
             hh.cash_balance += actual

@@ -6,6 +6,16 @@ from types import SimpleNamespace
 from payment_reporting import payment_snapshot
 
 
+def test_arrears_count_starts_at_one_cent():
+    owed = [0.0, 1e-7, 0.009, 10.0 - 9.99, 0.01, 5.0]
+    economy = SimpleNamespace(
+        config=None, payment_sequence="income_first", payment_state={},
+        payment_book=SimpleNamespace(), bank=None,
+        households=[SimpleNamespace(rent_arrears=amount) for amount in owed],
+    )
+    assert payment_snapshot(economy)["rent"]["households_in_arrears"] == 3
+
+
 def test_payment_snapshot_uses_paid_records_and_live_claims_without_mutation():
     book = SimpleNamespace(
         paid_income={1: {"gross": 80, "net": 70, "tax": 10, "benefit": 3, "ceo": 5}},

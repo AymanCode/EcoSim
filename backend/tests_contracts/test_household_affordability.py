@@ -116,6 +116,36 @@ def test_planned_deposits_are_not_cash_until_actual_withdrawal(factory, timing, 
         assert hh.cash_balance + e.payment_book.clearing_cash + e.bank.cash_reserves == pytest.approx(bank_cash)
 
 
+@pytest.mark.parametrize("deposit", [1.9641035304980205e-07, 1.065626466305212e-06, 0.0021])
+def test_last_speck_of_savings_reaches_cash_before_rent(factory, deposit):
+    # The plan spends cash plus 90% of savings minus rent, so savings too small to
+    # bother withdrawing used to leave the rent short by the same amount every week.
+    cfg = clone_config()
+    cfg.payment_sequence = "income_first"
+    with use_config(cfg):
+        e, hh, firm = _scenario(factory, "income_first", cash=15.0, deposit=deposit)
+        landlord = factory.firm(firm_id=2, category="Housing", price=10.0, cash_balance=0.0,
+                                employees=[], owners=[], ceo_household_id=None)
+        landlord.max_rental_units, landlord.current_tenants = 1, [1]
+        e.firms.append(landlord)
+        e.firm_lookup[2] = landlord
+        hh.renting_from_firm_id, hh.monthly_rent = 2, 10.0
+        e.bank = BankAgent(cash_reserves=100.0, total_deposits=deposit)
+        units = (hh.cash_balance + 0.9 * deposit - 10.0) / firm.price
+        plans = {1: {"planned_purchases": {1: units}}}
+        before = hh.cash_balance + e.bank.cash_reserves
+        e._payment_withdraw_deposits(payment_deposit_quotes(e, plans, {}))
+        assert hh.bank_deposit == pytest.approx(0.1 * deposit, abs=1e-15)
+        assert e.bank.total_deposits == pytest.approx(hh.bank_deposit, abs=1e-15)
+        _clear(e, plans)
+        assert hh.cash_balance == pytest.approx(10.0, abs=1e-12)
+        settle_payment_rent(e)
+        assert landlord.cash_balance == pytest.approx(10.0, abs=1e-12)
+        assert hh.rent_arrears == 0.0 and hh.rent_notice_remaining == 0
+        after = hh.cash_balance + e.bank.cash_reserves + e.payment_book.clearing_cash + landlord.cash_balance
+        assert after == pytest.approx(before, abs=1e-12)
+
+
 @pytest.mark.parametrize("timing", ["income_first", "income_late"])
 def test_cached_choices_recheck_cash_and_actual_quote_without_mutating_cache(factory, timing):
     cfg = clone_config()
