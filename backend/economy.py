@@ -297,8 +297,8 @@ class Economy:
         self._cushion_gaps: Optional[np.ndarray] = None
         # hard_times_memory: which households had less saved than they want at this week's shop.
         self._short_of_cushion: Optional[np.ndarray] = None
-        # know_your_worth: old employer and pay of everyone who took a better job this week, by household ID.
-        self._left_for_better_job: Dict[int, Tuple[int, float]] = {}
+        # know_your_worth: old employer, old pay and new pay of everyone who took a better job this week, by household ID.
+        self._left_for_better_job: Dict[int, Tuple[int, float, float]] = {}
         # own_job_worry: the last week each firm lost a noticeable share of its workers, by firm ID.
         self._layoff_weeks: Dict[int, int] = {}
 
@@ -4599,10 +4599,18 @@ class Economy:
             if old_id is None or not household_labor_plans.get(household_id, {}).get("job_switching"):
                 continue
             old_firm = self.firm_lookup.get(old_id)
-            if old_firm is None or household_id in firm_production_plans[old_id].get("planned_layoffs_ids", ()):
+            if old_firm is None:
                 continue
             offer = household_labor_outcomes[household_id]
             new_id = offer["employer_id"]
+            if household_id in firm_production_plans[old_id].get("planned_layoffs_ids", ()):
+                # Losing the job anyway, so any offer they asked for will do. The
+                # old firm let them go: matching must not also count them as lost to a rival.
+                departures = firm_labor_outcomes[old_id]["confirmed_layoffs_ids"]
+                if new_id is not None and departures.count(household_id) > 1:
+                    firm_labor_outcomes[old_id]["confirmed_layoffs_ids"] = list(dict.fromkeys(departures))
+                    old_firm.worker_turnover_this_tick -= 1
+                continue
             if new_id == old_id:
                 continue
             if new_id is not None:
@@ -4610,7 +4618,7 @@ class Economy:
                 wanted = household.pay_worth_moving_for(trade, old_firm.good_category)
                 # Matching keeps wages in float32, so allow for its rounding.
                 if trade.lower() != "housing" and offer["wage"] >= wanted * (1.0 - 1e-6):
-                    self._left_for_better_job[household_id] = (old_id, household.wage)
+                    self._left_for_better_job[household_id] = (old_id, household.wage, offer["wage"])
                     continue
                 turned_down = firm_labor_outcomes[new_id]
                 turned_down["hired_households_ids"].remove(household_id)

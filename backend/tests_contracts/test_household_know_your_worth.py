@@ -141,7 +141,7 @@ def test_takes_the_job_that_pays_enough(factory):
     economy, cook, production, wages = _market(factory, trade="Food", offer=45.0)
     _, household_outcomes = _match(economy, cook, production, wages, 40.0)
     assert household_outcomes[1]["employer_id"] == 2
-    assert economy._left_for_better_job == {1: (1, 50.0)}
+    assert economy._left_for_better_job == {1: (1, 50.0, household_outcomes[1]["wage"])}
 
 
 def test_nobody_hiring_leaves_the_worker_in_their_job(factory):
@@ -150,27 +150,59 @@ def test_nobody_hiring_leaves_the_worker_in_their_job(factory):
     assert _match(economy, cook, production, wages, 20.0)[1][1]["employer_id"] == 1
 
 
-@pytest.mark.parametrize("old_cash, employer", [(10_000.0, 1), (0.0, None)])
-def test_goes_back_when_the_new_firm_cannot_pay_and_the_old_one_can(factory, old_cash, employer):
+def _fall_through(factory, *, old_cash=10_000.0, public=False, floor=30.0, raised_by=None):
+    """The better job at firm 2 cannot be paid. Returns the economy, the cook and firm 1's outcome."""
     from payment_payroll import enforce_private_payroll
     from payments import PaymentBook
 
     economy, cook, production, wages = _market(factory, trade="Food", offer=45.0, cash=0.0, old_cash=old_cash)
-    economy.bank, economy.payment_book = None, PaymentBook(economy)
+    economy.bank, economy.payment_book, economy.current_tick = None, PaymentBook(economy), 50
+    old, new = economy.firms
+    old.is_baseline, old.wage_offer = public, floor
     firm_outcomes, household_outcomes = _match(economy, cook, production, wages, 40.0)
     economy.last_labor_events = [
         {"event_type": "hire", "firm_id": 2, "household_id": 1}, {"event_type": "layoff", "firm_id": 1, "household_id": 1}]
     for firm in economy.firms:
         firm.apply_labor_outcome(firm_outcomes[firm.firm_id])
-    cook.employer_id, cook.wage = 2, household_outcomes[1]["wage"]
+    cook.employer_id, cook.wage, cook.last_wage_update_tick = 2, household_outcomes[1]["wage"], 0
+    if raised_by:
+        new.actual_wages[1] *= raised_by
+        cook.last_wage_update_tick = 50
     cfg = clone_config()
     cfg.payment_sequence = "income_first"
     with use_config(cfg):
         enforce_private_payroll(economy, firm_outcomes, household_outcomes)
-    assert cook.employer_id == employer and economy.firms[1].employees == []
-    assert economy.firms[0].employees == ([1] if employer else [])
-    if employer:
-        assert cook.wage == 50.0 == economy.firms[0].actual_wages[1] and economy.last_labor_events == []
+    assert new.employees == []
+    return economy, cook, firm_outcomes[1]
+
+
+@pytest.mark.parametrize("public", [False, True])
+def test_goes_back_when_the_new_firm_cannot_pay_and_the_old_one_can(factory, public):
+    economy, cook, outcome = _fall_through(factory, public=public)
+    old = economy.firms[0]
+    assert cook.employer_id == 1 and old.employees == [1]
+    assert cook.wage == 50.0 == old.actual_wages[1]
+    assert economy.last_labor_events == [] and outcome["confirmed_layoffs_ids"] == []
+    assert old.worker_turnover_this_tick == 0
+
+
+@pytest.mark.parametrize("public", [False, True])
+def test_is_out_of_work_when_neither_firm_can_pay(factory, public):
+    economy, cook, _ = _fall_through(factory, old_cash=0.0, public=public)
+    assert cook.employer_id is None and cook.wage == 0.0 and economy.firms[0].employees == []
+
+
+def test_goes_back_at_the_pay_they_would_have_had_by_staying(factory):
+    assert _fall_through(factory, raised_by=1.025)[1].wage == pytest.approx(50.0 * 1.025)
+    assert _fall_through(factory, floor=55.0)[1].wage == 55.0
+
+
+def test_a_worker_being_laid_off_takes_the_job_and_leaves_once(factory):
+    economy, cook, production, wages = _market(factory, offer=39.0)
+    production[1]["planned_layoffs_ids"] = [1]
+    firm_outcomes, household_outcomes = _match(economy, cook, production, wages, 30.0)
+    assert household_outcomes[1]["employer_id"] == 2
+    assert firm_outcomes[1]["confirmed_layoffs_ids"] == [1] and economy.firms[0].worker_turnover_this_tick == 0
 
 
 def _moves(know_your_worth, weeks=80):

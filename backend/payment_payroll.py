@@ -50,25 +50,32 @@ def _bank_payroll_credit(economy: Any, firm: Any, gap: float) -> tuple[float, fl
     return amount, amount
 
 
-def _return_to_old_employers(economy: Any, cancelled: set, household_labor_outcomes: dict,
+def _return_to_old_employers(economy: Any, cancelled: dict, household_labor_outcomes: dict,
                              firm_labor_outcomes: dict) -> None:
-    """Give people whose better job fell through their old one back, if that employer can still pay them."""
+    """Give people whose better job fell through their old one back, if that employer can still pay them.
+
+    ``cancelled`` holds the pay each cancelled hire was due, by (firm, household).
+    """
     returned = set()
-    for _, hid in sorted(cancelled):
-        old_id, wage = economy._left_for_better_job.get(hid, (None, 0.0))
+    for (_, hid), due in sorted(cancelled.items()):
+        old_id, wage, offered = economy._left_for_better_job.get(hid, (None, 0.0, 0.0))
         firm = economy.firm_lookup.get(old_id)
         if firm is None:
             continue
-        if is_private_payroll_firm(economy, firm):
-            owed = math.fsum(float(firm.actual_wages.get(worker, firm.wage_offer)) for worker in firm.employees)
-            if owed + wage > max(0.0, float(firm.cash_balance)) + MONEY_EPS:
-                continue
         household = economy.household_lookup[hid]
+        if household.last_wage_update_tick == economy.current_tick and offered > 0.0:
+            wage *= due / offered  # this week's regular raise, given while they were on the new firm's books
+        wage = max(wage, float(firm.wage_offer))  # the floor everyone who stayed got
+        owed = math.fsum(float(firm.actual_wages.get(worker, firm.wage_offer)) for worker in firm.employees)
+        if owed + wage > max(0.0, float(firm.cash_balance)) + MONEY_EPS:
+            continue
         household.employer_id, household.wage = old_id, wage
         firm.employees.append(hid)
         firm.actual_wages[hid] = wage
         firm._invalidate_wage_bill_cache()
         firm.worker_turnover_this_tick -= 1
+        if "payroll_funded_workers" in firm.decision_diagnostics:
+            firm.decision_diagnostics["payroll_funded_workers"] = len(firm.employees)
         outcome = firm_labor_outcomes[old_id]
         outcome["confirmed_layoffs_ids"] = [other for other in outcome["confirmed_layoffs_ids"] if other != hid]
         household_labor_outcomes[hid] = {
@@ -86,7 +93,7 @@ def enforce_private_payroll(economy: Any, firm_labor_outcomes: dict, household_l
     """Finalize affordable contracts after raises, before crediting work history."""
     if economy.payment_sequence == "legacy":
         return
-    cancelled_hires = set()
+    cancelled_hires = {}
     for firm in economy.firms:
         if not is_private_payroll_firm(economy, firm):
             continue
@@ -129,7 +136,7 @@ def enforce_private_payroll(economy: Any, firm_labor_outcomes: dict, household_l
                 removed.append(hid)
                 hh = economy.household_lookup[hid]
                 if hid in hired_set:
-                    cancelled_hires.add((fid, hid))
+                    cancelled_hires[(fid, hid)] = wages[hid]
                 else:
                     layoffs.append(hid)
                     economy.last_labor_events.append({
