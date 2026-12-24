@@ -9,6 +9,8 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any
 
+from payments import owes_rent
+
 
 def payment_snapshot(economy: Any) -> dict:
     """Return one source-derived, JSON-safe payment diagnostic frame.
@@ -64,7 +66,7 @@ def payment_snapshot(economy: Any) -> dict:
     for household in economy.households:
         arrears = max(0.0, float(getattr(household, "rent_arrears", 0.0)))
         rent_arrears += arrears
-        rent_arrears_households += arrears > 0.0
+        rent_arrears_households += owes_rent(arrears)
     rent["arrears_outstanding"] = rent_arrears
     rent["households_in_arrears"] = rent_arrears_households
 

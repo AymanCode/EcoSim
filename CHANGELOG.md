@@ -4,6 +4,33 @@ Notable changes and decisions for EcoSim, newest first. The project does not use
 
 ## Unreleased
 
+### 2026-12-24: Nobody loses a home over a fraction of a cent
+
+**Before:** a household running down its savings could lose its home for owing a fraction of a cent. The weekly shopping plan counted 90% of whatever was left at the bank as money to spend, but the bank withdrawal skipped anything of $0.000001 or less. The week's basic food is bought before rent is paid, so for a household with nothing to spare, rent came up short by that speck. The same speck was missing every week, the shortfalls added up, and once they passed $0.000001 the two-week notice started. The arrears count included any leftover at all.
+
+**Now:**
+
+- The withdrawal before shopping and rent takes any amount the plan counted on, however small. This removes the cause, and it covers first rent, care and loan payments too, because they use the same withdrawal.
+- A bank with no reserves pays out nothing. With negative reserves, a withdrawal used to run backwards and take money from the saver.
+- Unpaid rent is a debt from one cent up. A smaller shortfall counts as paid: the tenant's debt and the landlord's claim are both cleared, and no money moves.
+- The arrears count uses the same one-cent line.
+- A household that owes a cent or more gets the same notice and loses its home on the same schedule as before.
+
+Two towns before and after (seeds 42 and 43, 900 households, `num_firms` 7 per category, 150 weeks, `income_first`, low benefit and low minimum wage):
+
+| | Seed 43 before | Seed 43 after | Seed 42 before | Seed 42 after |
+| --- | --- | --- | --- | --- |
+| Homes lost over rent | 2,312 | 322 | 1,799 | 300 |
+| Of those, owing under a cent | 2,006 | 0 | 1,536 | 0 |
+| Without a home, weeks 101-150 | 150 | 3 | 104 | 4 |
+| People with jobs, weeks 101-150 | 362 | 339 | 446 | 412 |
+| Food and services sales a week, weeks 101-150 | $21,596 | $19,764 | $26,752 | $24,532 |
+| Landlord cash, weeks 101-150 | $649,608 | $686,157 | $539,896 | $564,124 |
+
+With the withdrawal fix alone, seed 43 already had no home lost over less than a cent. With both changes, the rent written off as under a cent adds up to far less than a cent per town over 150 weeks.
+
+Jobs and sales are lower after the fix. About 100 to 150 more households stay housed and pay rent every week, and landlord cash is higher, so the likely reason is that rent now takes money those households used to spend in shops. I did not test that link on its own, and two towns are too few to put an exact size on it.
+
 ### 2026-12-23: People train only when it is worth the price
 
 `households.train_when_worth_it` (default on, `income_first` only). A $100 lesson adds 0.005 skill, which raises pay by about 5 cents a week, so it takes about 37 years to earn back. Even so, 400 of every 1,000 people spent $590 to $680 each on lessons while out of work, 85% to 92% of it in the first year.

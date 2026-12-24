@@ -8,6 +8,16 @@ from collections import defaultdict
 from math import fsum, isfinite
 
 MONEY_EPS = 1e-6
+RENT_DEBT_MIN = 0.01
+
+
+def owes_rent(arrears):
+    """True when unpaid rent is a real debt: one cent or more.
+
+    The 1e-9 only absorbs arithmetic noise: 10.00 - 9.99 comes out slightly
+    under 0.01 but is a debt of exactly one cent.
+    """
+    return arrears >= RENT_DEBT_MIN - 1e-9
 
 
 def _amount(value):
