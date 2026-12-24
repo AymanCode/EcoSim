@@ -113,6 +113,12 @@ def test_before_the_first_shop_it_takes_over_300_dollars(factory, cash, trains):
     assert (_train(economy, person) > 0.0) is trains
 
 
+def test_bank_savings_count_before_the_first_shop_too(factory):
+    economy, person = _student(factory, cash=5.0, deposit=500.0, cushion=None)
+    with use_config(_config(training_cost=4.0, count_bank_savings=False)):
+        assert economy._train_if_worth_it(person) == 4.0
+
+
 def _town(*, sequence="income_first", weeks=30, seed=42, before=None, **households):
     """A small town run for some weeks, with every lesson bought as (household, was it a doctor, price)."""
     setup = SimpleNamespace(
