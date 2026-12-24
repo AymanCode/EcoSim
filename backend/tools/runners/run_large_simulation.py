@@ -30,6 +30,7 @@ import numpy as np
 from agents import BankAgent, HouseholdAgent, FirmAgent, GovernmentAgent
 from config import CONFIG
 from economy import Economy
+from household_banking import savings_held
 from firm_research import RESEARCH_CATEGORIES, sample_initial_quality
 from owned_bank import set_up_owned_bank
 
@@ -458,15 +459,15 @@ def compute_household_stats(households: List[HouseholdAgent]) -> Dict[str, float
     mean_wage = float(employed_wages.mean()) if employed_wages.size else 0.0
     median_wage = float(np.median(employed_wages)) if employed_wages.size else 0.0
 
-    sorted_cash = np.sort(cash)
-    total_cash = float(sorted_cash.sum())
-    if sorted_cash.size > 1 and total_cash > 0.0:
-        index = np.arange(1, sorted_cash.size + 1, dtype=float)
-        gini = float((2.0 * np.dot(index, sorted_cash)) / (sorted_cash.size * total_cash) - (sorted_cash.size + 1.0) / sorted_cash.size)
-        top10_start = int(sorted_cash.size * 0.9)
-        bottom50_end = int(sorted_cash.size * 0.5)
-        top10_share = float(sorted_cash[top10_start:].sum() / total_cash)
-        bottom50_share = float(sorted_cash[:bottom50_end].sum() / total_cash)
+    wealth = np.sort(np.array([savings_held(h) for h in households], dtype=float))
+    total_wealth = float(wealth.sum())
+    if wealth.size > 1 and total_wealth > 0.0:
+        index = np.arange(1, wealth.size + 1, dtype=float)
+        gini = float((2.0 * np.dot(index, wealth)) / (wealth.size * total_wealth) - (wealth.size + 1.0) / wealth.size)
+        top10_start = int(wealth.size * 0.9)
+        bottom50_end = int(wealth.size * 0.5)
+        top10_share = float(wealth[top10_start:].sum() / total_wealth)
+        bottom50_share = float(wealth[:bottom50_end].sum() / total_wealth)
     else:
         gini = 0.0
         top10_share = 0.0

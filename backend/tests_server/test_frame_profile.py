@@ -3,6 +3,7 @@ import pickle
 import sys
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -84,6 +85,22 @@ def test_legacy_frames_keep_every_old_key(monkeypatch):
         subjects = frame["metrics"]["trackedSubjects"]
         assert len(subjects) == 8
         assert all(key in subject for subject in subjects for key in DETAIL_KEYS)
+
+
+@pytest.mark.parametrize("sequence, counts_bank", [("income_first", True), ("legacy", False)])
+def test_savings_count_bank_money_on_income_first(monkeypatch, sequence, counts_bank):
+    client, registry = _client(monkeypatch)
+    _, _, frames, manager = _run(client, registry, {**SMALL, "frame_profile": "lean", "payment_sequence": sequence})
+    people = {h.household_id: h for h in manager.economy.households}
+    for h in people.values():
+        assert h.cash_balance >= 0.0
+    subjects = frames[-1]["metrics"]["trackedSubjects"]
+    assert sum(people[s["id"]].bank_deposit for s in subjects) > 0.0
+    for subject in subjects:
+        person = people[subject["id"]]
+        assert subject["cash"] == pytest.approx(person.cash_balance)
+        assert subject["savings"] == pytest.approx(person.cash_balance + counts_bank * person.bank_deposit)
+        assert subject["netWorth"] >= subject["savings"] - 1e-6
 
 
 def test_lean_frames_drop_subject_detail_tracked_firms_and_firm_stats(monkeypatch):

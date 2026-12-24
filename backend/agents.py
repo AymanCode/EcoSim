@@ -39,6 +39,7 @@ import numpy as np
 
 from config import CONFIG
 from firm_research import PROJECT_MODELS, RESEARCH_CATEGORIES, ResearchBudget, ResearchState
+from household_banking import money_in_reach
 from household_liquidity import accessible_liquidity
 from owned_bank import lending_rate, savings_rate
 from policy_schema import (
@@ -694,7 +695,7 @@ class HouseholdAgent(AgentMixin):
         """
         wage_basis = self.wage if self.wage > 0 else self.expected_wage
         skill_component = self.skills_level * 1.5
-        cash_component = min(3.0, self.cash_balance / 400.0)
+        cash_component = min(3.0, money_in_reach(self) / 400.0)
         wage_component = min(3.0, wage_basis / 40.0)
 
         score = 0.3 * skill_component + 0.35 * cash_component + 0.35 * wage_component
@@ -723,7 +724,7 @@ class HouseholdAgent(AgentMixin):
 
         affordability = self._get_affordability_score()
         wage_basis = self.wage if self.wage > 0 else self.expected_wage
-        liquid_cash = max(25.0, self.cash_balance * 0.2 + wage_basis)
+        liquid_cash = max(25.0, money_in_reach(self) * 0.2 + wage_basis)
 
         base_cap = min_price * (1.2 + 2.5 * affordability)
         median_cap = median_price * (0.8 + affordability)
@@ -1940,10 +1941,11 @@ class HouseholdAgent(AgentMixin):
             # Cash pressure: broke people adjust fast
             cash_pressure = 0.0
             cash_threshold = hh_config.poverty_threshold
-            if self.cash_balance < cash_threshold:
+            money = money_in_reach(self)
+            if money < cash_threshold:
                 cash_pressure = min(
                     hh_config.happiness_pressure_cap,
-                    (cash_threshold - self.cash_balance) / max(cash_threshold, 1.0) * hh_config.happiness_pressure_cap,
+                    (cash_threshold - money) / max(cash_threshold, 1.0) * hh_config.happiness_pressure_cap,
                 )
             # Health pressure: sick people take what they can get
             health_pressure = 0.0

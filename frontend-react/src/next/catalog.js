@@ -120,19 +120,19 @@ export const METRICS = {
   },
   wealthP10: {
     name: 'Savings of the poorest tenth',
-    meaning: 'Nine in ten households have more cash than this.',
+    meaning: 'Nine in ten households have more money saved than this.',
     format: 'money',
     better: 'higher',
   },
   wealthP50: {
     name: 'Typical savings',
-    meaning: "The middle household's cash.",
+    meaning: "What the middle household has saved.",
     format: 'money',
     better: 'higher',
   },
   wealthP90: {
     name: 'Savings of the richest tenth',
-    meaning: 'One in ten households has more cash than this.',
+    meaning: 'One in ten households has more money saved than this.',
     format: 'money',
     better: null,
   },
@@ -172,13 +172,13 @@ export const METRICS = {
   },
   topTenthShare: {
     name: 'Share held by the richest tenth',
-    meaning: 'Of all the cash households have, the percent held by the richest tenth of households.',
+    meaning: 'Of all the money households have saved, the percent held by the richest tenth of households.',
     format: 'percent',
     better: null,
   },
   bottomHalfShare: {
     name: 'Share held by the poorer half',
-    meaning: 'Of all the cash households have, the percent held by the poorer half of households.',
+    meaning: 'Of all the money households have saved, the percent held by the poorer half of households.',
     format: 'percent',
     better: null,
   },

@@ -193,6 +193,15 @@ class HouseholdBehaviorConfig:
     training_cost: float = 100.0  # price of one lesson, whether or not the rule is on
     training_skill_gain: float = 0.005  # skill one lesson adds, whether or not the rule is on
 
+    # everyday_banking (income_first only; off: a household keeps 3 to 10 weeks
+    #   of spending, at least $50 a week, as cash before it banks a part of the
+    #   rest, and the rules below read cash alone).
+    #   Each week a household keeps its own shopping and rent as cash and banks
+    #   the rest. The highest price it accepts, the pay it settles for when out
+    #   of work, finding a home, starting a firm and paying for bad luck count
+    #   its bank money, and so do the reported wealth and poverty figures.
+    everyday_banking: bool = True
+
     # Job acceptance (H1 - no job worse than benefits)
     min_job_premium_over_unemployment: float = 1.05  # Jobs must pay 5% more than unemployment benefits
 

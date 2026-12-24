@@ -10,6 +10,7 @@ import math
 from collections import defaultdict
 
 from config import CONFIG
+from household_banking import everyday_banking, money_in_reach
 from household_liquidity import accessible_liquidity
 from food_credit import goods_quotes
 from utils.category_utils import get_good_category
@@ -447,16 +448,18 @@ def settle_payment_rent(economy):
             household.owns_housing = True
 
     # Preserve the existing income ordering/gate, but only actual positive cash
-    # can pay the first rent. Deposits were already drawn in the common 5b pass.
+    # can pay the first rent. Deposits were already drawn in the common 5b pass;
+    # with everyday_banking, a dearer home draws the rest here.
     homeless = [h for h in economy.households if h.renting_from_firm_id is None and h.household_id not in excluded]
     benefit = economy.government.get_unemployment_benefit_level()
     homeless.sort(key=lambda h: h.wage if h.is_employed else benefit, reverse=True)
     failures = unaffordable = no_supply = 0
     for household in homeless:
         income = household.wage if household.employer_id is not None else benefit
-        ceiling = income * CONFIG.labor_market.rent_affordability_share + _spendable(household) * 0.25
+        money = max(0.0, float(money_in_reach(household)))
+        ceiling = income * CONFIG.labor_market.rent_affordability_share + money * 0.25
         vacant = [f for f in firms.values() if len(f.current_tenants) < f.max_rental_units]
-        eligible = [f for f in vacant if f.price <= ceiling + EPS and f.price <= _spendable(household) + EPS]
+        eligible = [f for f in vacant if f.price <= ceiling + EPS and f.price <= money + EPS]
         if not eligible:
             failures += 1
             if vacant:
@@ -466,6 +469,8 @@ def settle_payment_rent(economy):
             continue
         firm = min(eligible, key=lambda f: (f.price, f.firm_id))
         rent = max(0.0, float(firm.price))
+        if everyday_banking():
+            economy._ensure_cash_for_payment(household, rent)
         if rent > EPS and collect(household, firm, rent) + EPS < rent:
             failures += 1
             continue

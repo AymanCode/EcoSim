@@ -63,6 +63,7 @@ from agents import (
 from utils.category_utils import build_good_category_lookup
 from food_credit import WEEKLY_GRANT, eligible_count, fund_basket, goods_quotes, select_recipients
 from inflation import ConsumerPriceIndex, WageReview
+from household_banking import everyday_banking, money_in_reach, money_to_bank, savings_held
 from household_cushion import comfort_shares, cushion_budgets, cushion_gap, cushion_target, hard_times_worry, own_job_worry, trait_position, worry_level
 from firm_research import PROJECT_MODELS, RESEARCH_CATEGORIES, ResearchState, sample_entry_quality
 from owned_bank import close_bank_week
@@ -1298,12 +1299,7 @@ class Economy:
         reachable = np.array([e["estimated_discretionary_liquidity"] for e in entries], dtype=np.float64)
         income = np.minimum(received, reachable)
 
-        def median_price(category: str) -> float:
-            prices = [float(f.price) for f in self.firms
-                      if (f.good_category or "").lower() == category and math.isfinite(f.price) and f.price > 0.0]
-            return float(np.median(prices)) if prices else 0.0
-
-        market_rent = median_price("housing")
+        market_rent = self._median_posted_price("housing")
         rent = np.array([
             h.monthly_rent if h.renting_from_firm_id is not None else 0.0 if h.owns_housing else market_rent
             for h in households
@@ -1312,7 +1308,7 @@ class Economy:
 
         remembered = unemployment_rate if self._remembered_unemployment is None else self._remembered_unemployment
         usual = np.array([np.nan if h.usual_spending is None else h.usual_spending for h in households], dtype=np.float64)
-        savings, essentials = reachable - income, food_need * median_price("food") + rent
+        savings, essentials = reachable - income, food_need * self._median_posted_price("food") + rent
         worry = self._worry(worry_level(unemployment_rate, remembered, cfg))
         target = cushion_target(traits["caution"], worry, cfg)
         gaps = cushion_gap(savings / np.maximum(essentials, 1e-6), target)
@@ -1325,6 +1321,12 @@ class Economy:
             income=income, savings=savings, essentials=essentials, min_food_cost=self._min_food_cost(),
             usual_spending=usual, caution=traits["caution"], patience=traits["patience"], worry=worry, cfg=cfg,
         )
+
+    def _median_posted_price(self, category: str) -> float:
+        """Median price posted in a category, 0.0 when nobody posts one."""
+        prices = [float(f.price) for f in self.firms
+                  if (f.good_category or "").lower() == category and math.isfinite(f.price) and f.price > 0.0]
+        return float(np.median(prices)) if prices else 0.0
 
     def _train_if_worth_it(self, household: HouseholdAgent) -> float:
         """Buy one lesson if it earns back its price and leaves the cushion whole (``train_when_worth_it``).
@@ -7076,7 +7078,7 @@ class Economy:
                 reserve = (max(0.0, prior_food.get(household.household_id, 0.0))
                            + max(0.0, household.monthly_rent)
                            + max(0.0, debt_due))
-                eligible.append((household, household.cash_balance - reserve))
+                eligible.append((household, money_in_reach(household) - reserve))
             if self._bank_startup_enabled():
                 if tier_roll < bank_threshold:
                     startup_requested = requested
@@ -7097,6 +7099,8 @@ class Economy:
                               if surplus + MONEY_EPS >= requested or surplus + MONEY_EPS >= 5_000.0]):
                 founder, surplus = min(funders, key=lambda item: item[0].household_id)
                 requested = requested if surplus + MONEY_EPS >= requested else 5_000.0
+                if everyday_banking() and not self._ensure_cash_for_payment(founder, requested):
+                    return
                 founder_id = founder.household_id
                 founder.cash_balance -= requested
                 founder.add_ledger_flow("other", -requested)
@@ -7210,6 +7214,8 @@ class Economy:
                 new_firm, startup_requested, seed_term_ticks))
             if not funded:
                 if founder is None:
+                    return
+                if everyday_banking() and not self._ensure_cash_for_payment(founder, founder_amount):
                     return
                 founder.cash_balance -= founder_amount
                 founder.add_ledger_flow("other", -founder_amount)
@@ -8527,6 +8533,8 @@ class Economy:
                 else:
                     extracted = 0.0
                     for h in affected_households:
+                        if everyday_banking():
+                            self._ensure_cash_for_payment(h, -shock_magnitude)
                         amount = min(max(0.0, h.cash_balance), -shock_magnitude)
                         h.cash_balance -= amount
                         h.add_ledger_flow("other", -amount)
@@ -9504,6 +9512,16 @@ class Economy:
                             hh.medical_loan_payment_per_tick = 0.0
                             hh.medical_loan_bank_serviced = False
 
+    def _bank_cash(self, household: HouseholdAgent, amount: float) -> None:
+        """Move cash into the household's bank account; a dollar or less stays in its pocket."""
+        if amount <= 1.0:
+            return
+        household.cash_balance -= amount
+        household.bank_deposit += amount
+        self.bank.accept_deposit(household.household_id, amount)
+        household.add_ledger_flow("bank", -amount)
+        self.last_tick_end_tick_deposit_sweeps += amount
+
     def _process_bank_deposits(self) -> None:
         """Phase 11.3: Sweep excess household cash into bank deposits and pay interest.
 
@@ -9515,6 +9533,10 @@ class Economy:
 
         Households can also withdraw from deposits when cash drops below
         their buffer threshold (demand deposits).
+
+        With ``CONFIG.households.everyday_banking`` (``income_first``), a
+        household instead keeps next week's shopping and rent as cash and
+        banks everything else.
         """
         bank = self.bank
         if bank is None:
@@ -9548,6 +9570,9 @@ class Economy:
         else:
             payout_factor = 0.0
 
+        everyday = everyday_banking()
+        food_price = self._median_posted_price("food") if everyday else 0.0
+
         for hh in self.households:
             # Pay interest on existing deposits (income goes to cash, not compounded into deposit)
             intended = intended_interests.get(hh.household_id, 0.0)
@@ -9557,6 +9582,12 @@ class Economy:
                 bank.last_tick_deposit_interest_paid += interest
                 hh.cash_balance += interest
                 hh.add_ledger_flow("bank", interest)
+
+            if everyday:
+                rent = hh.monthly_rent if hh.renting_from_firm_id is not None else 0.0
+                self._bank_cash(hh, money_to_bank(
+                    hh.cash_balance, hh.last_consumption_spending, hh.min_food_per_tick * food_price, rent))
+                continue
 
             # Per-household liquidity buffer: buffer_weeks × estimated weekly spending
             weekly_spend = max(hh.last_consumption_spending, min_wage, 50.0)
@@ -9570,13 +9601,7 @@ class Economy:
 
                 # Deposit a fraction of excess
                 excess = hh.cash_balance - liquidity_floor
-                deposit_amount = excess * adjusted_fraction
-                if deposit_amount > 1.0:  # Don't bother with dust
-                    hh.cash_balance -= deposit_amount
-                    hh.bank_deposit += deposit_amount
-                    bank.accept_deposit(hh.household_id, deposit_amount)
-                    hh.add_ledger_flow("bank", -deposit_amount)
-                    self.last_tick_end_tick_deposit_sweeps += deposit_amount
+                self._bank_cash(hh, excess * adjusted_fraction)
             elif self.payment_sequence == "legacy" and hh.cash_balance < liquidity_floor * 0.5 and hh.bank_deposit > 0.0:
                 # Cash critically low — withdraw from deposits
                 shortfall = liquidity_floor * 0.5 - hh.cash_balance
@@ -9935,11 +9960,15 @@ class Economy:
             metrics["mean_household_cash"] = total_household_cash / len(household_cash)
             metrics["median_household_cash"] = float(np.median(sorted_cash_arr))
 
+            # Wealth: with everyday_banking it includes the bank deposit, otherwise it is cash alone.
+            wealth = [savings_held(h) for h in self.households]
+            total_wealth, sorted_wealth = sum(wealth), sorted(wealth)
+
             # Wealth inequality - Gini coefficient
-            metrics["gini_coefficient"] = self._gini_from_sorted(sorted_cash)
+            metrics["gini_coefficient"] = self._gini_from_sorted(sorted_wealth)
 
             # Wealth distribution percentiles
-            p10, p25, p50, p75, p90, p99 = np.percentile(sorted_cash_arr, [10, 25, 50, 75, 90, 99])
+            p10, p25, p50, p75, p90, p99 = np.percentile(np.array(sorted_wealth, dtype=np.float64), [10, 25, 50, 75, 90, 99])
             metrics["wealth_p10"] = float(p10)
             metrics["wealth_p25"] = float(p25)
             metrics["wealth_p50"] = float(p50)
@@ -9948,11 +9977,10 @@ class Economy:
             metrics["wealth_p99"] = float(p99)
 
             # Top vs bottom wealth shares
-            total_wealth = total_household_cash
             if total_wealth > 0:
-                n = len(sorted_cash)
-                top_10_percent = sorted_cash[int(n * 0.9):]
-                bottom_50_percent = sorted_cash[:int(n * 0.5)]
+                n = len(sorted_wealth)
+                top_10_percent = sorted_wealth[int(n * 0.9):]
+                bottom_50_percent = sorted_wealth[:int(n * 0.5)]
                 metrics["top_10_percent_share"] = sum(top_10_percent) / total_wealth
                 metrics["bottom_50_percent_share"] = sum(bottom_50_percent) / total_wealth
             else:
@@ -10291,7 +10319,7 @@ class Economy:
             metrics["total_bank_deposits"] = sum(h.bank_deposit for h in self.households)
             poverty_threshold = gov.min_cash_threshold
             metrics["households_below_poverty"] = sum(
-                1 for h in self.households if h.cash_balance < poverty_threshold
+                1 for h in self.households if savings_held(h) < poverty_threshold
             )
 
         # Money supply and drift (Fix 23: core macro signal)
