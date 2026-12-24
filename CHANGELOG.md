@@ -13,7 +13,7 @@ Notable changes and decisions for EcoSim, newest first. The project does not use
 - The price and the skill gained are now settings (`training_cost`, `training_skill_gain`). At today's $100 nobody buys a lesson. Cheaper or more useful lessons bring training back.
 - Doctors and medical training are outside the rule. Doctors are about 2% of households, the most skilled ones, named when a town starts, and they never bought these lessons.
 
-RESULTS
+Twenty-four paired towns (seeds 42-65, 1,000 households, 520 weeks). In year 2, households with under a week saved fell from 15.9% to 10.6%, and food sales per household rose from $19.06 to $20.07 a week. By weeks 417-520 the towns were about the same: unemployment 33.8% before and 34.1% after, services sales per household $19.05 and $18.76. People short of food went from 1.5% to 2.1%, nearly all of it in one town, and government ran out of cash in 3 towns instead of 2. With lessons at $8, people bought them again and average skill rose.
 
 I left out a rule for waiting until prices drop. Households paid more than 10% above the price they remembered in only 0.2% to 3.5% of buying weeks, so there was little to wait for.
 
