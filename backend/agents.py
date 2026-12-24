@@ -2011,8 +2011,9 @@ class HouseholdAgent(AgentMixin):
 
     def buy_lesson(self) -> float:
         """Pay for one lesson in cash and gain its skill. Returns the price paid, 0.0 if cash is short."""
-        cost = CONFIG.households.training_cost
-        if self.cash_balance >= cost:
+        price = CONFIG.households.training_cost
+        if self.cash_balance + 1e-9 >= price:  # a bank withdrawal can land a hair short
+            cost = min(price, self.cash_balance)
             self.cash_balance -= cost
             before = self.skills_level
             self.skills_level = min(1.0, self.skills_level + CONFIG.households.training_skill_gain)
