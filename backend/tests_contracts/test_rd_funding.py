@@ -65,7 +65,7 @@ def test_step_debt_then_funded_rd_reconciles_through_exit(
     cfg = clone_config()
     cfg.payment_sequence = sequence
     with use_config(cfg):
-        buyer = factory.household(household_id=1, cash_balance=100.0, goods_inventory={})
+        buyer = factory.household(household_id=1, cash_balance=200.0, goods_inventory={})
         firm = factory.firm(
             firm_id=1, category="Food", is_baseline=False,
             cash_balance=1000.0, price=10.0, inventory_units=100.0,
@@ -144,7 +144,9 @@ def test_step_debt_then_funded_rd_reconciles_through_exit(
         misc_tax = after_tax * rate
         pool = after_tax - misc_tax
         assert close[0] == pytest.approx((investment_tax + misc_tax, pool), abs=1e-10)
-        creditor_after = gov.cash_balance if route == "direct_treasury" else economy.bank.cash_reserves
+        # The buyer may bank spare cash at the close; that is not a repayment.
+        creditor_after = (gov.cash_balance if route == "direct_treasury"
+                          else economy.bank.cash_reserves - economy.bank.total_deposits)
         assert creditor_after - creditor_before == pytest.approx(due + (close[0][0] if route == "direct_treasury" else 0.0))
         assert total_money_net_of_injections(economy) == pytest.approx(opening, abs=1e-9, rel=0)
 
