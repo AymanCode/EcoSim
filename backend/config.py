@@ -157,6 +157,16 @@ class HouseholdBehaviorConfig:
     layoff_share: float = 0.05  # coworkers lost in one week that make the rest worry
     layoff_worry_weeks: int = 13  # how long that worry lasts
     layoff_worry: float = 0.40  # least own-job worry while it lasts
+    # hard_times_memory (part of own_job_worry; off: a settled worker forgets being out of work).
+    #   Each household remembers the share of its weeks spent out of work with
+    #   less saved than it wanted. The memory fades slowly and keeps the worry
+    #   about its own job from dropping to zero.
+    hard_times_memory: bool = True
+    hard_times_memory_weeks: float = 260.0
+    hard_times_worry_gain: float = 2.5  # least own-job worry, per unit of that share
+    # owners_count_as_working (part of own_job_worry; off: an owner without a
+    #   job worries like someone who lost one). Owning a firm or the bank is work.
+    owners_count_as_working: bool = True
     # trade_down (part of personal_cushion; off: seller choice ignores savings).
     #   The emptier its cushion, the more a household picks Food and Services
     #   sellers by price and the less by quality.

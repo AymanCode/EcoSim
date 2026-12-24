@@ -11,7 +11,9 @@ its configured range:
 Worry raises the cushion people want while many are out of work, and more while
 that is getting worse. Half of each household's worry is about its own job
 instead: out of work or just hired is the most worried, a year in the job the
-least, and layoffs among coworkers bring worry back for a while. Worry never
+least, and layoffs among coworkers bring worry back for a while. Weeks spent
+out of work and short of savings are remembered for years and keep some of that
+worry alive in a safe job. Worry never
 raises spending: a slump can deepen because
 households hold back, and answering that is a job for policy.
 
@@ -62,6 +64,11 @@ def own_job_worry(weeks_in_job: np.ndarray, coworkers_let_go: np.ndarray, cfg: A
     """Worry about a household's own job, 0 to 1. Zero weeks means out of work or just hired."""
     risk = np.clip(1.0 - weeks_in_job / cfg.job_settle_weeks, 0.0, 1.0)
     return np.where(coworkers_let_go, np.maximum(risk, cfg.layoff_worry), risk)
+
+
+def hard_times_worry(memory: np.ndarray, cfg: Any) -> np.ndarray:
+    """Least worry about its own job a household feels, from the share of hard weeks it remembers."""
+    return np.minimum(1.0, cfg.hard_times_worry_gain * memory)
 
 
 def cushion_target(caution: np.ndarray, worry: Union[float, np.ndarray], cfg: Any) -> np.ndarray:
