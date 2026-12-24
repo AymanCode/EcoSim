@@ -131,7 +131,7 @@ def test_looking_at_a_budget_does_not_change_the_household(factory):
     assert household.usual_spending is None and economy._remembered_unemployment is None
 
 
-def _live_town(sequence, switch, weeks=60, boost=None):
+def _live_town(sequence, switch, weeks=60, boost=None, opening_cash=None):
     from tools.benchmarks.regression_snapshot import _set_seed
     from tools.runners.run_large_simulation import create_large_economy
 
@@ -143,6 +143,9 @@ def _live_town(sequence, switch, weeks=60, boost=None):
     with use_config(cfg), contextlib.redirect_stdout(io.StringIO()):
         _set_seed(42)
         economy = create_large_economy(num_households=150, num_firms_per_category=3)
+        if opening_cash is not None:
+            for household in economy.households:
+                household.cash_balance, household.bank_deposit = opening_cash, 0.0
         for _ in range(weeks):
             economy.step()
     return economy
@@ -153,7 +156,8 @@ def _wealth(economy):
 
 
 def test_live_town_careful_workers_save_more_than_carefree_ones():
-    economy = _live_town("income_first", True)
+    # Everyone starts with the same money, or starting wealth hides 60 weeks of habits.
+    economy = _live_town("income_first", True, opening_cash=300.0)
     workers = [h for h in economy.households if h.is_employed and h.last_dividend_income <= 0.0]
     saved = lambda group: float(np.median([h.cash_balance + h.bank_deposit for h in group]))
     careful = [h for h in workers if h.saving_tendency > 0.67]
