@@ -182,6 +182,17 @@ class HouseholdBehaviorConfig:
     know_your_worth: bool = True
     trade_change_raise: float = 1.5  # changing trade takes this many times that raise
 
+    # train_when_worth_it (income_first only; off: anyone out of work with a
+    #   skill below 0.5 and over $300 in cash buys a lesson every week).
+    #   A person buys a lesson only when the extra pay it brings covers its
+    #   price within the years they are willing to wait, and only with savings
+    #   above the cushion they want. Savings at the bank count. Doctors and
+    #   anyone in medical training are outside this rule.
+    train_when_worth_it: bool = True
+    training_patience_years: Tuple[float, float] = (2.0, 10.0)  # least to most patient; a simulator choice
+    training_cost: float = 100.0  # price of one lesson, whether or not the rule is on
+    training_skill_gain: float = 0.005  # skill one lesson adds, whether or not the rule is on
+
     # Job acceptance (H1 - no job worse than benefits)
     min_job_premium_over_unemployment: float = 1.05  # Jobs must pay 5% more than unemployment benefits
 
