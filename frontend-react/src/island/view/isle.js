@@ -81,7 +81,8 @@ import { People } from './people.js'
 import { Planet } from './planet.js'
 import { Record } from './record.js'
 import { Solid } from './solid.js'
-import { on } from './lease.js'
+import { on, watchSize } from './lease.js'
+import { player } from './player.js'
 
 export let Isle = null
 export function bootIsle(onReady) {
@@ -119,6 +120,7 @@ export function bootIsle(onReady) {
     lensA = 0,
     inside_ = false,
     closeA = 0
+  let told = -1
   const split = () => route.v === 'leaders' && route.a && route.a !== 'L_fixed',
     lensNow = () => (q === 'all' || q === 'old' || q === 'home' ? '' : q),
     many = (id) => (route.v === 'place' && size) || T(id).hh.length,
@@ -2531,6 +2533,7 @@ export function bootIsle(onReady) {
     frame(c, dt, s, k) {
       GX.pace(route.v + (route.v === 'leaders' && route.a ? 1 : '') + (size > 2000 ? 'big' : ''))
       GX.begin()
+      if (clock.t !== told) player.week((told = clock.t))
       if (press && now - press > 0.34 && grab && !grab.moved && !grip && !sel) {
         held = true
         touched = null
@@ -2851,7 +2854,12 @@ export function bootIsle(onReady) {
       held = false
       inside_ = false
       setSize(0)
-      shows(route).forEach(isle)
+      const ids = shows(route)
+      ids.forEach(isle)
+      player.at((route.v === 'place' || route.v === 'compare') && player.mine().find((id) => ids.includes(id)))
+      told = -1
+      // the run goes on by itself while its newest week is on screen
+      if (clock.feed && !clock.back && clock.live < clock.last) clock.on = true
       crowdBtn()
     },
     at: find,
@@ -3123,7 +3131,8 @@ export function bootIsle(onReady) {
     const C = $('#corner'),
       N = route.v === 'place' ? T(route.a).hh.length : 0
     if (!N) {
-      C.innerHTML = ''
+      C.innerHTML = route.v === 'places' && player.ready ? '<button id="begin">Start a town</button>' : ''
+      if ($('#begin')) $('#begin').onclick = () => player.setup()
       return
     }
     C.innerHTML = `<button id="many" aria-haspopup="true" aria-expanded="false" aria-label="How many people"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><circle cx="8" cy="7" r="3.4"/><path d="M1.6 20c0-4.6 2.6-7.6 6.4-7.6s6.4 3 6.4 7.6z"/><circle cx="17" cy="8" r="2.8"/><path d="M15.8 13c3.7-.6 6.7 2 6.7 7h-5.8c0-3-.3-5.200-.9-7z"/></svg><b></b></button><div id="sizes" hidden></div>`
@@ -3171,6 +3180,8 @@ export function bootIsle(onReady) {
     },
     true,
   )
+  const dock = $('#dock')
+  watchSize(dock, () => player.dock(dock.offsetHeight))
   Isle = {
     isl,
     camp,

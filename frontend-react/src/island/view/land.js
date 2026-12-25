@@ -798,7 +798,7 @@ precision highp float;void main(){}`,
       }
     })
     const bank = Geo.banks(st)
-    fades(bank, shops)
+    if (T(id).recorded) fades(bank, shops) // the land plan of a live town has already done this
     return {
       id,
       st,
@@ -857,25 +857,27 @@ precision highp float;void main(){}`,
   // Borders for a week, including the ones between two readings.
   function borders(I, t) {
     const f = stepF(t),
-      k = Math.min(T(I.id).steps - 2, Math.floor(f)),
+      K = T(I.id).k,
+      k = Math.min(Math.max(0, K - 1), Math.floor(f)),
+      k1 = Math.min(K, k + 1),
       u = f - k
     for (const kind of ['Food', 'Services']) {
       const L = I.shops.filter((s) => s.f.k === kind),
-        on = L.filter((s) => s.share[k] > 0 || s.share[k + 1] > 0),
-        S = on.map((s) => [s.x, s.y, lerp(s.w[k], s.w[k + 1], u)]),
+        on = L.filter((s) => s.share[k] > 0 || s.share[k1] > 0),
+        S = on.map((s) => [s.x, s.y, lerp(s.w[k], s.w[k1], u)]),
         H = I.bank[kind],
         AH = (I['a' + kind] ||= area(H))
       for (const s of L) {
         const i = on.indexOf(s)
-        s.A = lerp(s.share[k], s.share[k + 1], u) / 1000
+        s.A = lerp(s.share[k], s.share[k1], u) / 1000
         s.W = i < 0 ? null : S[i][2]
         s.P = i < 0 ? [] : Geo.cell(H, S, i)
         if (s.P.length < 3) s.P = []
         s.area = s.P.length ? area(s.P) : 0
-        s.bx = lerp(s.ax[k], s.ax[k + 1], u)
-        s.by = lerp(s.ay[k], s.ay[k + 1], u)
+        s.bx = lerp(s.ax[k], s.ax[k1], u)
+        s.by = lerp(s.ay[k], s.ay[k1], u)
         s.live = alive(s.f, stepOf(t))
-        s.sh = lerp(s.f.sh[k], s.f.sh[k + 1], u)
+        s.sh = lerp(s.f.sh[k], s.f.sh[k1], u)
         s.g = s.f.b ? 0 : smooth(0.24, 0.42, s.sh)
         if (s.P.length) seat(I, s)
         else if (s.last) [s.bx, s.by] = s.last
