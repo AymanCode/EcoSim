@@ -1,0 +1,137 @@
+# The island view
+
+The island view draws a town as a small 3D island. A shop's land is its share of sales, everyone in the town
+walks on it, and anything can be tapped to look inside. It opens at `/?view=island`. The Run screen at
+`/?view=next` and the classic dashboard at `/` stay as they are.
+
+It plays two kinds of town: recorded ones, which ship as files, and live ones, which come from the server while
+they run. Both are the same object, so nothing that draws needs to know which it has.
+
+## Where things live
+
+| Folder | What it holds |
+|---|---|
+| `src/island/codes.js` | Shared codes and week arithmetic |
+| `src/island/view/` | The drawing, the panels and the address (`#places`, `#halden`, ...) |
+| `src/island/land/` | Island outlines and the land plan |
+| `src/island/live/` | Turns server messages into a town, and runs the simulation just ahead of the screen |
+| `src/island/setup/` | Start a town, change its rules |
+| `public/island/` | Recorded towns |
+| `e2e/island/`, `scripts/island/` | Checks |
+| `island-source/` | The prototype this comes from. It goes away once everything has moved |
+
+## A town
+
+Week index `t` starts at 0, so `t = tick - 1`. People and shops are read every fourth week: reading `k = 0` is tick 1,
+reading `k` is tick `4k`. `steps` is `floor(horizon / 4) + 1`.
+
+```
+town = {
+  id, name, rule,            // rule: a few words on what makes it different
+  n, seed, horizon, steps,
+  recorded,                  // true for the files that ship with the app
+  live,                      // newest week index with both totals and people. Nothing may read past it
+  k,                         // newest filled reading
+  done,                      // the run reached its horizon or was finished
+  pol,                       // rules in force now
+  pt: [[tick, rules]],       // rules in force from each tick on
+  w: { key: [] },            // one number per week, see below
+  g: { inc, sup, hired, laid, out, no, seen, bad, debt },   // town hall and hardship, one number per week
+  firms: [{ id, n, k, b, from_, st, cash, rv, pr, pf, z }],
+  ev: [[tick, 'open' | 'close' | 'rule', name or text, staff]],
+  loan: [[tick, firmId, amount]], shock: [[tick, text, size]],
+  ai: [{ t, s, why, ok, ch: [[lever, before, after]], short, mine }],
+  hh: [person], folk, sites,
+}
+```
+
+A live town keeps the same arrays and pushes onto them. Arrays for people are made once, at full length for the
+horizon, so positions never move.
+
+`firms`: `n` name, `k` sector (`Food`, `Housing`, `Services`, `Healthcare`, `PublicWorks`), `b` 1 for the town's own
+co-ops, `from_` the first reading it appears in. The other arrays start at `from_`: staff, cash, sales that week,
+price, profit that week. `z` is one letter per reading: `g` growing, `y` steady, `s` struggling, `x` not there.
+A firm is only ever added at the end of the list, because people point at it by position.
+
+`folk`: typed arrays of `n * steps`, person `i` at reading `k` is `i * steps + k`.
+
+| Array | Type | Value |
+|---|---|---|
+| `J` | Uint16 | Position of the employer in `firms`, or a code from `codes.js` |
+| `E`, `M` | Uint8 | Health and mood, 0 to 100 |
+| `C` | Uint32 | Savings in dollars, cash plus bank |
+| `W` | Uint16 | Weekly pay, 0 without a job |
+| `O` | Uint16 | Rent owed, whole dollars rounded up |
+| `X` | Uint8 | Home bits from `codes.js` |
+| `ids`, `ages`, `rent` | arrays of `n` | Household number, age, weekly rent |
+
+`w`, from the tick frame (`C` = `curated`, `P` = `metrics.payment`, `N` = households, money rounded to 0.1):
+
+| Key | Reading |
+|---|---|
+| `pay` `mood` `food` `pf` `ph` `ps` `hall` | `C.typicalWeeklyPay` `C.happiness` `C.foodSpendPerHousehold` `C.priceFood` `C.priceHousing` `C.priceServices` `C.townHallCash` |
+| `sales` `tax` `help` | `C.salesExceptRentThisWeek / N` `C.townHallIncome / N` `C.familySupportPaid / N` |
+| `open` `weak` `nohome` | `C.firmsOpen` `C.firmsStruggling` `C.homelessHouseholds` |
+| `wages` `wtax` | `P.income.ordinary_net / N` `P.income.ordinary_tax / N` |
+| `rent` | `(P.rent.current_paid + P.rent.arrears_paid) / N` |
+| `card` | `P.fiscal.food_credit.issued / N`, 0 without a program |
+| `out` `work` `ill` | Per 100 people: looking for work (of those able to work), working, unable to work |
+| `late` | People who owe at least a dollar of rent |
+| `mid` `lo` `hi` `top` `bot` | Savings: middle, poorest tenth, richest tenth, share held by the richest tenth and the poorer half |
+
+The last three rows come from the people readings. Weeks between two readings are drawn on a straight line.
+
+`g`: `C.townHallIncome`, `C.familySupportPaid`, `eventCounts.hired`, `eventCounts.laidOff`,
+`P.rent.evictions_this_tick`, `P.care.funding_denials + eventCounts.careDenied`, `eventCounts.careCompleted`,
+`eventCounts.loanDefaults`, `metrics.govDebt`.
+
+## Everyone, from the server
+
+`SETUP` takes `people_every`, a whole number of weeks. Left out or 0, nothing changes. With it on,
+`SETUP_COMPLETE` gains `people: { every, ids, ages }`, and after the tick frame of tick 1 and of every tick that
+divides by `people_every` the server sends:
+
+```
+{ "type": "PEOPLE", "tick": 4, "count": 1000, "columns": { ... } }
+```
+
+Each column is base64 of a little-endian array in the order of `ids`:
+
+| Column | Type | Value |
+|---|---|---|
+| `work` | uint8 | 0 works, 1 looking for work, 2 unable to work, 3 gone |
+| `firm` | uint32 | Employer id, 0 without one |
+| `savings` | uint32 | Whole dollars, never below 0 |
+| `pay`, `owes`, `rent` | uint16 | Whole dollars. `owes` is rounded up after taking off a cent |
+| `mood`, `health` | uint8 | 0 to 100 |
+| `home` | uint8 | 1 no secure home, 2 owns it, 4 behind on rent |
+
+It never touches the economy or its random numbers: the same seed gives the same town with it on or off.
+
+## The land plan
+
+`createLandPlan({ banks, form, steps })` hands out the land one reading at a time and never looks ahead.
+
+```
+plan.extend(k, firms)   // firms as in town.firms; adds reading k
+plan.sites              // { [firmId]: { x, y, w: [], ax: [], ay: [], a: [], slot, bank } }
+```
+
+`x, y` is the point the land grows from and `w` its weight in the power diagram (`Geo.cell`). `ax, ay` is where the
+building stands and `a` is the share of the bank in thousandths. Food shops share the north bank and Services the
+south. Land is the average share of sales over the readings around `k` that are already in, and an open shop
+always keeps at least 1.3%. At most 32 shops of a kind hold land at once and at most 72 have a place in total.
+Slots and spots of shops that closed are used again.
+
+## Live towns
+
+```
+const run = startRun(plan, { onChange })   // plan as in src/next/live/plan.js, plus name and rule for each town
+run.towns                                  // live towns, growing
+run.state                                  // 'connecting' | 'running' | 'paused' | 'done' | 'lost' | 'failed'
+run.shown(t)                               // the week on screen; the server is held when it gets 8 weeks ahead
+run.pause() run.resume() run.setRules(i, changes) run.extend(weeks) run.finish() run.close()
+```
+
+`setRules` lands within those few weeks. Its receipt becomes an entry in `ai` with `mine: true`, so the list of
+decisions shows what the player did in the same place as what a leader did.
