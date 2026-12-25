@@ -157,7 +157,9 @@
   border-radius: var(--r, 8px);
   background: var(--acc, #f7cf6b);
   color: var(--on, #2a2005);
-  font-weight: 600;
+  font: 600 17px/1.2 var(--f, Figtree), system-ui, sans-serif;
+  letter-spacing: 0;
+  margin: 0;
 }
 .island.play-status .act.minor {
   background: none;

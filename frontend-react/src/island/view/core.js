@@ -418,7 +418,7 @@ export function timebar(host) {
       const word =
         m === 'back' && clock.feed && clock.done
           ? 'Last week'
-          : { back: 'Go live', on: 'Live', wait: 'Paused', done: 'Finished' }[m]
+          : { back: 'Go live', on: 'Live', wait: 'Paused', done: clock.feed?.some((t) => t.stopped) ? 'Stopped' : 'Finished' }[m]
       if (word !== said) {
         said = word
         lv.className = m

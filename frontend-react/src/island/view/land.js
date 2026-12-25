@@ -900,8 +900,8 @@ precision highp float;void main(){}`,
   // A live town got a new reading: take in the shops that were given land for the first time.
   function sync(I) {
     const tn = I.of
-    if (tn.recorded || I.seen === tn.k) return
-    I.seen = tn.k
+    if (tn.recorded || I.sawK === tn.k) return
+    I.sawK = tn.k
     let more = false
     for (const f of tn.firms) {
       if (I.by[f.id] || !sells(f) || !tn.sites[f.id]) continue
