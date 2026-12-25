@@ -135,6 +135,12 @@ Baseline firms are protected from bankruptcy and provide a safety-net floor. Pub
 
 **v1.9 - Legacy exit-deficit accounting (#57 accounting split, 2026-10-22).** Before: removing an overdrawn firm on the legacy payment sequence discarded its negative balance and increased total money by that amount. After: with `market.settle_legacy_exit_deficit=True` (default), its lenders bear the deficit in proportion to their outstanding claims; with no lender the bank bears it, up to cash above required reserves, and the treasury pays the remainder. PublicWorks deficits go entirely to the treasury that capitalized those firms. The treasury share enters the same tick's spending, fiscal balance and budget pressure; contractual loan write-offs remain separate. `False` restores the prior accounting. Exit eligibility stays as on main: all registered baseline providers remain protected, while private Housing and Healthcare firms may exit. There is no recurring provider bailout or baseline retirement in this change. Gradual retirement is separate proposal work, not implemented here.
 
+**Owners take spare cash home** (`CONFIG.firms.owners_take_spare_cash`, default on, `income_first` only). Every week owners share part of that week's profit. With the switch on they also take home some of the cash the business does not need, since money left in the till earns them nothing.
+
+- The business keeps a cushion first: 8 weeks of its costs and loan payments for the boldest owner, 28 for the most cautious (`owner_cushion_weeks_range`, read from `risk_tolerance`), and never under $10,000 (`owner_cushion_min`). Costs include the manager's pay, and after a quiet week the costs it plans for fall by at most 5%, so one week without staff does not empty the till. This week's equipment and expansion are already paid by then, and what a research project still has to be paid stays in the business.
+- Each owner has an equal share of what is above the cushion and takes 5% of it a week, or 10% while they have less saved than they want.
+- Clinics, businesses that owe wages, businesses in survival mode and businesses without an owner pay nothing extra.
+
 ## Labor Market
 
 The default matcher is `fast`; the legacy matcher remains available for comparison.

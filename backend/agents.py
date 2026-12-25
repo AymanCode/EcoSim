@@ -33,7 +33,7 @@ import statistics
 import zlib
 from collections import deque
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional
 
 import numpy as np
 
@@ -2188,6 +2188,7 @@ class FirmAgent(AgentMixin):
     quality_decay_rate: float = 0.0  # quality decay removed
     accumulated_rd_investment: float = 0.0  # total R&D spending lifetime
     research_state: Optional[ResearchState] = None
+    usual_costs: float = 0.0  # Weekly costs owners plan their cushion for (owners_take_spare_cash)
 
     # Hidden happiness boost (Services category only) - households don't know this value
     happiness_boost_per_unit: float = 0.0  # 0.0 to 0.05 happiness gain per unit consumed
@@ -5857,6 +5858,45 @@ class FirmAgent(AgentMixin):
         self.cash_balance -= total_distributed
 
         return total_distributed
+
+    def spare_cash(self) -> float:
+        """Cash beyond the cushion this business wants, which grows with its owners' caution."""
+        config = self._firm_config()
+        boldest, most_cautious = config.owner_cushion_weeks_range
+        weeks = most_cautious - (most_cautious - boldest) * self.risk_tolerance
+        cushion = max(weeks * (self.usual_costs + self._debt_service_per_tick()), config.owner_cushion_min)
+        project = self.research_state.project if self.research_state is not None else None
+        return max(0.0, self.cash_balance - cushion - (project.unpaid if project is not None else 0.0))
+
+    def pay_out_spare_cash(
+        self,
+        household_lookup: Dict[int, 'HouseholdAgent'],
+        short_of_savings: Callable[['HouseholdAgent'], bool],
+        manager_pay: float = 0.0,
+    ) -> float:
+        """Let each owner take home part of their share of the spare cash (``owners_take_spare_cash``).
+
+        Money left in the business earns its owners nothing once the business is
+        safe and this week's investments are paid. An owner with less saved than
+        they want takes it faster. Clinics follow their own rules and keep theirs.
+        Also brings ``usual_costs`` up to this week, where ``manager_pay`` is what
+        the business paid its manager on top of its other costs. Returns the total paid.
+        """
+        config = self._firm_config()
+        self.usual_costs = max(self.last_tick_total_costs + manager_pay, self.usual_costs * config.owner_cost_memory)
+        if not self.owners or self.survival_mode or self.good_category.lower() == "healthcare":
+            return 0.0
+        share = self.spare_cash() / len(self.owners)
+        if share <= 0.0:
+            return 0.0
+        paid = 0.0
+        for owner_id in self.owners:
+            owner = household_lookup.get(owner_id)
+            if owner is not None:
+                rate = config.owner_draw_rate_short if short_of_savings(owner) else config.owner_draw_rate
+                paid += self._credit_dividend_income([owner_id], household_lookup, share * min(1.0, rate))
+        self.cash_balance -= paid
+        return paid
 
     def distribute_healthcare_worker_bonus(self, household_lookup: Dict[int, 'HouseholdAgent']) -> float:
         """Pay excess healthcare margin to current doctors as a per-tick bonus.

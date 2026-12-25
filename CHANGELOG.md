@@ -4,6 +4,31 @@ Notable changes and decisions for EcoSim, newest first. The project does not use
 
 ## Unreleased
 
+### 2026-12-24: Owners take home cash the business does not need
+
+`firms.owners_take_spare_cash` (default on, `income_first` only). Businesses shared part of each week's profit but never touched what had already piled up. By weeks 417-520 the landlord alone held $2.70 million, about half of all the money in a 1,000-household town. That cash earned its owners nothing.
+
+- Each business keeps a cushion of 8 weeks of costs for the boldest owners to 28 for the most cautious, and at least $10,000. Costs include manager pay and loan payments, and after a quiet week they fall by at most 5%, so one week without staff does not empty the till.
+- Owners take 5% of what is left each week, or 10% when they have less saved than they want. It is taxed like any other owner income.
+- This week's equipment and expansion are paid first, and money promised to a research project stays put. A business in survival mode or behind on wages pays nothing extra. Clinics and businesses without an owner are left out.
+- The cushion and the weekly shares are simulator choices. In two early towns, cushions of 4 to 16 weeks or a 2% share gave much the same result.
+
+Twenty-four paired towns (seeds 42-65, 1,000 households, 520 weeks). By weeks 417-520:
+
+| | Before | After |
+|---|---|---|
+| Unemployment | 34.3% | 10.5% |
+| Median household savings | $46 | $73 |
+| Services sales per household, a week | $18.73 | $29.29 |
+| People short of food, of 1,000 | 15.6 (median town 6.7) | 6.4 (median town 5.4) |
+| Landlord's cash | $2.70M | $0.16M |
+| Government's cash | $0.80M | $3.14M |
+| Share of savings held by the richest ten | 53% | 63% |
+
+Unemployment fell in all 24. Government ran low on cash in none of them, down from 2. Three things did not improve. The slump in years 2 to 4 is nearly as deep as before, with unemployment still at 50% to 58%. The richest ten hold a larger share, because the cash goes to a small number of owners. Much of the money that used to sit with the landlord now ends up as unspent tax, and unemployment drifts up from 8% in year 8 to 12% in year 10.
+
+With the switch off, runs match the previous behavior exactly. `income_late` and `legacy` are unchanged. See [Firms](docs/SIMULATION.md#firms).
+
 ### 2026-12-24: Households use the bank for everyday money
 
 `households.everyday_banking` (default on, `income_first` only). Households kept 3 to 10 weeks of spending, at least $150, as cash before they banked anything. A worker typically had about $44, so by year 10 only 3% of people paid into the bank in a year, and a tenth of them held about 97% of its deposits.

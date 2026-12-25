@@ -122,6 +122,11 @@ class ResearchProject:
         cost = 1200.0 if variant == "project_outcome" else 1200.0 * math.exp(0.25 * quality)
         return cls(variant, sequence, tick, quality, duration, cost / duration)
 
+    @property
+    def unpaid(self) -> float:
+        """Installments still to come."""
+        return self.installment * (self.required_ticks - self.funded_ticks)
+
     def outcome(self, *, seed: int, identity: str) -> tuple[float, bool]:
         rng = _rng(seed, identity, "outcome", self.sequence)
         roll = rng.random()
