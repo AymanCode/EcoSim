@@ -1,6 +1,6 @@
 // A made-up town grows on the real page: how long the frames take when readings land, whether anybody jumps,
 // whether anybody stands in a wall, and pictures of it: one town on a phone, and a second one on a computer if asked for.
-// node scripts/island/growing.mjs [people] [folder for pictures] [people in a second town]
+// node scripts/island/growing.mjs [people] [folder for pictures] [people in a second town] [anything: a recorded town too]
 import path from 'node:path'
 import { createServer } from 'vite'
 import { launch, nap } from './browser.mjs'
@@ -10,6 +10,7 @@ const folder = process.argv[3]
 const LOOKS = [
   [+(process.argv[2] || 10000), 390, 844],
   ...(process.argv[4] ? [[+process.argv[4], 1280, 800]] : []),
+  ...(process.argv[5] ? [[0, 1280, 800]] : []),
 ]
 
 const server = await createServer({ root: path.resolve(import.meta.dirname, '../..'), server: { port: 0, hmr: false }, logLevel: 'error' })
@@ -37,25 +38,27 @@ function busiest({ nodes, samples, startTime, endTime }, frames) {
   return `with what they call\n${top(all)}\non their own\n${top(own)}`
 }
 async function look(n, w, h) {
+  const id = n ? 'mine' : 'halden'
   const got = await open(browser, url, 'places', { w, h })
   const { page } = got
   errors.push(got.errors)
-  await page.evaluate(async (n) => {
+  if (!n) await page.evaluate(() => (location.hash = 'halden'))
+  else await page.evaluate(async (n) => {
     const { growingTown } = await import('/src/island/view/__tests__/growing.js')
     const run = growingTown({ id: 'mine', n, weeks: 104 })
     window.__run = run
     window.__island.towns.add(run.town)
     location.hash = 'mine'
   }, n)
-  await page.waitForFunction(() => window.__chk.isl.mine?.ready, null, { timeout: 30000 })
+  await page.waitForFunction((id) => window.__chk.isl[id]?.ready, id, { timeout: 30000 })
   await nap(4000)
   if (folder) await page.screenshot({ path: path.join(folder, `${n}-${w}-first.png`) })
   const cdp = await page.context().newCDPSession(page)
   await cdp.send('Profiler.enable')
   await cdp.send('Profiler.start')
-  const out = await page.evaluate(async () => {
+  const out = await page.evaluate(async (id) => {
     const { isl, clock, T, Solid } = window.__chk
-    const I = isl.mine
+    const I = isl[id]
     const run = window.__run
     const F = []
     const landed = []
@@ -94,21 +97,26 @@ async function look(n, w, h) {
       })
     }
     for (let i = 0; i < 90; i++) await frame(F)
-    const from = T('mine').k
-    for (let k = from + 1; k <= Math.min(run.end, from + 10); k++) {
-      run.upTo(k)
-      window.__island.towns.grew('mine')
-      clock.live = clock.t = T('mine').live
-      for (let i = 0; i < 75; i++) await frame(landed)
+    // the clock plays as on the page, and the next reading comes when it has nearly reached the last one
+    let k = I.k
+    clock.on = true
+    for (let i = 0; i < 750; i++) {
+      if (run && clock.live > T(id).live - 1.5 && T(id).k < run.end) {
+        run.upTo(T(id).k + 1)
+        window.__island.towns.grew(id)
+      }
+      await frame(landed)
     }
+    clock.on = false
+    k = I.k - k
     const sum = (L) => {
       const S = [...L].sort((a, b) => a - b)
       return { middle: +S[S.length >> 1].toFixed(1), slow: +S[Math.floor(S.length * 0.99)].toFixed(1), worst: +S.at(-1).toFixed(1) }
     }
     const c = {}
     for (const p of I.folk) c[p.st] = (c[p.st] || 0) + 1
-    return { quiet: sum(F), landing: sum(landed), jumps, leaps, walls, inside, seen, people: I.folk.length, doing: c, sand: I.sand.length, beds: I.beds.length, k: I.k, todo: I.todo, tall: +I.tall.toFixed(1) }
-  })
+    return { quiet: sum(F), landing: sum(landed), jumps, leaps, walls, inside, seen, people: I.folk.length, doing: c, sand: I.sand.length, beds: I.beds.length, readings: k, todo: I.todo, tall: +I.tall.toFixed(1) }
+  }, id)
   const { profile } = await cdp.send('Profiler.stop')
   if (folder) await page.screenshot({ path: path.join(folder, `${n}-${w}-later.png`) })
   console.log(`${n} people, ${w}x${h}`, JSON.stringify(out, null, 1))
