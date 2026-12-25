@@ -23,8 +23,9 @@ const build = () => {
   // 0 at the recorded size, 1 at ten thousand
   const level = (I) => of(I.id, I.n)
   const of = (id, n) => {
-    const N = T(id).hh.length
-    return n > N ? clamp(Math.log(n / 1000) / Math.log(10), 0.25, 1) : 0
+    // a recorded town becomes a city when it is drawn with more people than it has, a live one when it has that many
+    const { hh, recorded } = T(id)
+    return (recorded ? n > hh.length : n > 700) ? clamp(Math.log(n / 1000) / Math.log(10), 0.25, 1) : 0
   }
   // where the eye rests: a village is seen whole, a city from low over its roofs, too big for one look
   const rest = (c) => ({

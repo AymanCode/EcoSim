@@ -3,11 +3,12 @@
 import { City } from './city.js'
 import { GX } from './gl.js'
 import { Geo } from '../land/geo.js'
+import { between, boarded as closedLately, castOf, freeSlot, windowAt } from '../land/growing.js'
 import { Planet } from './planet.js'
 import { Solid } from './solid.js'
 import { T } from './towns.js'
-import { alive, mixh, mood01, near, now, rnd, sells, weak } from './kit.js'
-import { clamp, easeOut, lerp, stepF, stepOf } from './core.js'
+import { alive, mixh, mood01, near, now, rnd, sells, staff, weak } from './kit.js'
+import { clamp, easeOut, lerp, stepOf } from './core.js'
 
 export let Land = null
 export const bootLand = () => (Land = build())
@@ -368,33 +369,40 @@ const build = () => {
                   : 'meadow'
     })())
   const degOf = (f) => ((f.id * 2.399) % 1.3) - 0.65,
-    MAXS = 32,
-    ALLS = 72
+    // most shops with land at once, and most that the plants can tell apart
+    MAXS = 64,
+    ALLS = 128
   const nearX = (L) => L.map((v) => `abs(p.x-(${v.toFixed(1)}))`).reduce((a, b) => `min(${a},${b})`)
   const PLAN = `#version 300 es
 precision highp float;in vec2 vQ;layout(location=0)out vec4 oA;layout(location=1)out vec4 oB;uniform sampler2D uNz;
-uniform vec4 uS[${MAXS}],uI[${MAXS}],uJ[${MAXS}],uG[${MAXS}],uO[${MAXS}],uR[8];uniform vec4 uN,uV,uForm,uTn;uniform vec3 uRoad,uLawn;uniform float uMem;uniform vec4 uCty,uPk1,uPk2;
+
+// one column for each shop: where it is, its colour, its yard, its gate, and the ground cleared round closed shops
+uniform highp sampler2D uD;
+#define uS(i) texelFetch(uD,ivec2(i,0),0)
+#define uI(i) texelFetch(uD,ivec2(i,1),0)
+#define uJ(i) texelFetch(uD,ivec2(i,2),0)
+#define uG(i) texelFetch(uD,ivec2(i,3),0)
+#define uR(i) texelFetch(uD,ivec2(i,4),0)
+uniform vec4 uN,uV,uForm,uTn;uniform vec3 uRoad;uniform vec4 uCty,uPk1,uPk2;
 float nz(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return texture(uNz,(i+f+.5)/256.).r;}
 float outR(float a){return ${Geo.R0}.*(1.+uForm.y*sin(a*2.+uForm.x)+uForm.z*sin(a*3.+uForm.x*2.3)+uForm.w*sin(a*5.+uForm.x*1.7));}
 float band(float v,float w,float a){float f=abs(fract(v)-.5)*2.;return smoothstep(1.-w-a,1.-w+a,f);}
-void main(){vec2 p=uV.xy+vQ*uV.z;float px=uV.z/512.,r=length(p),R=outR(atan(p.y,p.x)),dO=(.945-r/R)*R*.97,ln=p.y+${SLOPE}*p.x+1.5,dL;int i0,i1,j0,j1;if(ln<0.){dL=-ln-${NORTH.toFixed(1)};i0=0;i1=int(uN.x);j0=0;j1=int(uN.z);}else{dL=ln-${GREEN.toFixed(1)};i0=int(uN.x);i1=int(uN.y);j0=int(uN.z);j1=int(uN.w);}
+void main(){vec2 p=uV.xy+vQ*uV.z;float px=uV.z/512.,r=length(p),R=outR(atan(p.y,p.x)),dO=(.945-r/R)*R*.97,ln=p.y+${SLOPE}*p.x+1.5,dL;int i0,i1;if(ln<0.){dL=-ln-${NORTH.toFixed(1)};i0=0;i1=int(uN.x);}else{dL=ln-${GREEN.toFixed(1)};i0=int(uN.x);i1=int(uN.y);}
  float land=min(dO,dL);oA=vec4(0.);oB=vec4(0.);float g1=nz(p*.9),g2=nz(p*3.1+9.);
  if(land<-.35){ // the town strip along the river: streets, a square, and grass between
   if(dO>-.6&&dL<=-.35){float off=ln<0.?-1.:ln,c=0.;if(ln>0.){float f=abs(ln-uTn.x-uTn.y*clamp(floor((ln-uTn.x)/uTn.y+.5),0.,uTn.z));c=smoothstep(uTn.w+.18,uTn.w-.18,f);float cx=${nearX(Geo.LANES)},cb=${nearX(Geo.SPANS)};c=max(c,smoothstep(uTn.w*.8+.15,uTn.w*.8-.15,cx)*step(uTn.x-.5,ln)*step(ln,${(GREEN - 0.3).toFixed(1)}));c=max(c,smoothstep(1.7,1.4,cb)*step(3.4,ln)*step(ln,${(GREEN - 0.3).toFixed(1)}));vec2 h=vec2(p.x-(${HALL[0].toFixed(1)}),ln-${(HALL[1] + 1.4).toFixed(1)});c=max(c,smoothstep(1.03,.97,length(h/vec2(8.2,4.9))));}else{c=smoothstep(.95,.7,abs(ln+${(NORTH - 0.85).toFixed(2)}));}
    c*=smoothstep(-.6,.4,dO);vec3 k=uRoad*(.9+.14*g2)*(1.-.10*band(p.x*.9+floor(p.y*1.8)*.5,.09,.06))*(1.-.08*band(p.y*1.8,.10,.06));if(uCty.x>0.&&ln>0.){vec2 a1=(vec2(p.x,ln)-uPk1.xy)/uPk1.zw,a2=(vec2(p.x,ln)-uPk2.xy)/uPk2.zw;float pk=smoothstep(1.12,.96,length(a1)+.1*g1)+smoothstep(1.12,.96,length(a2)+.1*g1),pv=smoothstep(3.7,4.3,ln+g1*.3)*smoothstep(-.6,.4,dO)*(1.-clamp(pk,0.,1.))*min(1.,uCty.x*1.6);vec3 k2=mix(uRoad,vec3(.56,.55,.53),.45)*(.86+.12*g2)*(1.-.08*band(p.x*1.6,.08,.08))*(1.-.08*band(p.y*1.6,.08,.08));k=mix(k2,k,c);c=max(c,pv*.92);}oA=vec4(k*c,c);oB=vec4(0.,0.,1.,1.);}return;}
- float b=1e9;int o=-1;for(int i=i0;i<i1;i++){vec2 d=p-uS[i].xy;float v=dot(d,d)-uS[i].z;if(v<b){b=v;o=i;}}if(o<0)return;
- float K=.55,sm=exp(-land/K);for(int i=i0;i<i1;i++)if(i!=o){vec2 d=p-uS[i].xy;sm+=exp(-(dot(d,d)-uS[i].z-b)/(2.*distance(uS[i].xy,uS[o].xy))/K);}float e=-K*log(sm);
- vec4 I=uI[o],J=uJ[o],G=uG[o];int kind=int(mod(uS[o].w+.5,16.));vec2 q=vec2(p.x*G.x+p.y*G.y,-p.x*G.y+p.y*G.x);vec3 c=I.rgb*(.92+.16*g1);float a=clamp(px*1.2,.03,.6);
+ float b=1e9;int o=-1;for(int i=i0;i<i1;i++){vec4 s=uS(i);vec2 d=p-s.xy;float v=dot(d,d)-s.z;if(v<b){b=v;o=i;}}if(o<0)return;vec4 own=uS(o);
+ float K=.55,sm=exp(-land/K);for(int i=i0;i<i1;i++)if(i!=o){vec4 s=uS(i);vec2 d=p-s.xy;sm+=exp(-(dot(d,d)-s.z-b)/(2.*distance(s.xy,own.xy))/K);}float e=-K*log(sm);
+ vec4 I=uI(o),J=uJ(o),G=uG(o);int kind=int(mod(own.w+.5,16.));vec2 q=vec2(p.x*G.x+p.y*G.y,-p.x*G.y+p.y*G.x);vec3 c=I.rgb*(.92+.16*g1);float a=clamp(px*1.2,.03,.6);
  if(kind==0){c=mix(c,c*.72,band(q.y/1.15,.36,a)*.75);c=mix(c,c*1.18,band(q.y/1.15+.5,.2,a)*.6);}else if(kind==1){c=mix(c,vec3(.42,.54,.26),band(q.y/2.1,.55,a)*.8);}else if(kind==2){c=mix(c,vec3(.38,.47,.23),band(q.y/1.8,.4,a)*.75);}else if(kind==3||kind==10||kind==6||kind==7){c*=1.+.09*(band(q.y/4.,.5,a)-.5);}else if(kind==4){c=mix(c,vec3(.45,.36,.25),band(q.y/3.4,.5,a)*.6);}else if(kind==5){c=mix(c,vec3(.27,.40,.18),band(q.y/1.7,.45,a)*.7);}else{c*=1.-.10*max(band(q.x/2.4,.07,a),band(q.y/2.4,.07,a));}
  // the shop's yard and the path from its door to the lane
  vec2 bd=abs(p-J.xy)-J.zw;float db=length(max(bd,0.))+min(max(bd.x,bd.y),0.),yard=smoothstep(1.7,1.2,db+g2*.3);vec2 pa=vec2(p.x-G.w,p.y-J.y);float path=smoothstep(.85,.65,abs(pa.x)+g2*.1)*step(0.,pa.y)*smoothstep(G.z+1.,G.z,pa.y);yard=max(yard,path);
- for(int i=0;i<8;i++)if(uR[i].z>0.){vec2 z=(p-uR[i].xy)/uR[i].z;yard=max(yard,smoothstep(1.15,.9,length(z*vec2(1.,1.15))));}
- if(uCty.x>0.){vec2 l=(floor(q/uCty.y)+.5)*uCty.y,z=vec2(l.x*G.x-l.y*G.y,l.x*G.y+l.y*G.x),d0=z-uS[o].xy;float v0=dot(d0,d0)-uS[o].z,lw=z.y+${SLOPE}*z.x+1.5,Rz=outR(atan(z.y,z.x)),rr=length(uCty.zw),mb=min(ln<0.?-lw-${NORTH.toFixed(1)}:lw-${GREEN.toFixed(1)},(.945-length(z)/Rz)*Rz*.97);for(int i=i0;i<i1;i++)if(i!=o){vec2 d=z-uS[i].xy;mb=min(mb,(dot(d,d)-uS[i].z-v0)/(2.*distance(uS[i].xy,uS[o].xy)));}float v=smoothstep(rr+1.42,rr+1.54,mb);if((abs(z.x-J.x)<J.z+rr+.9&&abs(z.y-J.y)<J.w+rr+.9)||(abs(z.x-G.w)<rr+1.1&&z.y>J.y))v=0.;vec2 qd=abs(q-l)-uCty.zw*v;float d3=length(max(qd,0.))+min(max(qd.x,qd.y),0.);if(v>.02)yard=max(yard,smoothstep(.75,.35,d3+g2*.2-(kind==4?1.:kind==8?.45:kind>=7?.35:0.)));}
+ for(int i=0;i<int(uN.z);i++){vec4 r_=uR(i);vec2 z=(p-r_.xy)/r_.z;yard=max(yard,smoothstep(1.15,.9,length(z*vec2(1.,1.15))));}
+ if(uCty.x>0.){vec2 l=(floor(q/uCty.y)+.5)*uCty.y,z=vec2(l.x*G.x-l.y*G.y,l.x*G.y+l.y*G.x),d0=z-own.xy;float v0=dot(d0,d0)-own.z,lw=z.y+${SLOPE}*z.x+1.5,Rz=outR(atan(z.y,z.x)),rr=length(uCty.zw),mb=min(ln<0.?-lw-${NORTH.toFixed(1)}:lw-${GREEN.toFixed(1)},(.945-length(z)/Rz)*Rz*.97);for(int i=i0;i<i1;i++)if(i!=o){vec4 s=uS(i);vec2 d=z-s.xy;mb=min(mb,(dot(d,d)-s.z-v0)/(2.*distance(s.xy,own.xy)));}float v=smoothstep(rr+1.42,rr+1.54,mb);if((abs(z.x-J.x)<J.z+rr+.9&&abs(z.y-J.y)<J.w+rr+.9)||(abs(z.x-G.w)<rr+1.1&&z.y>J.y))v=0.;vec2 qd=abs(q-l)-uCty.zw*v;float d3=length(max(qd,0.))+min(max(qd.x,qd.y),0.);if(v>.02)yard=max(yard,smoothstep(.75,.35,d3+g2*.2-(kind==4?1.:kind==8?.45:kind>=7?.35:0.)));}
  c=mix(c,uRoad*(.94+.12*g2),yard*.92);
- // lines of the fences that stood here in week 20
- if(uMem>.0&&j1>j0){float b2=1e9;int o2=-1;for(int i=j0;i<j1;i++){vec2 d=p-uO[i].xy;float v=dot(d,d)-uO[i].z;if(v<b2){b2=v;o2=i;}}float e2=1e9;vec2 t2=vec2(1,0);for(int i=j0;i<j1;i++)if(i!=o2){vec2 d=p-uO[i].xy,n=uO[i].xy-uO[o2].xy;float L=length(n),v=(dot(d,d)-uO[i].z-b2)/(2.*L);if(v<e2){e2=v;t2=n/L;}}float s=dot(p,vec2(-t2.y,t2.x)),ds=smoothstep(.5+a,.5-a,abs(fract(s/2.6)-.5)*2.)*smoothstep(.34,.2,e2)*smoothstep(1.2,2.2,e)*(1.-yard);c=mix(c,vec3(.33,.21,.08),ds*uMem*smoothstep(.026,.05,px));}
  float gap=smoothstep(.62,.5,e);c=mix(c,uRoad*(.94+.12*g2),gap);c=mix(c,vec3(1.,.95,.78),step(1.5,I.w)*smoothstep(1.35,1.1,e)*smoothstep(.55,.7,e));if(I.w<1.)c=mix(c*.55+vec3(.03,.06,.07),c,I.w);
- float al=smoothstep(-.35,.1,land);if(ln<0.){c=mix(uRoad*(.94+.12*g2),c,smoothstep(-.35,.1,dL));al=smoothstep(-.35,.1,dO);}oA=vec4(c*al,al);float big=kind==4?1.:0.;yard=max(yard,big*.1*max(smoothstep(3.5,3.,db),smoothstep(3.1,2.7,abs(pa.x))*step(0.,pa.y)*smoothstep(G.z+1.,G.z,pa.y)));oB=vec4((floor(uS[o].w/16.+.01)+1.)/255.,clamp((e-big*1.2)/8.,0.,1.),yard,1.);}`
+ float al=smoothstep(-.35,.1,land);if(ln<0.){c=mix(uRoad*(.94+.12*g2),c,smoothstep(-.35,.1,dL));al=smoothstep(-.35,.1,dO);}oA=vec4(c*al,al);float big=kind==4?1.:0.;yard=max(yard,big*.1*max(smoothstep(3.5,3.,db),smoothstep(3.1,2.7,abs(pa.x))*step(0.,pa.y)*smoothstep(G.z+1.,G.z,pa.y)));oB=vec4((floor(own.w/16.+.01)+1.)/255.,clamp((e-big*1.2)/8.,0.,1.),yard,1.);}`
   const FRAG = `uniform vec3 uG1,uG2,uFo,uRo,uSa,uS1,uS2,uRd;uniform vec4 uWinB;uniform float uSnow,uFar,uA,uGK,uFine,uTown;uniform sampler2D uMap,uWin;uniform highp sampler2D uMeta;
 float own(vec2 q){vec2 x=q*1024.,i=floor(x),f=x-i,a=.5*(1.-f)*(1.-f),c=.5*f*f,b=1.-a-c;float s=0.;for(int j=0;j<3;j++)for(int k=0;k<3;k++)s+=(k==0?a.x:k==1?b.x:c.x)*(j==0?a.y:j==1?b.y:c.y)*step(abs(texelFetch(uMeta,ivec2(clamp(i+vec2(k-1,j-1),0.,1023.)),0).r*255.-uGK),.5);return smoothstep(.08,.92,s);}
 void main(){vec3 up=vec3(0,1,0),n=normalize(vN);float h=vA.x,n1=vn(vec3(vL.x,0.,vL.z)*1.1*uFine+3.),n2=vn(vec3(vL.x,0.,vL.z)*3.7*uFine+7.);vec3 c;float al=1.;
@@ -471,6 +479,11 @@ precision highp float;void main(){}`,
         uHold: I.hold || [999, 999, 1, 0],
       })
       if (p.u['uF[0]']) gl.uniform4fv(p.u['uF[0]'][0], I.facts)
+      if (I.older) {
+        I.older.tuft.draw(I.thin, I.fine ? { box: 'corn' } : null)
+        I.older.bag.draw(I.thin, I.fine ? { ico: 'ball' } : { orb: 'ico', cyl: 'box' })
+        p.set({ uGrow: clamp((now - I.mixed) / 0.6, 0, 1) })
+      }
       I.field.tuft.draw(I.thin, I.fine ? { box: 'corn' } : null)
       p.set({ uHold: [999, 999, 1, 0] })
       I.field.bag.draw(I.thin, I.fine ? { ico: 'ball' } : { orb: 'ico', cyl: 'box' })
@@ -537,23 +550,80 @@ precision highp float;void main(){}`,
       Math.abs(Y - Math.round(Y / gy / z) * gy * z) < (h[1] * z) / U
     )
   }
-  // every place where one of this shop's plants could ever stand in the five years
+  // Every place where a plant could stand. A recorded town is sown once, for all its weeks. A live one is sown for the readings round the
+  // week on screen, and again whenever that moves on. The new field is planted out of sight and takes over when it is whole.
   function* sowing(I) {
-    I.yardL = []
-    const B = (I.field = { tuft: new GX.Bag(null, 1), bag: new GX.Bag(null, 1), done: false }),
+    const live = !T(I.id).recorded,
       z = I.zc,
-      list = []
+      yard = [],
+      bags = (live && I.fallow) || { tuft: new GX.Bag(null, 1), bag: new GX.Bag(null, 1) },
+      [lo, hi] = live ? windowAt(readingAt(I, I.lt), T(I.id).k) : [0, 0],
+      who = new Set(),
+      B = { tuft: bags.tuft.clear(), bag: bags.bag.clear(), done: false, lo, hi, who }
+    let list = []
+    I.fallow = null
+    I.sown = B
+    if (live) yield* reaped(I, B, list)
+    else yield* recorded(I, list)
+    if (live) {
+      // the same order every time, so a view that draws only the first half keeps drawing the same plants
+      const heaps = Array.from({ length: 64 }, () => [])
+      for (const a of list) heaps[Math.floor(rnd(a[2] * 7.7 + a[3] * 3.3) * 64)].push(a)
+      list = heaps.flat()
+    } else
+      for (let i = list.length - 1; i > 0; i--) {
+        const j = Math.floor(rnd(i * 1.7) * (i + 1))
+        ;[list[i], list[j]] = [list[j], list[i]]
+      }
+    let c = 0
+    for (const a of list) {
+      plant(I, B, yard, ...a)
+      if (++c % (live ? 150 : 700) === 0) yield
+    }
+    B.tuft.send()
+    B.bag.send()
+    B.n = list.length
+    B.z = z
+    B.done = true
+    const was = I.field
+    I.field = B
+    I.yardL = yard
+    I.sown = null
+    if (!live || !was) return
+    // after a leap to other weeks both stand for a moment, the new one growing
+    if (was.z === z && (lo > was.hi || hi < was.lo) && I.grown >= 1) {
+      I.older = was
+      I.mixed = now
+    } else I.fallow = was
+  }
+  const spots = function* (I, s, list, own, R = [-62, 62, -62, 62]) {
+    const f = s.f,
+      kind = CROP(f),
+      [gx, gy] = GAPS[kind].map((v) => v * I.zc),
+      deg = degOf(f),
+      C = Math.cos(deg),
+      S = Math.sin(deg),
+      H = I.bank[f.k]
+    let n = 0
+    for (let j = Math.floor(R[2] / gy); j * gy < R[3]; j++) {
+      for (let i = Math.floor(R[0] / gx); i * gx < R[1]; i++) {
+        const X = (i + (/orchard|garden|meadow/.test(kind) ? (j & 1) * 0.5 : 0)) * gx,
+          Y = j * gy,
+          x = X * C - Y * S,
+          y = X * S + Y * C
+        /* footpaths through the vines */
+        if ((kind === 'vines' && ((i % 6) + 6) % 6 === ((j >> 1) & 1) * 3) || !inside(H, x, y) || !own(x, y)) continue
+        list.push([s, kind, x, y, -deg, i, j])
+      }
+      if (++n % 24 === 0) yield
+    }
+    yield
+  }
+  function* recorded(I, list) {
+    const ks = [4, 6, 8, 11, 14, 18, 23, 28, 33, 38, 43, 48, 53, 58, 63]
     for (const s of I.shops) {
-      const f = s.f,
-        kind = CROP(f),
-        [gx, gy] = GAPS[kind].map((v) => v * z),
-        deg = degOf(f),
-        C = Math.cos(deg),
-        S = Math.sin(deg),
-        H = I.bank[f.k],
-        same = I.shops.filter((o) => o.f.k === f.k),
-        ks = [4, 6, 8, 11, 14, 18, 23, 28, 33, 38, 43, 48, 53, 58, 63]
-      const own = (x, y) => {
+      const same = I.shops.filter((o) => o.f.k === s.f.k)
+      yield* spots(I, s, list, (x, y) => {
         for (const k of ks) {
           let b = 1e9,
             w = null
@@ -567,37 +637,45 @@ precision highp float;void main(){}`,
           if (w === s) return true
         }
         return false
-      }
-      const R = 62
-      let n = 0
-      for (let j = Math.floor(-R / gy); j * gy < R; j++) {
-        for (let i = Math.floor(-R / gx); i * gx < R; i++) {
-          const X = (i + (/orchard|garden|meadow/.test(kind) ? (j & 1) * 0.5 : 0)) * gx,
-            Y = j * gy,
-            x = X * C - Y * S,
-            y = X * S + Y * C
-          if ((kind === 'vines' && ((i % 6) + 6) % 6 === ((j >> 1) & 1) * 3) || !inside(H, x, y) || !own(x, y)) continue
-          /* footpaths through the vines */ list.push([s, kind, x, y, -deg, i, j])
-        }
-        if (++n % 24 === 0) yield
-      }
-      yield
+      })
     }
-    for (let i = list.length - 1; i > 0; i--) {
-      const j = Math.floor(rnd(i * 1.7) * (i + 1))
-      ;[list[i], list[j]] = [list[j], list[i]]
-    }
-    let c = 0
-    for (const a of list) {
-      plant(I, B, ...a)
-      if (++c % 700 === 0) yield
-    }
-    B.tuft.send()
-    B.bag.send()
-    B.n = list.length
-    B.done = true
   }
-  function plant(I, B, s, kind, x, y, yaw, i, j) {
+  function* reaped(I, B, list) {
+    const L = I.all.filter((s) => {
+      for (let k = B.lo; k <= B.hi; k++) if (s.share[k] > 0) return true
+      return false
+    })
+    for (const s of L) B.who.add(s)
+    for (const s of L) berth(I, s)
+    for (const s of L) {
+      const PS = [],
+        deg = degOf(s.f),
+        C = Math.cos(deg),
+        S = Math.sin(deg),
+        R = [1e9, -1e9, 1e9, -1e9]
+      for (let k = B.lo; k <= B.hi; k++) {
+        if (!(s.share[k] > 0)) continue
+        const on = L.filter((o) => o.f.k === s.f.k && o.share[k] > 0),
+          P = Geo.cell(
+            I.bank[s.f.k],
+            on.map((o) => [o.x, o.y, o.w[k]]),
+            on.indexOf(s),
+          )
+        if (P.length < 3) continue
+        PS.push(P)
+        for (const [x, y] of P) {
+          const X = x * C + y * S,
+            Y = y * C - x * S
+          R[0] = Math.min(R[0], X)
+          R[1] = Math.max(R[1], X)
+          R[2] = Math.min(R[2], Y)
+          R[3] = Math.max(R[3], Y)
+        }
+      }
+      if (PS.length) yield* spots(I, s, list, (x, y) => PS.some((P) => inside(P, x, y)), R)
+    }
+  }
+  function plant(I, B, yard, s, kind, x, y, yaw, i, j) {
     const f = s.f,
       z = I.zc,
       F = F0(I, x, y, yaw),
@@ -608,7 +686,7 @@ precision highp float;void main(){}`,
         B.bag.put(kd, F, px * z, py * z, pz * z, a * z, b_ * z, c * z, col, ry, { a: 0.9, ...o }),
       W = { a: 1 }
     F.who = s.slot
-    Solid.thing(I, s, kind, x, y, yaw, r, z)
+    Solid.thing(yard, s, kind, x, y, yaw, r, z)
     if (kind === 'wheat')
       T('box', 0, -0.02, 0, 0.3, 0.24 + r * 0.08, 0.13, r < 0.5 ? '#dcb652' : '#cfa746', r < 0.5 ? 0 : 3.14, {
         sway: 1.2,
@@ -768,48 +846,97 @@ precision highp float;void main(){}`,
     }
   }
   // ---- one island
+  const shopOf = (f, site, slot, own) => ({
+    f,
+    slot,
+    x: site.x,
+    y: site.y,
+    w: site.w,
+    ax: site.ax,
+    ay: site.ay,
+    share: site.a,
+    own, // its share of sales at each reading
+    P: [],
+    area: 0,
+    A: 0,
+    bays: new Map(),
+    up: 0,
+    shut: 0,
+    target: 0,
+    open: 0,
+  })
   const make = (id) => {
-    const st = P_.styleOf(id),
-      F = T(id)
-        .firms.filter(sells)
-        .filter((f) => T(id).sites[f.id]),
+    const tn = T(id),
+      st = tn.recorded ? P_.styleOf(id) : tn.form || P_.styleOf(id),
+      bank = Geo.banks(st),
+      I = {
+        id,
+        of: tn,
+        st,
+        bank,
+        all: [], // everyone who ever had land here
+        shops: [], // the ones that matter for the week on screen, food first
+        by: {},
+        berths: [],
+        mood: mood01(id, Math.min(60, tn.live)),
+        lt: null,
+        facts: new Float32Array(ALLS * 4),
+      }
+    if (!tn.recorded) {
+      sync(I)
+      return I
+    }
+    const F = tn.firms.filter(sells).filter((f) => tn.sites[f.id]),
       Fo = F.filter((f) => f.k === 'Food'),
       Se = F.filter((f) => f.k !== 'Food')
-    ;[...Fo, ...Se].forEach((f) => (f._id = id))
-    const shops = [...Fo, ...Se].map((f, slot) => {
-      const s = T(id).sites[f.id]
-      return {
-        f,
-        slot,
-        x: s.x,
-        y: s.y,
-        w: s.w,
-        ax: s.ax,
-        ay: s.ay,
-        share: s.a,
-        P: [],
-        area: 0,
-        A: 0,
-        bays: new Map(),
-        up: 0,
-        shut: 0,
-        target: 0,
-        open: 0,
-      }
-    })
-    const bank = Geo.banks(st)
-    fades(bank, shops)
-    return {
-      id,
-      st,
-      bank,
-      shops,
-      by: Object.fromEntries(shops.map((s) => [s.f.id, s])),
-      nFood: Fo.length,
-      mood: mood01(id, 60),
-      lt: null,
-      facts: new Float32Array(ALLS * 4),
+    I.all = I.shops = [...Fo, ...Se].map((f, slot) => shopOf(f, tn.sites[f.id], slot, f.sh))
+    for (const s of I.shops) {
+      s.f._id = id
+      I.by[s.f.id] = s
     }
+    fades(bank, I.shops)
+    return I
+  }
+  // A live town got a new reading: take in the shops that were given land for the first time.
+  function sync(I) {
+    const tn = I.of
+    if (tn.recorded || I.seen === tn.k) return
+    I.seen = tn.k
+    let more = false
+    for (const f of tn.firms) {
+      if (I.by[f.id] || !sells(f) || !tn.sites[f.id]) continue
+      f._id = I.id
+      I.all.push((I.by[f.id] = shopOf(f, tn.sites[f.id], -1, [])))
+      more = true
+    }
+    if (more) I.all.sort((a, b) => (a.f.k !== 'Food') - (b.f.k !== 'Food'))
+    // The town evens out a share once the reading after it is in. A building goes by the first figure, or it would twitch.
+    for (const s of I.all) while (s.own.length <= tn.k) s.own.push(s.f.sh[s.own.length] || 0)
+    I.cast = null
+  }
+  const readingAt = (I, t) => between(t, T(I.id).k).f
+  // Plants know their shop by a number. It stays with a shop for as long as anything of it can be on screen.
+  function berth(I, s) {
+    if (I.berths[s.slot] === s) return
+    const used = (o) => I.shops.includes(o) || I.field?.who.has(o) || I.sown?.who.has(o) || I.older?.who.has(o)
+    s.slot = freeSlot(I.berths, ALLS, used)
+    I.berths[s.slot] = s
+  }
+  function pick(I, k, k1) {
+    if (T(I.id).recorded || I.cast === k) return
+    I.cast = k
+    const was = I.shops
+    I.shops = castOf(I.all, k, k1)
+    for (const s of was)
+      if (!I.shops.includes(s)) {
+        s.P = []
+        s.area = s.A = s.shut = s.target = 0
+        s.live = false
+        s.deps = s.W = null
+        s.silos = []
+        s.bays.clear()
+      }
+    for (const s of I.shops) berth(I, s)
   }
   // how many people are drawn sets how big one person, one door and one house are; the island itself keeps its shape
   const scale = (I, n) => {
@@ -856,26 +983,30 @@ precision highp float;void main(){}`,
   }
   // Borders for a week, including the ones between two readings.
   function borders(I, t) {
-    const f = stepF(t),
-      k = Math.min(T(I.id).steps - 2, Math.floor(f)),
-      u = f - k
+    sync(I)
+    const live = !T(I.id).recorded,
+      { k, k1, u } = between(t, T(I.id).k),
+      step = Math.min(stepOf(t), T(I.id).k)
+    pick(I, k, k1)
+    I.landV = (I.landV || 0) + 1
     for (const kind of ['Food', 'Services']) {
       const L = I.shops.filter((s) => s.f.k === kind),
-        on = L.filter((s) => s.share[k] > 0 || s.share[k + 1] > 0),
-        S = on.map((s) => [s.x, s.y, lerp(s.w[k], s.w[k + 1], u)]),
+        on = L.filter((s) => s.share[k] > 0 || s.share[k1] > 0),
+        S = on.map((s) => [s.x, s.y, lerp(s.w[k], s.w[k1], u)]),
         H = I.bank[kind],
         AH = (I['a' + kind] ||= area(H))
       for (const s of L) {
         const i = on.indexOf(s)
-        s.A = lerp(s.share[k], s.share[k + 1], u) / 1000
+        s.A = lerp(s.share[k], s.share[k1], u) / 1000
         s.W = i < 0 ? null : S[i][2]
         s.P = i < 0 ? [] : Geo.cell(H, S, i)
         if (s.P.length < 3) s.P = []
         s.area = s.P.length ? area(s.P) : 0
-        s.bx = lerp(s.ax[k], s.ax[k + 1], u)
-        s.by = lerp(s.ay[k], s.ay[k + 1], u)
-        s.live = alive(s.f, stepOf(t))
-        s.sh = lerp(s.f.sh[k], s.f.sh[k + 1], u)
+        s.bx = lerp(s.ax[k], s.ax[k1], u)
+        s.by = lerp(s.ay[k], s.ay[k1], u)
+        s.live = alive(s.f, step) && (!live || s.share[step] > 0)
+        s.sh = lerp(s.own[k], s.own[k1], u)
+        s.staff = live ? lerp(staff(s.f, k), staff(s.f, k1), u) : 0
         s.g = s.f.b ? 0 : smooth(0.24, 0.42, s.sh)
         if (s.P.length) seat(I, s)
         else if (s.last) [s.bx, s.by] = s.last
@@ -887,15 +1018,34 @@ precision highp float;void main(){}`,
       }
     }
   }
+  // What the painter needs to know about each shop, as a small picture: far more fits in one than in plain numbers, on any phone.
+  let card = null
+  const onCard = (A) => {
+    gl.activeTexture(gl.TEXTURE7)
+    if (!card) {
+      gl.bindTexture(gl.TEXTURE_2D, (card = gl.createTexture()))
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, MAXS, 5)
+      for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, gl.NEAREST)
+      for (const p of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, p, gl.CLAMP_TO_EDGE)
+    }
+    gl.bindTexture(gl.TEXTURE_2D, card)
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, MAXS, 5, gl.RGBA, gl.FLOAT, A)
+  }
+  const facts_ = (V) => {
+    const A = new Float32Array(MAXS * 5 * 4)
+    ;['uS', 'uI', 'uJ', 'uG', 'uR'].forEach((k, row) => A.set(V[k], row * MAXS * 4))
+    onCard(A)
+    return A
+  }
   function paint(I, o) {
     I.paintV = (I.paintV || 0) + 1
     const L = I.shops.filter((s) => s.P.length),
       Fo = L.filter((s) => s.f.k === 'Food'),
       Se = L.filter((s) => s.f.k !== 'Food'),
       K = lands[I.st].K // only shops with land this week are handed over, each with the number its plants know it by
-    const V = { uS: [], uI: [], uJ: [], uG: [], uO: [], uR: [] }
-    let nF = 0,
-      oF = 0
+    const V = { uS: [], uI: [], uJ: [], uG: [], uR: [] }
+    let nF = 0
     I.shops.forEach((s) => {
       const food = s.f.k === 'Food',
         kind = CROP(s.f),
@@ -905,10 +1055,6 @@ precision highp float;void main(){}`,
         b_ = s.box ? padOf(I, s) : [s.bx, s.by, 1, 1],
         tiny = 2.6 * smooth(0.85, 0.6, s.fit ?? 1),
         B = (s.padJ = [b_[0], b_[1], b_[2] + tiny, b_[3] + tiny])
-      if (s.share[5] > 0) {
-        V.uO.push(s.x, s.y, s.w[5], 0)
-        if (food) oF++
-      }
       I.facts.set([s.g, o.lens ? (lit_ >= 1 ? 1 : 0) : 0, SOLID[kind] ? 1 : 0, smooth(0.3, 0.05, I.mood)], s.slot * 4)
       if (!s.P.length) return
       if (food) nF++
@@ -918,33 +1064,33 @@ precision highp float;void main(){}`,
       V.uG.push(Math.cos(deg), Math.sin(deg), Math.max(0, (s.gate || s.by) - B[1]), s.bx)
     })
     if (I.span) V.uR.push(I.span[0] - I.span[2] * 2, I.span[1] - I.span[3] * 2, 4, 0)
-    for (const s of I.shops) if (s.shut > 0.02 && V.uR.length < 32) V.uR.push(s.bx, s.by, (2.6 * I.hs) / 0.6, 0)
-    while (V.uR.length < 32) V.uR.push(0, 0, 0, 0)
+    for (const s of I.shops) if (s.shut > 0.02 && V.uR.length < 4 * MAXS) V.uR.push(s.bx, s.by, (2.6 * I.hs) / 0.6, 0)
     const f = Geo.FORM[I.st],
       tn = I.town,
       U_ = {
-        uN: [nF, V.uS.length / 4, oF, V.uO.length / 4],
+        uN: [nF, V.uS.length / 4, V.uR.length / 4, 0],
+        uD: 7,
         uForm: f,
         uRoad: mixv(rgb(K.rd), [1, 1, 1], 0.06),
-        uMem: o.mem ?? 1,
         uTn: [tn.y0, tn.pitch, tn.rows - 1, tn.half],
         uCty: [I.city || 0, City.gap(I), ...City.size(I)],
         uPk1: City.PARKS[0],
         uPk2: City.PARKS[1],
       }
     I.plan ||= new GX.Plan(1024, PLAN)
-    I.plan.paint({ ...U_, uV: [0, 0, 60, 0] }, V)
-    I.lastPaint = [U_, V]
+    I.lastPaint = [U_, facts_(V)]
+    I.plan.paint({ ...U_, uV: [0, 0, 60, 0] }, {})
     if (o.win) {
       I.win ||= new GX.Plan(1024, PLAN)
-      I.win.paint({ ...U_, uV: [...o.win, 0] }, V)
+      I.win.paint({ ...U_, uV: [...o.win, 0] }, {})
       I.winB = [o.win[0] * U, o.win[1] * U, o.win[2] * U, 0]
     }
   }
   const window_ = (I, x, y, h) => {
     if (!I.lastPaint) return
     I.win ||= new GX.Plan(1024, PLAN)
-    I.win.paint({ ...I.lastPaint[0], uV: [x, y, h, 0] }, I.lastPaint[1])
+    onCard(I.lastPaint[1])
+    I.win.paint({ ...I.lastPaint[0], uV: [x, y, h, 0] }, {})
     I.winB = [x * U, y * U, h * U, 0]
   }
 
@@ -959,7 +1105,20 @@ precision highp float;void main(){}`,
   )
   // In a city a business grows up as well as out: the more it sells, the more storeys. One that takes 3 dollars in 10 also gets a tower. At the recorded size there is none of this.
   const FLOOR = 0.62,
-    storeys = (I, s) => (I.city && s.live && s.bays.size > 1 ? Math.min(9, s.sh * 24 * I.city) : 0)
+    // with many shops nobody takes much of the money, so there it is the number of people working that counts
+    storeys = (I, s) =>
+      !(I.city && s.live && s.bays.size > 1)
+        ? 0
+        : Math.min(9, I.of.recorded ? s.sh * 24 * I.city : 2.2 * Math.log2(1 + s.staff / 25) * (0.4 + 0.6 * I.city)),
+    lead = (I, s) => (I.of.recorded ? s.sh : I.first?.[s.f.k] === s ? 0.3 : 0)
+  // the biggest business of each trade, until another is clearly bigger
+  const leaders = (I) => {
+    I.first ||= {}
+    for (const s of I.shops) {
+      const was = I.first[s.f.k]
+      if (s.live && s.staff >= 40 && (!was?.live || s.staff > was.staff * 1.25)) I.first[s.f.k] = s
+    }
+  }
   // Halls step up towards the back, so the front stays low. The tower stands at the back too, on the side away from the town hall, until its own corner is gone.
   const towerAt = (s, c, r) => s.tp && r === s.tp[1] && (c === s.tp[0] || c === s.tp[0] + 1),
     hiOf = (s, c, r) => (s.ups?.get(c + ',' + r) || 0) * FLOOR
@@ -975,8 +1134,8 @@ precision highp float;void main(){}`,
     const has = (c, r) => (s.bays.get(c + ',' + r) || 0) > 0,
       B = [...s.bays.keys()].map((k) => k.split(',').map(Number)),
       rows = Math.max(0, ...B.map((b) => b[1]))
-    if (s.tp && (s.sh < 0.27 || !(has(...s.tp) && has(s.tp[0] + 1, s.tp[1])))) s.tp = null
-    if (raw && s.sh >= 0.3 && !s.f.b && !s.tp) {
+    if (s.tp && (lead(I, s) < 0.27 || !(has(...s.tp) && has(s.tp[0] + 1, s.tp[1])))) s.tp = null
+    if (raw && lead(I, s) >= 0.3 && !s.f.b && !s.tp) {
       const side = s.bx < HALL[0] - 1 ? -1 : 1,
         C = [2, 1, 3, 0].map((v) => (side > 0 ? v : -v - 1))
       for (let r = rows; r >= 0 && !s.tp; r--) {
@@ -1018,7 +1177,29 @@ precision highp float;void main(){}`,
       ? [s.bx + ((s.tp[0] + 0.5) * 1.2 * m) / U, (tallOf(I, s) + 0.15) * m, s.by - ((s.tp[1] + 0.4) * 1.56 * m) / U]
       : [s.bx, (s.hi > 0.2 ? tallOf(I, s) + 0.2 : lerp(1.6, 2.5, s.bays.size > 1 ? s.g : 0)) * m, s.by]
   }
+  // sows ahead for a live town, and lets go of what the last leap left behind
+  function till(I, step) {
+    if (I.older && (now - I.mixed > 0.7 || I.seeds)) {
+      I.fallow = I.older
+      I.older = null
+      I.shk++
+    } else if (I.older) I.shk++
+    if (I.seeds || !I.field?.done) return
+    if (step < I.field.lo || Math.min(step + 1, T(I.id).k) > I.field.hi) I.seeds = sowing(I)
+  }
   function works(I, dt, snap) {
+    sync(I)
+    const live = !T(I.id).recorded,
+      step = Math.min(stepOf(I.lt), T(I.id).k)
+    if (live) {
+      till(I, step)
+      leaders(I)
+      // nothing moved since the last look, and nothing was still moving then
+      const key = [I.landV, I.hs, I.city, now < (I.sprout || 0)].join()
+      if (!snap && !I.restless && I.workKey === key) return false
+      I.workKey = key
+      I.restless = false
+    }
     let busy = false
     const shutAt = I.shops.filter((s) => s.shut > 0.3 && !s.live && s.bays.size),
       near_ = (a, b, k) => {
@@ -1032,8 +1213,10 @@ precision highp float;void main(){}`,
         want = s.live ? clamp(floor / (1.2 * 1.5 * m * m), 1, I.city ? 24 + 24 * s.g : 70) : 1
       s.m = near_(s.m || m, m, 4)
       if (Math.abs(want - s.target) > 0.85 || !s.target || snap) s.target = Math.round(want)
-      const was = s.f.from_ <= stepOf(I.lt) && !s.live
-      s.shut = near_(s.shut, was ? 1 : 0, 3.2)
+      const was = live ? closedLately(s.f, step) : s.f.from_ <= step && !s.live,
+        // boarded up for long enough: it sinks away, and stays boarded while it does
+        sinks = live && !was && !s.live && s.shut > 0.3 && s.bays.size > 0
+      s.shut = near_(s.shut, was || sinks ? 1 : 0, 3.2)
       const up = s.live || was ? 1 : 0
       let n = 0
       const cw = (1.2 * s.m) / U,
@@ -1099,13 +1282,16 @@ precision highp float;void main(){}`,
         s,
         (a, b, k) => {
           if (snap || Math.abs(a - b) < 0.004) return b
-          I.rising = true
+          I.rising = I.restless = true
           return near(a, b, dt, k)
         },
         snap,
       )
+      if (sinks && !q) s.shut = 0
+      s.sink = sinks ? easeOut(s.bays.get('0,0') || 0) : 1
       s.box = q ? [(x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2, (y1 - y0) / 2] : [s.bx, s.by, 0.1, 0.1]
     }
+    I.restless ||= busy
     return busy
   }
   // is this spot under one of a shop's halls
@@ -1188,7 +1374,7 @@ precision highp float;void main(){}`,
         F = s.sk ? sized(F0(I, s.bx, s.by, 0, s.lift || 0), 1 - smooth(0, 1, s.sk)) : F0(I, s.bx, s.by, 0, s.lift || 0),
         m = s.m
       const cutaway = open?.s === s ? open.u : 0
-      if (s.shut > 0.02) boarded(I, Q, s, b, snow, F)
+      if (s.shut > 0.02) boarded(I, Q, s, b, snow, s.sink < 1 ? sized(F, Math.max(0.01, s.sink)) : F)
       for (const [key, v] of s.bays) {
         const [c, r] = key.split(',').map(Number),
           first = !c && !r
@@ -1572,6 +1758,7 @@ precision highp float;void main(){}`,
     HALL,
     lands,
     land,
+    sync,
     wake,
     ground,
     make,

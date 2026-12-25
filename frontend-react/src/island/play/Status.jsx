@@ -72,10 +72,10 @@ export function Status({ session, onNew }) {
   return (
     <div className="island play-status" role="status" data-open={live || undefined}>
       {say && (
-        <div className="band" inert={!live}>
+        <div className="band" inert={!live} data-ask={say.state === 'ask' || undefined}>
           <div className="say" key={`${say.state}|${say.who}`}>
             <p><b>{say.who}</b> {say.says}</p>
-            {!say.other && <Weeks state={say.state} week={then.week} weeks={then.weeks} adding={say.busy} />}
+            {!say.other && then.weeks > 0 && <Weeks state={say.state} week={then.week} weeks={then.weeks} adding={say.busy} />}
           </div>
           <div className="acts">
             <button type="button" className={say.minor ? 'act minor' : 'act'} disabled={say.busy} onClick={does[say.act[1]]}>{say.act[0]}</button>

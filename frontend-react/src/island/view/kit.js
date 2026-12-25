@@ -10,6 +10,7 @@ import {
   clamp,
   clock,
   decisionsOf,
+  eachAt,
   el,
   esc,
   fit,
@@ -17,6 +18,7 @@ import {
   go,
   grow,
   hv,
+  kOf,
   life,
   loop,
   mix,
@@ -30,18 +32,20 @@ import {
   settle,
   signCash,
   since,
+  stepF,
   stepOf,
   timebar,
   when,
   yearWeek,
 } from './core.js'
 import { Cards } from './cards.js'
-import { FID, T } from './towns.js'
+import { FID, T, towns } from './towns.js'
 import { GONE, UNABLE } from '../codes.js'
 import { Graph } from './graph.js'
 import { Hall } from './hall.js'
 import { LEADERS, PLACES, need } from './recorded.js'
-import { frame, lease, on } from './lease.js'
+import { frame, lease, on, onClose } from './lease.js'
+import { player } from './player.js'
 
 const page_ =
   () => `<canvas id="cv"></canvas><div id="labels"></div><header><button id="back" aria-label="Back" hidden>${ICON.back}</button><h1 id="h1"></h1><div id="corner"></div></header>
@@ -76,7 +80,17 @@ export const mLo = 10,
   mHi = 80,
   SNOW = 0.37
 export const mood01 = (id, t) => clamp((avg(id, 'mood', t) - mLo) / (mHi - mLo), 0, 1),
-  glad = (id, t) => (T(id).hh.filter((h) => hv(h, 'm', t) >= 50).length / T(id).hh.length) * 100
+  glad = (id, t) => {
+    const { M, ids } = T(id).folk,
+      f = Math.min(stepF(t), T(id).k),
+      k = Math.floor(f),
+      next = Math.min(k + 1, T(id).k) - k
+    let n = 0
+    eachAt(id, k, (q) => {
+      if (M[q] + (M[q + next] - M[q]) * (f - k) >= 50) n++
+    })
+    return (n / ids.length) * 100
+  }
 
 export let G = null,
   wide = false,
@@ -132,18 +146,22 @@ export const hp = (h, k) => (h.J[k] === UNABLE || h.J[k] === GONE ? 0 : h.he[k] 
   SICK = '#f58fb3',
   HEALTH = ['Too ill to work', 'Poorly', 'Well']
 export const sickN = (id, t) => {
-  const k = stepOf(t)
+  const { J, E } = T(id).folk
   let a = 0,
     b = 0
-  for (const h of folkOf(id)) {
-    const v = hp(h, k)
-    if (!v) a++
-    else if (v === 1) b++
-  }
+  eachAt(
+    id,
+    kOf(id, t),
+    (q) => {
+      if (J[q] === UNABLE || J[q] === GONE) a++
+      else if (E[q] < 50) b++
+    },
+    folkOf(id).length,
+  )
   return [a, b]
 }
 // people counted on the page: the ones in the town, times how often they are repeated in a bigger one
-const crowdOf = folkOf,
+const crowdOf = (id) => folkOf(id),
   said = (id, n) => Math.round(n * grow(id)).toLocaleString('en-US')
 export const sells = (f) => f.k === 'Food' || f.k === 'Services',
   share = (f, k) => (sells(f) ? f.sh[k] : 0),
@@ -166,12 +184,26 @@ export const lensSay = (id, t) => {
     return !g
       ? 'No shops yet'
       : g.sh[k] >= GIANT
-        ? `<b>$${Math.round(g.sh[k] * 100)}</b>of every $100 ${spent(g)} goes to ${g.n}`
+        ? `<b>$${Math.round(g.sh[k] * 100)}</b>of every $100 ${spent(g)} goes to ${esc(g.n)}`
         : `<b>$${Math.round(g.sh[k] * 100)}</b>of every $100 ${spent(g)} is the most any shop gets`
   }
   if (q === 'mood')
-    return `<b>${Math.round(avg(id, 'mood', t))}</b>of 100 mood. ${((n) => `${said(id, n)} ${said(id, n) === '1' ? 'person feels' : 'people feel'} low`)(crowdOf(id).filter((h) => h.m[k] < 40).length)}`
+    return `<b>${Math.round(avg(id, 'mood', t))}</b>of 100 mood. ${((n) => `${said(id, n)} ${said(id, n) === '1' ? 'person feels' : 'people feel'} low`)(lowN(id, t))}`
   return ''
+}
+// People whose mood is under 40, among the ones on the page.
+const lowN = (id, t) => {
+  const { M } = T(id).folk
+  let n = 0
+  eachAt(
+    id,
+    kOf(id, t),
+    (q) => {
+      if (M[q] < 40) n++
+    },
+    folkOf(id).length,
+  )
+  return n
 }
 // What is most worth saying about a town right now: a giant, then a health crisis, then whatever the page says.
 export const headline = (id, t, alt) => {
@@ -179,7 +211,7 @@ export const headline = (id, t, alt) => {
     g = giant(id, k),
     [a, b] = sickN(id, t)
   return g && g.sh[k] >= GIANT
-    ? `<b>$${Math.round(g.sh[k] * 100)}</b>of every $100 ${spent(g)} goes to ${g.n}`
+    ? `<b>$${Math.round(g.sh[k] * 100)}</b>of every $100 ${spent(g)} goes to ${esc(g.n)}`
     : a + b >= crowdOf(id).length * 0.35
       ? `<b>${said(id, a + b)}</b>of ${said(id, crowdOf(id).length)} in poor health`
       : alt
@@ -204,7 +236,8 @@ export const moodWord = (v) => (v >= 60 ? 'High' : v >= 40 ? 'Fair' : v >= 12 ? 
   coinWord = (v) => money(v)
 export let upd = null // refreshes the open card without rebuilding it, so a drag on the strip never breaks
 export const story = (h, id, t) => {
-  const k = stepOf(t),
+  const k = Math.min(stepOf(t), h.P.k),
+    { s, j } = h, // a live person works these out each time they are asked for
     R_ = life(h),
     i = R_.findIndex((r) => k >= r.a && k < r.b),
     r = R_[i],
@@ -217,15 +250,13 @@ export const story = (h, id, t) => {
     len = n < 1 ? 'since this month' : n < 13 ? `for ${n} month${n === 1 ? '' : 's'}` : `since ${yr(r.a)}`
   let last = null
   for (let z = r.a - 1; z >= 0; z--)
-    if (h.s[z] === 'w' && nm(h.j[z])) {
-      last = [nm(h.j[z]), z]
+    if (s[z] === 'w' && nm(j[z])) {
+      last = [nm(j[z]), z]
       break
     }
   if (r.s === 'w') {
     let a = k
-    while (a > 0 && h.j[a - 1] === h.j[k] && h.s[a - 1] === 'w') a--
-    const jobs = new Set()
-    for (let z = 0; z <= k; z++) if (h.s[z] === 'w') jobs.add(h.j[z])
+    while (a > 0 && j[a - 1] === j[k] && s[a - 1] === 'w') a--
     const m = k - a
     return `Here ${a === 0 ? 'from the start' : m < 1 ? 'since this month' : m < 13 ? `for ${m} month${m === 1 ? '' : 's'}` : `since ${yr(a)}`}.`
   }
@@ -311,13 +342,17 @@ export const HEARD = ['The AI leader, in short', 'The AI leader wrote'],
       c.restore()
     },
     says: (d, id) =>
-      T(id).ai
-        ? `<button class="says" aria-expanded="false"><canvas class="bot" aria-hidden="true"></canvas><span class="bub"><b><i>${HEARD[0]}</i> <u>Read all</u></b><span class="why">${d.brief}</span></span></button>${d.odd ? `<p class="odd">${d.odd}</p>` : ''}`
-        : `<p class="why">${d.why}</p>`,
+      d.mine
+        ? ''
+        : T(id).ai
+          ? `<button class="says" aria-expanded="false"><canvas class="bot" aria-hidden="true"></canvas><span class="bub"><b><i>${HEARD[0]}</i> <u>Read all</u></b><span class="why">${d.brief}</span></span></button>${d.odd ? `<p class="odd">${d.odd}</p>` : ''}`
+          : `<p class="why">${d.why}</p>`,
     note: (id) =>
-      T(id).ai
-        ? 'The leader is Claude Haiku, an AI. It picks the rules and writes the reasons.'
-        : 'Sample leader and reason. Simulated town.',
+      !T(id).recorded && !T(id).ai?.some((d) => !d.mine)
+        ? ''
+        : T(id).ai
+          ? 'The leader is Claude Haiku, an AI. It picks the rules and writes the reasons.'
+          : 'Sample leader and reason. Simulated town.',
     // the words appear as if it were writing them; the bubble has its full size from the start, so nothing below it moves
     write(host, d) {
       const box = $('.says', host)
@@ -384,7 +419,7 @@ const Lead = {
       return show(
         decisionsOf(id).length
           ? `<p class="act">No decision yet</p><p class="plain">All four start the same.</p>`
-          : `<p class="act">Changes nothing for five years</p><p class="plain">Same people, same shops, same start. The other three are measured against it.</p>`,
+          : `<p class="act">Never changes a rule</p><p class="plain">Same people, same shops, same start. The other three are measured against it.</p>`,
       )
     show(`<div class="st"><button data-d="-1" aria-label="Earlier decision" ${this.i ? '' : 'disabled'}>${ICON.back}</button><div>${when(d.t).replace('y', 'Y')}<ol aria-label="Decision ${this.i + 1} of ${D.length}">${D.map((_, i) => `<li class="${i === this.i ? 'on' : ''}"></li>`).join('')}</ol></div><button data-d="1" aria-label="Later decision" ${this.i < D.length - 1 ? '' : 'disabled'}><span style="display:grid;rotate:180deg">${ICON.back}</span></button></div>
       ${Decide.rows(d, id, clock.t)}
@@ -558,9 +593,20 @@ function view() {
   app.view?.()
   app.corner && ($('#corner').innerHTML = app.corner(clock.t) || '')
   relabel()
+  mark()
+}
+// The weeks on the slider in which a rule changed.
+const mark = () =>
   tb.marks(
-    (v === 'leaders' || v === 'place') && route.a ? decisionsOf(route.a).map((d) => ({ t: d.t, c: 'var(--ink)' })) : [],
+    (route.v === 'leaders' || route.v === 'place') && route.a
+      ? decisionsOf(route.a).map((d) => ({ t: d.t, c: 'var(--ink)' }))
+      : [],
   )
+// New weeks of a town on screen: the words and the marks follow, everything else stays where it is.
+function grown(what, id) {
+  if (what !== 'grew' || !seen_ || !shows(route).includes(id)) return
+  if (id === route.a) mark()
+  _w = null
 }
 
 export let grab = null
@@ -620,8 +666,12 @@ export const shows = (r) =>
         ? r.a
           ? [...new Set([r.a, 'L_fixed'])]
           : LEADERS.map((p) => p.id)
-        : PLACES.map((p) => p.id)
-const pairOf = (r) => (r.a ? [r.a, r.b && r.b !== r.a ? r.b : PLACES.find((p) => p.id !== r.a).id] : pair)
+        : [...player.mine(), ...PLACES.map((p) => p.id)]
+const pairOf = (r) => {
+  const [a, b] = r.a ? [r.a, r.b] : pair.map((id) => P(id) && id), // a town may have gone since
+    one = a || PLACES.find((p) => p.id !== b).id
+  return [one, b && b !== one ? b : PLACES.find((p) => p.id !== one).id]
+}
 let going = 0, // counts the addresses asked for, so a slow town never takes over from a later choice
   seen_ = false
 // Goes to the address: at once when its towns are here, or as soon as they are.
@@ -634,7 +684,7 @@ function arrive(then) {
     open = () => {
       Object.assign(route, n)
       if (n.v === 'compare') pair = ids
-      clock.watch(ids)
+      clock.watch(n.v === 'places' ? ids.filter((id) => T(id).recorded) : ids) // on Places the player's town stands still
       seen_ = true
       view()
       then?.()
@@ -680,6 +730,7 @@ export function start(ready, a) {
   })
   const { signal } = lease
   document.fonts?.ready.then(() => !signal.aborted && seen_ && relabel())
+  onClose(towns.on(grown))
   arrive(first)
 }
 // Draws the first frame and every one after it, until the view closes.

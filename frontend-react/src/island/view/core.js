@@ -39,9 +39,9 @@ export const stepF = (t) => Math.max(0, (t + 1) / PEOPLE_EVERY)
 // How many people the island shows, 0 for everyone in the town. A bigger town is the same one several times over, a smaller one is a part of it.
 export let size = 0
 export const setSize = (n) => (size = n)
-export const grow = (id) => (route.v === 'place' && size > T(id).hh.length ? size / T(id).hh.length : 1)
+export const grow = (id) => (route.v === 'place' && T(id).recorded && size > T(id).hh.length ? size / T(id).hh.length : 1)
 export const folkOf = (id) =>
-  route.v === 'place' && size && size < T(id).hh.length ? T(id).hh.slice(0, size) : T(id).hh
+  route.v === 'place' && T(id).recorded && size && size < T(id).hh.length ? T(id).hh.slice(0, size) : T(id).hh
 export const wk = (id, key, t) => {
   const a = T(id).w[key],
     i = Math.floor(t),
@@ -52,25 +52,33 @@ export const wk = (id, key, t) => {
 }
 export const avg = (id, key, t, n = 4) => {
   const a = T(id).w[key],
-    e = Math.floor(t)
+    e = Math.min(Math.floor(t), Math.floor(T(id).live))
   let s = 0,
     c = 0
   for (let i = Math.max(0, e - n + 1); i <= e; i++) {
     s += a[i] || 0
     c++
   }
-  return s / c
+  return c ? s / c : 0
+}
+// The newest reading of a town that is not past week t.
+export const kOf = (id, t) => Math.min(stepOf(t), T(id).k)
+// Goes through everyone's readings at k without making anything per person: fn(place in the arrays, person).
+export function eachAt(id, k, fn, n = T(id).folk.ids.length) {
+  const S = T(id).steps
+  for (let i = 0, q = k; i < n; i++, q += S) fn(q, i)
 }
 export const count = (id, t, code) => {
-  const k = stepOf(t)
-  let n = 0
-  const w = code === 'w',
+  const { J } = T(id).folk,
     v = { l: LOOKING, o: UNABLE, x: GONE }[code]
-  for (const h of T(id).hh) if (w ? h.J[k] < NOT_WORKING : h.J[k] === v) n++
+  let n = 0
+  eachAt(id, kOf(id, t), (q) => {
+    if (code === 'w' ? J[q] < NOT_WORKING : J[q] === v) n++
+  })
   return n
 }
 export const hv = (h, key, t) => {
-  const f = stepF(t),
+  const f = Math.min(stepF(t), h.P.k),
     i = Math.floor(f),
     a = h[key]
   return lerp(a[i], a[Math.min(i + 1, h.P.k)], f - i)
@@ -87,24 +95,24 @@ export const when = (t) => {
 // One person's five years as runs of the same situation.
 export function life(h) {
   const runs = [],
-    end = h.P.k + 1
+    end = h.P.k + 1,
+    { s, sec } = h // a live person works these out each time they are asked for
   let a = 0
   for (let k = 1; k <= end; k++)
-    if (k === end || h.s[k] !== h.s[a]) {
-      runs.push({ a, b: k, s: h.s[a], sec: h.sec[a] })
+    if (k === end || s[k] !== s[a]) {
+      runs.push({ a, b: k, s: s[a], sec: sec[a] })
       a = k
     }
   return runs
 }
 export const doing = (h, t) => {
-  const k = stepOf(t)
-  return h.s[k] === 'w'
-    ? h.sec[k] === 'p'
-      ? 'works for the town hall'
-      : `works in ${SEC1[h.sec[k]] || 'a shop'}`
-    : h.s[k] === 'l'
-      ? 'looking for work'
-      : 'too ill to work'
+  const k = Math.min(stepOf(t), h.P.k),
+    s = h.s[k]
+  if (s === 'w') {
+    const z = h.sec[k]
+    return z === 'p' ? 'works for the town hall' : `works in ${SEC1[z] || 'a shop'}`
+  }
+  return s === 'l' ? 'looking for work' : 'too ill to work'
 }
 
 // What each leader did, in order. Only ever added to.
@@ -112,29 +120,63 @@ const DEC = {}
 export const decisionsOf = (id) => DEC[id] || []
 
 // Week clock
-// `live` is the newest week the run has reached. Everything before it is kept, so looking back is instant. Nothing on the page may read past it.
-// A recorded town plays as if it were running. A live one moves `live` on as its weeks arrive.
-const RECORDED = 259
+// `live` is the newest week the page has reached. Everything before it is kept, so looking back is instant. Nothing on the page may read past it.
+// A recorded town plays as if it were running. In a live one `live` glides along behind the weeks that have arrived, which come four at a time.
+// It only moves while the clock plays and shows it, so pausing or looking back also holds the server (see onWeek).
+const RECORDED = 259,
+  RUN = 2, // weeks a second in a live town, as long as the server keeps up
+  CRAWL = 0.4, // the slowest it goes before it stands still on the newest week
+  LONGEST = 30 // seconds between two readings; a longer wait says nothing about the next one
 export const clock = {
   t: 0,
   live: 156,
   last: RECORDED, // the week the run ends
   played: 156, // how far the recorded towns have been played
-  feed: null, // the live towns on screen
+  ids: [], // the towns on screen
+  feed: null, // the live ones among them
+  fronts: new Map(), // how far each live town was played when it was last on screen
+  turn: 0, // goes up when other towns come on screen
   on: false,
+  over: false, // stopped by the end of the run, not by the player
   speed: 5,
   pace: 1,
-  subs: [],
+  v: 0, // how fast a live town moves right now, weeks a second
+  gap: 0, // seconds between readings when the server is the slower one
+  since: 0, // seconds since the last reading
+  had: 0,
+  told: null,
+  subs: new Set(),
   reset() {
-    Object.assign(this, { t: 0, live: 156, last: RECORDED, played: 156, feed: null, on: false, speed: 5, dirty: true })
+    this.fronts.clear()
+    this.subs.clear()
+    Object.assign(this, {
+      t: 0,
+      live: 156,
+      last: RECORDED,
+      played: 156,
+      ids: [],
+      feed: null,
+      on: false,
+      over: false,
+      speed: 5,
+      v: 0,
+      gap: 0,
+      since: 0,
+      had: 0,
+      told: null,
+      dirty: true,
+    })
   },
   set(t, user) {
     this.t = clamp(t, Math.min(FIRST, this.live), this.live)
-    if (user) this.on = false
+    if (user) this.on = this.over = false
     this.dirty = true
   },
   get back() {
     return this.t < this.live - 0.5
+  },
+  get done() {
+    return this.live >= this.last
   },
   follow() {
     this.t = this.live
@@ -144,22 +186,116 @@ export const clock = {
   toggle() {
     if (!this.on && this.t >= this.last - 0.5) this.t = Math.min(FIRST, this.live)
     this.on = !this.on
+    this.over = false
     this.dirty = true
   },
   // the towns on screen decide how long the run is and how far it has come
   watch(ids) {
     const L = ids.map(T).filter((t) => t && !t.recorded),
+      same = ids.length === this.ids.length && ids.every((id, i) => id === this.ids[i]),
       was = this.feed
-    if (!was) this.played = this.live
+    this.keep()
+    this.ids = [...ids]
     this.feed = L.length ? L : null
-    this.last = L.length ? Math.min(...L.map((t) => t.horizon)) - 1 : RECORDED
-    this.live = L.length ? this.newest() : this.played
-    if (!!was !== !!this.feed || (was && was[0] !== this.feed[0])) this.t = this.live
+    if (!same) {
+      this.turn++
+      this.over = false
+    }
+    if (this.feed) {
+      const fresh = L.some((t) => !this.fronts.has(t.id)),
+        have = this.newest(),
+        stay = was && was.some((t) => this.feed.includes(t))
+      this.live = Math.min(have, ...L.map((t) => this.fronts.get(t.id) ?? have))
+      this.last = this.end()
+      if (!stay) {
+        this.t = this.live
+        Object.assign(this, { v: 0, gap: 0, since: 0 })
+      }
+      this.had = have
+      // a run that comes on screen for the first time is running
+      if (fresh && this.live < this.last) this.on = true
+      this.keep()
+    } else {
+      this.live = this.played
+      this.last = RECORDED
+      if (was) this.t = this.live
+    }
     this.t = Math.min(this.t, this.live)
     this.dirty = true
+    this.told = null
+    this.tell()
   },
+  // the newest week every town on screen has
   newest() {
-    return Math.max(0, Math.min(this.last, ...this.feed.map((t) => t.live)))
+    return Math.max(0, Math.min(...this.ids.map((id) => T(id)?.live ?? Infinity), this.feed[0].live))
+  },
+  // The last week there will be. A finished town may end before the week it was planned to.
+  end() {
+    return Math.max(
+      0,
+      Math.min(...[...this.ids.map(T), ...this.feed].filter(Boolean).map((t) => (t.done ? t.live : t.horizon - 1))),
+    )
+  },
+  keep() {
+    if (this.feed) for (const t of this.feed) this.fronts.set(t.id, this.live)
+    else this.played = this.live
+  },
+  // fn(week) hears how far the live towns on screen have been played, so the server can be held just ahead of it. Returns how to stop.
+  onWeek(fn) {
+    this.subs.add(fn)
+    if (this.feed) fn(this.live)
+    return () => this.subs.delete(fn)
+  },
+  tell() {
+    if (!this.feed) return
+    const w = this.live >= this.newest() ? this.live : Math.floor(this.live)
+    if (w === this.told) return
+    this.told = w
+    for (const fn of [...this.subs]) fn(w)
+  },
+  // What a live town did since the last frame: new weeks, a new end, a year more.
+  hear(dt) {
+    const have = this.newest(),
+      last = this.end()
+    this.since += dt
+    if (have > this.had) {
+      // Only a reading the page was waiting for tells how fast the server is.
+      this.gap = this.had - this.live < 1 ? Math.min(LONGEST, this.since) : this.gap * 0.7
+      this.had = have
+      this.since = 0
+    }
+    if (last > this.last && this.over) {
+      this.on = true
+      this.over = false
+    }
+    this.last = last
+    this.live = Math.min(this.live, have)
+    this.t = Math.min(this.t, this.live)
+    return have
+  },
+  // Spreads the weeks in hand over the wait for the next ones, so a slow server gives a slow town and not one that stops and starts.
+  glide(dt, have) {
+    const b = have - this.live,
+      left = Math.max(1, this.gap - this.since),
+      want = b <= 0 ? 0 : b >= PEOPLE_EVERY || have >= this.last ? RUN : clamp(b / left, CRAWL, RUN)
+    this.v += (want - this.v) * (1 - Math.exp(-dt * 3))
+    if (b > 0) this.live = Math.min(have, this.live + dt * Math.max(CRAWL, this.v))
+    this.t = this.live
+  },
+  step(dt) {
+    const have = this.feed ? this.hear(dt) : 0
+    // Behind the newest week: replay at speed until it catches up. At the newest week: the run itself moves on.
+    if (this.on) {
+      if (this.t < this.live - 0.001) this.t = Math.min(this.live, this.t + dt * this.speed)
+      else if (this.feed) this.glide(dt, have)
+      else this.t = this.live = Math.min(this.last, this.live + dt * this.pace)
+      if (this.t >= this.last) {
+        this.on = false
+        this.over = true
+      }
+      this.dirty = true
+    } else this.v = 0
+    this.tell()
   },
 }
 let _last = 0
@@ -167,14 +303,7 @@ export function loop(fn) {
   const tick = (now) => {
     const dt = Math.min(0.05, (now - _last) / 1000 || 0.016)
     _last = now
-    if (clock.feed) clock.live = clock.newest()
-    // Behind the newest week: replay at speed until it catches up. At the newest week: the run itself moves on.
-    if (clock.on) {
-      if (clock.t < clock.live - 0.001) clock.t = Math.min(clock.live, clock.t + dt * clock.speed)
-      else if (!clock.feed) clock.t = clock.live = Math.min(clock.last, clock.live + dt * clock.pace)
-      if (clock.t >= clock.last) clock.on = false
-      clock.dirty = true
-    }
+    clock.step(dt)
     fn(dt, now)
     clock.dirty = false
     frame(tick)
@@ -184,13 +313,10 @@ export function loop(fn) {
 
 // A time control. The track fills up as the run goes on: bright to the week you are looking at, plain to the newest week, dotted where nothing has happened yet.
 export function timebar(host) {
-  const nYears = () => Math.max(1, Math.round((clock.last + 1) / 52)),
+  // Year labels stand where their year starts, whatever the length of the run. Long runs name every second year, or fewer.
+  const count_ = () => Math.max(1, Math.ceil((clock.last + 1) / 52)),
     years_ = () =>
-      Array.from(
-        { length: nYears() },
-        (_, i) =>
-          `<span style="left:${(i / nYears()) * 100}%"><b>${i === 0 ? 'Year 1' : i % Math.ceil(nYears() / 5) ? '' : i + 1}</b></span>`,
-      ).join('')
+      Array.from({ length: count_() }, (_, i) => `<span><b>${i === 0 ? 'Year 1' : i + 1}</b></span>`).join('')
   host.classList.add('tb')
   host.innerHTML = `<button id="play" aria-label="Play"><svg viewBox="0 0 24 24" width="24" height="24"><path class="i" d=""/></svg></button><div class="trk" role="slider" tabindex="0" aria-label="Week" aria-valuemin="1"><div class="rail"></div><div class="lived"></div><div class="fill"></div>${years_()}<div class="mk"></div><div class="knob"></div><div class="at"></div></div><button id="live"><i></i><b></b></button>`
   const trk = $('.trk', host),
@@ -201,9 +327,11 @@ export function timebar(host) {
     btn = $('#play', host),
     pill = $('.at', host),
     lv = $('#live', host),
-    pc = (t) => (t / clock.last) * 100
+    pc = (t) => (t / Math.max(1, long)) * 100
   let years = $$('.trk span', host),
-    long = clock.last,
+    long = clock.last, // the length drawn: it eases to a new end, so a year more never makes the bar jump
+    turn = clock.turn,
+    then = 0,
     all = [],
     shown = -1,
     said = ''
@@ -211,7 +339,7 @@ export function timebar(host) {
   lv.onclick = () => clock.follow()
   const at = (e) => {
     const r = trk.getBoundingClientRect()
-    clock.set(((e.clientX - r.left) / r.width) * clock.last, true)
+    clock.set(((e.clientX - r.left) / r.width) * long, true)
   }
   trk.addEventListener('pointerdown', (e) => {
     trk.setPointerCapture(e.pointerId)
@@ -224,7 +352,7 @@ export function timebar(host) {
   trk.addEventListener('pointerup', () => trk.classList.remove('drag'))
   trk.addEventListener('pointercancel', () => trk.classList.remove('drag'))
   trk.addEventListener('keydown', (e) => {
-    const d = { ArrowLeft: -4, ArrowRight: 4, PageDown: -52, PageUp: 52, Home: -999, End: 999 }[e.key]
+    const d = { ArrowLeft: -4, ArrowRight: 4, PageDown: -52, PageUp: 52, Home: -Infinity, End: Infinity }[e.key]
     if (d) {
       e.preventDefault()
       clock.set(clock.t + d, true)
@@ -242,13 +370,21 @@ export function timebar(host) {
   watchSize(trk, () => (wt = -1))
   return {
     draw() {
-      if (clock.last !== long) {
-        long = clock.last
+      const now = performance.now(),
+        dt = Math.min(0.05, (now - then) / 1000)
+      then = now
+      if (count_() !== years.length) {
         years.forEach((n) => n.remove())
         $('.fill', host).insertAdjacentHTML('afterend', years_())
         years = $$('.trk span', host)
+        wt = -1
+      }
+      if (clock.last !== long) {
+        const d = clock.last - long
+        long = RM || turn !== clock.turn || Math.abs(d) < 0.05 ? clock.last : long + d * (1 - Math.exp(-dt * 5))
         wt = shown = -1
       }
+      turn = clock.turn
       if (clock.t !== wt || clock.live !== wl) {
         wt = clock.t
         wl = clock.live
@@ -263,24 +399,30 @@ export function timebar(host) {
           h = pill.offsetWidth / 2
         const x = clamp((p / 100) * w, h, Math.max(h, w - h))
         pill.style.left = x + 'px'
-        years.forEach((n, i) =>
-          n.classList.toggle(
-            'off',
-            (i * w) / years.length < x + h + 3 && (i * w) / years.length + n.offsetWidth > x - h - 3,
-          ),
-        )
-        if (!years[0].classList.contains('off') && w / years.length < years[0].offsetWidth + 10)
-          years[1]?.classList.add('off')
+        const yw = (52 / (long + 1)) * w,
+          every = Math.ceil(years.length / 5)
+        years.forEach((n, i) => {
+          const a = i * yw,
+            b = a + n.offsetWidth
+          n.style.left = `${((i * 52) / (long + 1)) * 100}%`
+          n.classList.toggle('off', i % every > 0 || (i > 0 && b > w + 6) || (a < x + h + 3 && b > x - h - 3))
+        })
+        if (!years[0].classList.contains('off') && every * yw < years[0].offsetWidth + 10)
+          years[every]?.classList.add('off')
         trk.setAttribute('aria-valuemax', Math.floor(clock.live) + 1)
         trk.setAttribute('aria-valuenow', Math.floor(clock.t) + 1)
         trk.setAttribute('aria-valuetext', s)
         this.marks()
       }
-      const m = clock.back ? 'back' : clock.live >= clock.last ? 'done' : clock.on ? 'on' : 'wait'
-      if (m !== said) {
-        said = m
+      const m = clock.back ? 'back' : clock.done ? 'done' : clock.on ? 'on' : 'wait'
+      const word =
+        m === 'back' && clock.feed && clock.done
+          ? 'Last week'
+          : { back: 'Go live', on: 'Live', wait: 'Paused', done: 'Finished' }[m]
+      if (word !== said) {
+        said = word
         lv.className = m
-        $('b', lv).textContent = { back: 'Go live', on: 'Live', wait: 'Paused', done: 'Finished' }[m]
+        $('b', lv).textContent = word
         lv.disabled = m !== 'back'
       }
       if (was !== clock.on) {
@@ -306,8 +448,19 @@ export function timebar(host) {
 // Views live in the address: #places, #halden, #compare, #leaders
 export const route = { v: 'places', a: null, from: null }
 const isPlace = (id) => PLACES.some((p) => p.id === id) || !!(id && towns.get(id))
+// The parts of an address. A town made while the page is open may have dashes in its id.
+function parts(s) {
+  const ids = [...PLACES, ...towns.list()].map((p) => p.id).filter((id) => id.includes('-')),
+    out = []
+  while (s) {
+    const id = ids.find((z) => s === z || s.startsWith(z + '-')) ?? s.split('-', 1)[0]
+    out.push(id)
+    s = s.slice(id.length + 1)
+  }
+  return out
+}
 export function parse() {
-  const h = (location.hash || '#places').slice(1).split('-')
+  const h = parts(location.hash.slice(1) || 'places')
   if (isPlace(h[0])) return { v: 'place', a: h[0], b: h[1] }
   if (h[0] === 'compare')
     return {
@@ -494,9 +647,11 @@ const LEVERS = {
 }
 const LOAN = 'For shops about to fail. They pay it back.'
 const crew = (id, t) => {
-    const k = stepOf(t)
+    const { firms, folk } = T(id)
     let n = 0
-    for (const h of T(id).hh) if (h.s[k] === 'w' && h.sec[k] === 'p') n++
+    eachAt(id, kOf(id, t), (q) => {
+      if (firms[folk.J[q]]?.k === 'PublicWorks') n++
+    })
     return n
   },
   people_ = (n) => (n === 1 ? '1 person' : n.toLocaleString('en-US') + ' people')
@@ -516,7 +671,11 @@ export const Cap = (s) => s.replace(/^./, (m) => m.toUpperCase()),
   low_ = (s) => s.replace(/^./, (m) => m.toLowerCase())
 // One change per rule, though the simulator may set it with two or three switches. short and val are for tight places, noun and from and to for the opened decision
 function changesOf(id, d) {
-  const was = polAt(id, d.t - 2),
+  // two changes a week apart: the second starts from the first
+  const was = {
+      ...polAt(id, d.t - 2),
+      ...(T(id).recorded ? {} : Object.fromEntries(d.ch.filter((c) => c[1] !== undefined))),
+    },
     is = { ...was, ...Object.fromEntries(d.ch.map((c) => [c[0], c[2]])) },
     moved = (k) => was[k] !== is[k],
     keys = new Set(d.ch.map((c) => c[0]).filter(moved)),
@@ -697,11 +856,23 @@ function changesOf(id, d) {
   }
   return out.sort((x, y) => x.at - y.at).map((c) => ({ noun: c.short, ...c }))
 }
+const sawAt = (id, t) => ({
+  ...saw(id, t),
+  out: Math.round(wk(id, 'out', t)),
+  mood: Math.round(wk(id, 'mood', t)),
+})
 // Takes in the decisions a town has made since the last time.
 export function decide(id) {
   const A = T(id).ai || [],
     L = (DEC[id] ||= []),
-    seen = L.length ? L.at(-1).n + 1 : 0
+    seen = L.length ? L.at(-1).n + 1 : 0,
+    { live } = T(id)
+  // a change can be dated a few weeks ahead of what has arrived; what the town looked like then follows
+  for (const d of L)
+    if (d.wait) {
+      d.s = sawAt(id, d.sawT)
+      d.wait = d.sawT > live
+    }
   A.forEach((d, n) => {
     if (n < seen || !d.ok) return
     const list = changesOf(id, d)
@@ -709,11 +880,9 @@ export function decide(id) {
       n,
       i: L.length,
       t: d.t,
-      s: {
-        ...saw(id, d.s - 1),
-        out: Math.round(wk(id, 'out', d.s - 1)),
-        mood: Math.round(wk(id, 'mood', d.s - 1)),
-      },
+      sawT: d.s - 1,
+      wait: d.s - 1 > live,
+      s: sawAt(id, d.s - 1),
       why: esc(d.why),
       brief: esc(d.short),
       odd: esc(d.odd),
@@ -727,13 +896,17 @@ export function decide(id) {
 }
 export const forget = (id) => delete DEC[id]
 // Gap to the town whose rules never change, some weeks after a decision. Every earlier decision is part of it too.
+// A town without such a twin is measured against itself in the week of the decision.
 export function since(id, t0, now) {
-  const t = clamp(Math.min(now, t0 + 26), t0, clock.last),
-    g = (k) => [avg(id, k, t), avg('L_fixed', k, t)]
+  const twin = id.startsWith('L_') && T('L_fixed') ? 'L_fixed' : null,
+    end = Math.min(T(id).live, twin ? T(twin).live : Infinity),
+    t = Math.min(end, clamp(Math.min(now, t0 + 26), t0, clock.last)),
+    was = (fn) => (twin ? fn(twin, t) : fn(id, Math.min(t0, end))),
+    g = (k) => [avg(id, k, t), was((z, w) => avg(z, k, w))]
   return {
     t,
-    weeks: Math.floor(t - t0),
-    work: [count(id, t, 'w'), count('L_fixed', t, 'w')],
+    weeks: Math.max(0, Math.floor(t - t0)),
+    work: [count(id, t, 'w'), was((z, w) => count(z, w, 'w'))],
     pay: g('pay'),
     mood: g('mood'),
     hall: g('hall'),
@@ -816,10 +989,12 @@ export const signNum = (v, dp = 0) =>
   signCash = (v) => (v < 0 ? '−' : '+') + money(Math.abs(v))
 
 export function choosePlace(host, cur, other, done) {
-  host.innerHTML = PLACES.map(
-    (p) =>
-      `<button data-p="${p.id}" class="${p.id === cur ? 'cur' : ''}" ${p.id === other ? 'disabled' : ''}>${esc(p.name)}<small>${esc(p.rule)}</small></button>`,
-  ).join('')
+  host.innerHTML = [...towns.list().filter((t) => !t.recorded), ...PLACES]
+    .map(
+      (p) =>
+        `<button data-p="${esc(p.id)}" class="${p.id === cur ? 'cur' : ''}" ${p.id === other ? 'disabled' : ''}>${esc(p.name)}<small>${esc(p.rule)}</small></button>`,
+    )
+    .join('')
   host.classList.add('on')
   const shut = () => host.classList.remove('on')
   $$('button', host).forEach(
@@ -843,19 +1018,19 @@ export const navNow = (v = route.v) =>
     on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')
   })
 
-// People whose five years have the most going on, spread across the years rather than bunched together.
-export const busiest = (id) =>
-  T(id)
-    .hh.map((h, i) => ({
-      i,
-      n:
-        new Set(
-          life(h)
-            .slice(1)
-            .map((r) => Math.floor(r.a / 6)),
-        ).size +
-        life(h).length / 50,
-      o: h.s.includes('o') || h.s.includes('x'),
-    }))
+// People whose years have the most going on, spread across the years rather than bunched together. Worked out again when new weeks arrive.
+const BUSY = new WeakMap()
+export function busiest(id) {
+  const { hh, folk } = T(id),
+    old = BUSY.get(hh)
+  if (old && old.v === folk.v) return old.list
+  const list = hh
+    .map((h, i) => {
+      const L = life(h)
+      return { i, n: new Set(L.slice(1).map((r) => Math.floor(r.a / 6))).size + L.length / 50 }
+    })
     .sort((a, b) => b.n - a.n)
     .map((x) => x.i)
+  BUSY.set(hh, { v: folk.v, list })
+  return list
+}

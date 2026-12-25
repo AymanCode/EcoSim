@@ -130,6 +130,16 @@ describe('shops', () => {
     expect(town.ev).toEqual([[3, 'open', town.firms[1].n, 1], [7, 'close', town.firms[1].n, 6]])
   })
 
+  it('has the land of its last week before it says it is done', () => {
+    let ready = false
+    const createLandPlan = () => ({ sites: {}, begin() { ready = false }, work(ms = Infinity) { ready ||= ms === Infinity; return ready } })
+    const town = create(3, 4, { createLandPlan })
+    feed(town, weeksOf(1, 4, 3))
+    expect([town.work(2), town.live]).toEqual([false, 0])
+    town.ingest({ type: 'HORIZON_REACHED', tick: 4 })
+    expect([town.done, town.live]).toEqual([true, 3])
+  })
+
   it('keeps names apart when the list of names comes round again', () => {
     const town = create(2)
     const firms = Array.from({ length: 300 }, (_, i) => shop(i + 1))

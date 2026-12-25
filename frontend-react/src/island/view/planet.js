@@ -173,7 +173,7 @@ const build = () => {
       walls: ['#f2e3c6', '#e2b887', '#d98f74', '#a9bba5', '#8fa9b8'],
     },
   }
-  const styleOf = (id) => (LOOK[id] ? id : 'home'),
+  const styleOf = (id) => (LOOK[id] ? id : LOOK[T(id)?.form] ? T(id).form : 'home'),
     SEED = { halden: 3.1, verity: 11.7, quill: 23.9, brack: 37.3, salt: 48.8, home: 61.2 },
     GAP = {
       halden: TAU - 0.8,
@@ -821,7 +821,11 @@ void main(){vec3 up=normalize(vP),n=normalize(vN);float h=vA.x,n1=vn(vL*.9+3.),n
   const brand = (id, f) =>
     (f._b ||= (() => {
       const F = T(id).firms.filter((z) => z.k === f.k && !z.b),
-        top = F.length && F.reduce((a, b) => (Math.max(...b.sh.slice(8, 40)) > Math.max(...a.sh.slice(8, 40)) ? b : a)),
+        best = () => F.length && F.reduce((a, b) => (Math.max(...b.sh.slice(8, 40)) > Math.max(...a.sh.slice(8, 40)) ? b : a)),
+        // a growing town has no such weeks yet: the one that sells most when the page first draws a shop of its trade
+        top = T(id).recorded
+          ? best()
+          : ((T(id).top_ ||= {})[f.k] ||= F.length && F.reduce((a, b) => (b.sh[T(id).k] > a.sh[T(id).k] ? b : a))),
         i = F.indexOf(f)
       if (f.b) return { wall: '#cfc6b4', awn: '#8a8578', ink: '#4d4a44', type: 1 }
       if (f === top)

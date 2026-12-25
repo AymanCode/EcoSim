@@ -118,9 +118,9 @@ export function startRun(plan, {
     if (closed) return
     const ahead = ticks.filter((_, i) => !towns[i].done).map(tick => tick - 1 - week)
     if (!ahead.length) return
-    // The one furthest ahead decides when to stop and the one furthest behind when to go: the screen can only
-    // show weeks that every town has.
-    const next = holding ? Math.min(...ahead) >= LET_GO_UNDER : Math.max(...ahead) > HOLD_OVER
+    // The screen can only show weeks that every town has, so the town furthest behind is never held while it is
+    // under 4 ahead. One that ran far ahead of it is stopped by createExperiment, which keeps them in step.
+    const next = Math.min(...ahead) >= LET_GO_UNDER && (holding || Math.max(...ahead) > HOLD_OVER)
     if (next === holding) return
     holding = next
     experiment.hold(holding)
