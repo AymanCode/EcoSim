@@ -596,6 +596,7 @@ const build = () => {
         nope: 0,
         stuck: 0,
         trip: 0,
+        look: rnd(i * 2.9) * 0.5, // seconds until they check what stands around them
         new_: 0,
         path: null,
         sill: null,
@@ -1155,6 +1156,7 @@ const build = () => {
     if (!a && !b) return
     p.sill.x = s.bx
     p.sill.y = s.by
+    if (Math.hypot(a, b) > 0.5) return // it stands somewhere else altogether
     p.x += a
     p.y += b
     p.path = p.path.map((w, i) => (i < p.ghost ? [w[0] + a, w[1] + b, w[2]] : w))
@@ -1995,7 +1997,8 @@ const build = () => {
           p.y += m[1] * Math.min(1, (dt * body * 3) / m[2])
           p.off = null
           p.new_ = now
-        } else if ((p.i + I.frame) % (p.key[0] !== 'S' && now - (p.new_ || 0) > 3 ? 32 : p.on ? 4 : 16) === 0) {
+        } else if ((p.look -= dt) < 0) {
+          p.look = p.key[0] !== 'S' && now - (p.new_ || 0) > 3 ? 0.5 : p.on ? 0.06 : 0.26
           const o = Solid.push(I, p.x, p.y, body * 0.15, p.i),
             l = Math.hypot(o[0] - p.x, o[1] - p.y)
           if (l > 0.3 * body && !RM) {
@@ -2192,13 +2195,13 @@ const build = () => {
   }
   // thousands at once: whoever is off the screen moves on in longer strides, less often, and so do people too small to tell
   function tides(I, dt, S, lim) {
-    const near_ = I.tall > 26 ? 1 : I.tall > 11 ? 2 : I.tall > 6 ? 3 : I.tall > 4.5 ? 4 : 6,
+    const near_ = I.tall > 26 ? 1 : I.tall > 11 ? 2 : I.tall > 6 ? 3 : I.tall > 3 ? 4 : 8,
       f = I.frame
     for (let i = 0, n = Math.min(lim, S.length); i < n; i++) {
       const p = S[i]
       if (p.fade === 2 && now - I.born < 0.15 + ((i * 37) % 101) / 72) continue
       const t = (p.dl = (p.dl || 0) + dt),
-        z = p.on || p.fade ? (p.ride ? Math.min(3, near_) : near_) : 8
+        z = p.on || p.fade ? near_ : 8
       if ((i + f) % z) continue
       p.dl = 0
       live(I, p, Math.min(t, 0.3))
