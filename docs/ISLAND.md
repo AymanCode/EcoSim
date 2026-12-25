@@ -83,7 +83,8 @@ The last three rows come from the people readings. Weeks between two readings ar
 
 `g`: `C.townHallIncome`, `C.familySupportPaid`, `eventCounts.hired`, `eventCounts.laidOff`,
 `P.rent.evictions_this_tick`, `P.care.funding_denials + eventCounts.careDenied`, `eventCounts.careCompleted`,
-`eventCounts.loanDefaults`, `metrics.govDebt`.
+`eventCounts.loanDefaults`, `metrics.govDebt * 1e6`. The server sends the debt in millions; `debt` is in whole dollars
+like the rest.
 
 ## Everyone, from the server
 

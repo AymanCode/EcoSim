@@ -1,13 +1,14 @@
 # Frontend
 
-The frontend is a React 19 and Vite package in `frontend-react/`. It holds two apps that share one entry point:
+The frontend is a React 19 and Vite package in `frontend-react/`. It holds three apps that share one entry point:
 
 | App | Status | Opens at | Source |
 |---|---|---|---|
 | Town Run screen | Current | `/?view=next` | `src/next/` |
+| Island view | New | `/?view=island` | `src/island/` |
 | Classic dashboard | Legacy, frozen | `/` | `src/App.jsx`, `src/screens/`, `src/shell/`, `src/ui/`, `src/charts/`, `src/index.css` |
 
-[`src/main.jsx`](../frontend-react/src/main.jsx) asks [`src/next/pickView.js`](../frontend-react/src/next/pickView.js) which app to open and loads only that app's code, styles and fonts. The classic dashboard is still the URL default but receives no new features. The rest of this page describes the town Run screen.
+[`src/main.jsx`](../frontend-react/src/main.jsx) asks [`src/next/pickView.js`](../frontend-react/src/next/pickView.js) which app to open and loads only that app's code, styles and fonts. The classic dashboard is still the URL default but receives no new features. The island view has [its own section](#island-view); the rest of this page describes the town Run screen.
 
 ## Running Locally
 
@@ -20,7 +21,7 @@ npm ci
 npm run dev
 ```
 
-Open `http://localhost:5173/?view=next`. Vite proxies `/ws` and `/health` to the backend on port `8002`. The Docker image serves the production build through Nginx and proxies the same paths.
+Open `http://localhost:5173/?view=next` for the Run screen or `http://localhost:5173/?view=island` for the island view. Vite proxies `/ws` and `/health` to the backend on port `8002`. The Docker image serves the production build through Nginx and proxies the same paths.
 
 `/?view=next&demo` plays two recorded towns from `public/demo/` without a backend. The commands that record them are in the [frontend README](../frontend-react/README.md#demo-recordings).
 
@@ -80,13 +81,36 @@ All copy lives in `catalog.js` or `narration.js`, so wording changes do not touc
 
 ## Town Drawings
 
-`src/next/town/` draws each town as an isometric island (`Diorama.jsx`) or a Main Street side view (`MainStreet.jsx`), in three layers:
+`src/next/town/` draws each town as an isometric island (`Diorama.jsx`) or a Main Street side view (`MainStreet.jsx`). These are the Run screen's own drawings, separate from the 3D [island view](#island-view). They have three layers:
 
 - **Model.** Pure modules (`model.js` with `townAt(arm, tick)`, `geometry.js`, `houses.js`, `lots.js`, `mood.js`, `cards.js`) turn one town's recorded weeks into everything a drawing needs for the week on the clock, without touching the DOM.
 - **Scenes.** React components draw that model as three stacked SVGs sharing one viewBox: `back` (sky, sun, clouds), `world` (ground, buildings, signs, pins, with no CSS animation) and `motion` (weather, coins, pings, floating signs).
 - **Motion.** One `requestAnimationFrame` loop per scene (`useSceneMotion.js`) writes attributes on refs, never sets React state per frame, and sleeps while the run is paused.
 
 The split keeps Chromium's compositor layers low: two towns render with 13 layers and hold 60 fps. More detail is in the [frontend README](../frontend-react/README.md#the-run-screens-towns).
+
+## Island View
+
+The island view draws a town as a small 3D island. A shop's land is its share of sales, everyone in the town walks on it, and anything can be tapped to look inside. It plays two kinds of town:
+
+- **Recorded towns** ship as files in `public/island/` and need no backend. Leaders who change a town's rules are recorded for now: you can see what they decided and why, but a live town has no leader.
+- **Live towns** come from the backend while they run. Start one or two, with up to 10,000 people shared between them, for 1 to 10 years.
+
+You can change a live town's rules while it runs. The server works at most 8 weeks ahead of the screen, so a change lands within those few weeks. It then joins the town's list of decisions, in the same place as a leader's.
+
+Both kinds become the same town object, so the drawing code does not need to know which it has.
+
+| Path | Owns |
+|---|---|
+| `src/island/codes.js` | Shared codes and week arithmetic |
+| `src/island/view/` | The drawing, the panels and the address |
+| `src/island/land/` | Island outlines and the land plan |
+| `src/island/live/` | Turns server messages into a town and runs the simulation just ahead of the screen |
+| `src/island/setup/` | Starting a town and changing its rules |
+| `public/island/` | Recorded towns |
+| `scripts/island/`, `e2e/island/` | [Checks](../frontend-react/README.md#island-checks) |
+
+The town object, the `PEOPLE` message and the land plan are described in [ISLAND.md](ISLAND.md).
 
 ## Checks
 
@@ -95,10 +119,10 @@ cd frontend-react
 npm run lint
 npm run test       # Vitest unit and component tests (jsdom)
 npm run build
-npm run test:e2e   # Playwright in Chromium against the recorded demo
+npm run test:e2e   # Playwright in Chromium
 ```
 
-The Playwright specs in `e2e/` cover what jsdom cannot measure: no layout shift while stepping through every week at ten widths, place cards, town drawing layers, fonts, and a live review run. See the [frontend README](../frontend-react/README.md#browser-checks).
+The Run screen's Playwright specs sit directly in `e2e/` and cover what jsdom cannot measure: no layout shift while stepping through every week at ten widths, place cards, town drawing layers, fonts, and a live review run. See the [frontend README](../frontend-react/README.md#browser-checks). The island view's specs are in `e2e/island/`, and its scripts are under [Island checks](../frontend-react/README.md#island-checks).
 
 ## Classic Dashboard
 
