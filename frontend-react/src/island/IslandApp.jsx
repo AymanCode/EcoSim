@@ -22,8 +22,11 @@ function Start({ onClose }) {
   const [before] = useState(() => idsNow()[0]) // the town that was running when this opened
   const [sent, setSent] = useState(false)
   const first = now.towns[0]?.id
-  const born = first && first !== before && now.towns.every((t) => towns.get(t.id))
-  const status = !sent || now.ask ? null : born ? 'running' : (SAID[now.state] ?? null)
+  const isNew = Boolean(first) && first !== before
+  // The first week arrives in the registry, which the session does not announce.
+  const born = useSyncExternalStore(towns.on, () => isNew && now.towns.every((t) => towns.get(t.id)))
+  const said = isNew && (now.state === 'running' || now.state === 'paused') ? 'connecting' : SAID[now.state]
+  const status = !sent || now.ask ? null : born ? 'running' : (said ?? null)
   return (
     <StartTown
       status={status}

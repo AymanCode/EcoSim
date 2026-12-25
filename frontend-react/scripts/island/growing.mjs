@@ -20,7 +20,7 @@ const errors = []
 const enough = setTimeout(() => {
   console.error('Three minutes are over')
   process.exit(1)
-}, 180000)
+}, 170000)
 async function look(n, w, h) {
   const got = await open(browser, url, 'places', { w, h })
   const { page } = got

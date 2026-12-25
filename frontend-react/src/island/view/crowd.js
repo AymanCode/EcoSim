@@ -946,6 +946,18 @@ const build = () => {
     }
     return s
   }
+  // Asking the market is slow when it has hundreds of stalls, so an answer is good for half a second.
+  const stallAt = (I, id) => {
+    if (!I.stallOf) return null
+    if (I.askedOf !== I.stallOf || Math.abs(now - I.askedAt) > 0.5) {
+      I.askedOf = I.stallOf
+      I.askedAt = now
+      I.asked = new Map()
+    }
+    let d = I.asked.get(id)
+    if (d === undefined) I.asked.set(id, (d = I.stallOf(id) || null))
+    return d
+  }
   function spot0(I, p) {
     const { key, slot } = p
     if (key === 'ill') {
@@ -1044,7 +1056,7 @@ const build = () => {
       return [o[0], o[1], 5]
     }
     // a shop without land is a stall in the market: two behind the counter, the others close by in front
-    const st = I.stallOf?.(f.id)
+    const st = stallAt(I, f.id)
     if (st) {
       const w = st.work[slot],
         r = (I.p / U) * (0.5 + 0.35 * Math.sqrt(slot)),

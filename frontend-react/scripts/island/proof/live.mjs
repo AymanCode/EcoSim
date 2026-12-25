@@ -193,6 +193,7 @@ async function arrive(old, ms = 40000) {
     const [a, b] = location.hash.slice(1).split('-')
     return location.hash !== old && a !== 'places' && (a === 'compare' ? b : location.hash.slice(1))
   }, old))
+  await page.locator(PRESS.startDialog).waitFor({ state: 'hidden', timeout: 4000 }).catch(() => { throw new Error('the start screen stayed over the new town') })
   await ready()
   await drawn(id)
   return id
