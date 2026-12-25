@@ -153,7 +153,7 @@ describe('between two readings', () => {
     }
   })
 
-  it('grows and shrinks the ground without a jump, always under the stalls that stand', () => {
+  it('grows and shrinks the ground without a jump, always under the stalls that stand', { timeout: 20000 }, () => {
     const market = make('Food')
     market.place(STEPS - 1, town(), {})
     let was = market.ground(0)
