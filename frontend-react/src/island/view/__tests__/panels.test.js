@@ -114,6 +114,12 @@ describe('cards of a growing town', () => {
     X.kit.dig({ f: later, id: 'mine' })
     expect(text()).toContain(later.n)
   })
+  it('dates a changed rule by the week on the island', async () => {
+    const { notesOf } = await import('../../notes.js')
+    const mine = { ai: [{ t: 7, ok: true, mine: true, ch: [['minimum_wage_policy', 'low', 'high']] }, { t: 60, ok: false, mine: true, ch: [['land_tax', 0, 1]] }] }
+    expect(notesOf(mine, 5)).toEqual({ minimum_wage_policy: 'Starts in week 8' })
+    expect(notesOf(mine, 7)).toEqual({ minimum_wage_policy: 'Since week 8' })
+  })
   it('leaves the other places out until they have a true number', async () => {
     X.kit.dig({ town: 1, id: 'mine' })
     await weeks(12)
