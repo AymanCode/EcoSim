@@ -26,11 +26,13 @@ const PLANS = {
   full: { towns: 1, people: 1000, years: 1 },
   recorded: {},
 }
-// The most that may happen between two frames. Estimates for now, until a run on the prototype gives real numbers.
+// The most that may happen between two frames, about twice what the prototype did in 649 frames of a recorded town
+// at 390x844: 0.31 for a step, 0.04% for land (small, so with more room) and 0.54 for a building.
 const LIMIT = {
-  step: 1, // how far a person moves; the island is about 100 across
-  area: 0.03, // how much of its bank a shop gains or loses
-  hop: 1.5, // how far a shop's building moves
+  step: 0.65, // how far a person moves; the island is about 100 across
+  area: 0.005, // how much of its bank a shop gains or loses
+  hop: 1.1, // how far a shop's building moves
+  same: 0.002, // difference in land that still counts as the same week
   ruleWeeks: 10, // shown weeks between asking for a rule and having it; the server may be 8 ahead
   heapMB: 4, // growth over ten rounds of opening and closing
 }
@@ -110,7 +112,7 @@ const where = (target, root = page) => {
   const [roles, name] = target, [first, ...more] = roles.split('|')
   return more.reduce((l, r) => l.or(root.getByRole(r, { name })), root.getByRole(first, { name })).first()
 }
-const sees = (target, ms = 0, root) => where(target, root).waitFor({ state: 'visible', timeout: ms || 1 }).then(() => true, () => false)
+const sees = (target, ms = 0, root) => (ms ? where(target, root).waitFor({ state: 'visible', timeout: ms }).then(() => true, () => false) : where(target, root).isVisible())
 const press = async (key, target, root) => {
   try { await where(target, root).click() } catch (e) {
     throw new Error(`could not press "${key}" (hooks.mjs says ${Array.isArray(target) ? target.join(' ') : target}): ${e.message.split('\n')[0]}`)
@@ -284,11 +286,16 @@ async function panels(row, note, id) {
       if ((await state(id)).t === t) { await press('play', PRESS.play); note(`${kind}: after closing`, 'the town was paused') }
     } catch (e) {
       row(`${kind}: opens and closes`, e.message.split('\n')[0], 'yes', false)
+      await picture(`trouble-${kind}`)
       if (await ask('isUp')) await shut().catch(() => {})
     }
   }
 }
 
+async function unchanged(row, what, id, then) {
+  const apart = await ask('landApart', then.land, await ask('land', id)), same = (await ask('history', id, then.k)) === then.sum
+  row(what, `${same ? 'same' : 'OTHER'} people and shops, land ${(apart * 100).toFixed(2)}% apart`, `the same, land under ${LIMIT.same * 100}%`, same && apart < LIMIT.same)
+}
 async function past(row, note, id) {
   const box = await where(PRESS.track).boundingBox(), y = box.y + box.height / 2
   const before = await state(id), end = before.horizon - 1
@@ -298,13 +305,13 @@ async function past(row, note, id) {
   await page.mouse.move(x(before.t * 0.5), y, { steps: 12 })
   await page.mouse.up()
   await nap(900)
-  const a = await state(id), sum = await ask('history', id, a.k), land = JSON.stringify(await ask('land', id))
+  const a = await state(id), sum = await ask('history', id, a.k), land = await ask('land', id)
   row('dragged back', `week ${before.week} to ${a.week}`, 'earlier', a.t < before.t - 2)
   await picture('looking-back')
   await nap(2500)
   const b = await state(id)
   row('the week stays where it was put', `${a.week}, then ${b.week}`, 'the same', a.t === b.t)
-  row('nothing before it changed', JSON.stringify(await ask('land', id)) === land && (await ask('history', id, a.k)) === sum ? 'same people, shops and land' : 'different', 'the same', JSON.stringify(await ask('land', id)) === land && (await ask('history', id, a.k)) === sum)
+  await unchanged(row, 'nothing before it changed', id, { k: a.k, sum, land })
   await press('live', PRESS.live)
   await nap(700)
   const c = await state(id)
@@ -316,8 +323,7 @@ async function samePast(row, id, then) {
   const now = await state(id)
   await ask('goTo', then.t)
   await nap(900)
-  const land = JSON.stringify(await ask('land', id)), sum = await ask('history', id, then.k)
-  row(`week ${Math.floor(then.t)} looked at again from week ${now.week}`, land === then.land && sum === then.sum ? 'same people, shops and land' : `${land === then.land ? '' : 'other land '}${sum === then.sum ? '' : 'other history'}`, 'the same', land === then.land && sum === then.sum)
+  await unchanged(row, `week ${Math.floor(then.t)} looked at again from week ${now.week}`, id, then)
   await ask('goTo', now.t)
 }
 

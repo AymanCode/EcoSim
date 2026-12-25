@@ -132,12 +132,17 @@ export function install() {
       return h
     },
     land: (id) => Object.fromEntries(islands()[id].shops.filter((s) => s.area > 0).map((s) => [s.f.id, +s.area.toFixed(2)])),
+    // How much two pictures of the land differ: the biggest change of one shop, as a share of all land.
+    landApart(was, now) {
+      const all = Object.values(was).reduce((a, v) => a + v, 0) || 1
+      return Math.max(0, ...Object.keys({ ...was, ...now }).map((f) => Math.abs((now[f] || 0) - (was[f] || 0)))) / all
+    },
     // shops that opened and closed between two readings
     turnover(id, a, b) {
       const F = town(id).firms
       return {
-        opened: F.filter((f) => !isOpen(f, a) && isOpen(f, b)).length,
-        closed: F.filter((f) => isOpen(f, a) && !isOpen(f, b)).length,
+        opened: F.filter((f) => f.from_ > a && f.from_ <= b).length,
+        closed: F.filter((f) => f.from_ <= b && !isOpen(f, b)).length, // also one that opened after a
       }
     },
     jobs: (id, k) => Array.from(town(id).hh, (p) => p.J[k]),
