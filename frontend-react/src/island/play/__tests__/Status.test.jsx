@@ -58,6 +58,17 @@ describe('Status', () => {
     expect(runs).toHaveLength(2)
   })
 
+  it('keeps the week right when the last weeks come in after the connection is lost', () => {
+    const { play, runs } = setup()
+    play(35)
+    act(() => runs[0].drop())
+    wait()
+    expect(screen.getByText('Week 36')).toBeInTheDocument()
+    act(() => runs[0].week(39))
+    wait()
+    expect(screen.getByText('Week 40')).toBeInTheDocument()
+  })
+
   it('a lost connection says what is left, and can be put away', () => {
     const { runs, play } = setup()
     play(39)

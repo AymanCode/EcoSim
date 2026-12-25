@@ -35,7 +35,7 @@ export function Status({ session, onNew }) {
   const [open, setOpen] = useState(false)
   const drawn = useRef({ state: null, until: 0 })
   const words = wordsFor(now)
-  const key = words && `${words.state}|${words.who}|${words.says}|${words.busy ?? ''}`
+  const key = words && `${words.state}|${words.who}|${words.says}|${words.busy ?? ''}|${now.week}|${now.weeks}`
 
   useEffect(() => {
     const wait = Math.max(0, drawn.current.until - Date.now())
