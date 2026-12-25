@@ -518,7 +518,7 @@ try {
       await picture('town-later')
     })
     if (args.plan === 'one' || args.plan === 'recorded') {
-      if (args.plan === 'one' || args.plan === 'two') await part('a new rule', (r, n) => rule(r, n, id))
+      if (args.plan === 'one') await part('a new rule', (r, n) => rule(r, n, id))
       await part('looking inside', (r, n) => panels(r, n, id))
       await part('looking back', async (r, n) => { then = await past(r, n, id) })
       await part('ten rounds', (r, n) => rounds(r, n, id))
@@ -540,6 +540,7 @@ try {
         })
       }
     } else if (args.plan === 'two') {
+      await part('a new rule', (r, n) => rule(r, n, id))
       await part('side by side', async (row) => {
         await nap(500)
         const both = await page.evaluate(() => location.hash.slice(1).split('-'))
