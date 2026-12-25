@@ -131,7 +131,7 @@ export async function doors({ browser, url, towns, size, verbose }) {
     for (const l of t.lost.slice(0, verbose ? 99 : 2)) console.log('    ' + l)
     const say = (m) => [...m].slice(0, 4).map(([d, w]) => `${d} in week ${w.join(', ')}`).join('; ')
     if (here.blocked.size > LIMITS.doors.blocked.most) problems.push(`${town}: blocked: ${say(here.blocked)}`)
-    if (here.cutOff.size > LIMITS.doors.cutOff.most) problems.push(`${town}: out of reach: ${say(here.cutOff)}`)
+    if (here.cutOff.size > (LIMITS.doors.cutOff[town] ?? 0)) problems.push(`${town}: out of reach: ${say(here.cutOff)}`)
     problems.push(...errors)
   }
   if (made && lost / made > LIMITS.doors.gaveUp.most) problems.push(`${lost} of ${made} trips given up`)

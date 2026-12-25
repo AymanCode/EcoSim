@@ -86,7 +86,7 @@ It is not wired into CI. It prints a plain list of results; a failing run leaves
 Run these from `frontend-react/`:
 
 ```bash
-node scripts/island/check.mjs all --url "http://localhost:5173/?view=island"   # walls, doors, taps, pictures and speed of a running app
+node scripts/island/check.mjs all --url "http://localhost:5173/?view=island"   # walls, doors, taps and speed of a running app; add --against with an older version to compare pictures
 node scripts/island/proof/start.mjs --plan one   # starts the app and the backend, then checks a live town
 node scripts/island/made-up-server.mjs           # stands in for the backend, with made-up towns
 npx playwright test e2e/island           # browser specs
