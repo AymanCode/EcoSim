@@ -12,6 +12,7 @@ import { createLiveTown } from './town.js'
 // every 4 weeks, so letting go under 4 always leaves the next one on its way before the screen needs it.
 export const HOLD_OVER = 8
 export const LET_GO_UNDER = 4
+const LAND_MS = 4
 
 const FORMS = ['home', 'verity', 'quill', 'brack']
 
@@ -45,11 +46,13 @@ export function startRun(plan, {
     form: town.form ?? FORMS[i],
     setup: setups[i],
     createLandPlan,
+    unhurried: true,
   }))
   const ticks = towns.map(() => 0)
   let week = 0 // the week on screen
   let holding = false
   let closed = false
+  let working = null // the land of a new reading, worked out between frames
   let wantsMore = false // asked for more weeks after the end
 
   const run = {
@@ -72,6 +75,7 @@ export function startRun(plan, {
     finish: () => experiment.finish(),
     close() {
       closed = true
+      clearTimeout(working)
       experiment.close()
     },
   }
@@ -86,6 +90,16 @@ export function startRun(plan, {
     if (next === holding) return
     holding = next
     experiment.hold(holding)
+  }
+
+  // A few milliseconds at a time, so that the island keeps moving while a reading comes in.
+  function workOn() {
+    working = null
+    if (closed) return
+    const before = towns.map(town => town.live)
+    const ready = towns.map(town => town.work(LAND_MS)).every(Boolean)
+    if (!ready) working = setTimeout(workOn, 8)
+    if (towns.some((town, i) => town.live !== before[i])) onChange?.(run)
   }
 
   function fail(kind, detail) {
@@ -120,6 +134,7 @@ export function startRun(plan, {
         onChange?.(run)
         return
       }
+      if (working === null && !towns[i].work(0)) working = setTimeout(workOn, 0)
       if (isFrame(message)) ticks[i] = Math.max(ticks[i], message.tick)
       if (message.type === 'EXTENDED') wantsMore = false
     },

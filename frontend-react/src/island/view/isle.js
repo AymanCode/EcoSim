@@ -95,7 +95,7 @@ export function bootIsle(onReady) {
     { BIT } = People,
     isl = {}
   // an island is made the first time its town is shown
-  const isle = (id) => (isl[id] ||= Land.make(id))
+  const isle = (id) => (isl[id]?.of === T(id) ? isl[id] : (isl[id] = Land.make(id)))
   const EAST = [1, 0, 0],
     NORTH_ = [0, 0, 1],
     SKY = [0, 1, 0],
@@ -124,7 +124,7 @@ export function bootIsle(onReady) {
     many = (id) => (route.v === 'place' && size) || T(id).hh.length,
     onIsle = (id) => sel && (split() ? id === route.a || id === 'L_fixed' : sel.id === id),
     twin = (h, id) => T(id).hh[T(sel.id).hh.indexOf(h)]
-  const cityNow = () => (route.v === 'place' && size ? City.of(route.a, size) : 0),
+  const cityNow = () => (route.v === 'place' ? City.of(route.a, many(route.a)) : 0),
     rest = () => City.rest(cityNow()),
     rel = () => view_.zoom / rest().zoom
   let fingers = () => 0,

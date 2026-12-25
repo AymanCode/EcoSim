@@ -308,11 +308,11 @@ const build = () => {
     cars: [0.14, 0.28],
     garden: [0.13],
   }
-  function thing(I, s, kind, x, y, yaw, r, z) {
+  function thing(yard, s, kind, x, y, yaw, r, z) {
     const t = THING[kind]
     if (!t || (kind === 'meadow' && r >= 0.55)) return
     const k = z / U
-    ;(I.yardL ||= []).push(
+    yard.push(
       Object.assign(
         kind === 'crates' && r > 0.7
           ? box(x + Math.cos(yaw) * 0.13 * k, y - Math.sin(yaw) * 0.13 * k, 0.3 * k, 0.18 * k, yaw, 'yard')
@@ -325,14 +325,14 @@ const build = () => {
                 : t[1]
                   ? box(x, y, t[0] * k, t[1] * k, yaw, 'yard')
                   : disc(x, y, t[0] * k, 'yard'),
-        { o: s.slot, kd: kind, v: -1, on: false },
+        { o: s.slot, s, kd: kind, v: -1, on: false },
       ),
     )
   }
   const shown = (I, b) => {
     if (b.v === I.paintV) return b.on
     b.v = I.paintV
-    const s = I.shops[b.o],
+    const s = b.s,
       big = b.kd === 'glass' ? 1.2 : 0
     b.on = false
     if (s.P.length < 3 || !inside(s.P, b.x, b.y) || depth(s.P, b.x, b.y) < 1.75 + big) return false
