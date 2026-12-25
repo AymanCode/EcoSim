@@ -2303,6 +2303,8 @@ export function bootIsle(onReady) {
         : put(c, 'o', 'too ill to work', () => dig({ care: 1, id: I.id })),
     ]
   }
+  // the player may have changed the rules a town started with
+  const ruleNow = (id) => P(id).rule + (!T(id)?.recorded && decisionsOf(id).length ? ', changed since' : '')
   const shopsAt = (id, k) => T(id).firms.filter((f) => sells(f) && alive(f, k) && f.sh[k] > 0.002).length,
     topS = (id, t) => Math.round((giant(id, stepOf(t))?.sh[stepOf(t)] || 0) * 100),
     sick = (id, t) => sickN(id, t).reduce((a, b) => a + b)
@@ -2555,7 +2557,7 @@ export function bootIsle(onReady) {
       v === 'places'
         ? ['Whose land is it?', 'More sales, more land']
         : v === 'place'
-          ? [P(a).name, cityNow() ? P(a).rule.replace('Small town, c', 'C') : P(a).rule]
+          ? [P(a).name, cityNow() ? P(a).rule.replace('Small town, c', 'C') : ruleNow(a)]
           : v === 'leaders'
             ? a
               ? [P(a).name, P(a).rule]
