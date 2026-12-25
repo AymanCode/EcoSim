@@ -6,12 +6,15 @@ import { newExperimentId, ownerId, resolveSocketUrl } from '../../next/live/endp
 import { createExperiment } from '../../next/live/experiment.js'
 import { setupConfigs, TOWN_LABELS } from '../../next/live/plan.js'
 import { PEOPLE_EVERY } from '../codes.js'
+import { createLandPlan as landPlan } from '../land/plan.js'
 import { createLiveTown } from './town.js'
 
 // Weeks between the screen and the server: held above the first, let go again below the second. A reading comes
 // every 4 weeks, so letting go under 4 always leaves the next one on its way before the screen needs it.
 export const HOLD_OVER = 8
 export const LET_GO_UNDER = 4
+// Milliseconds of land work at a time, so the drawing gets its turn in between.
+const WORK_MS = 2
 
 const FORMS = ['home', 'verity', 'quill', 'brack']
 
@@ -25,10 +28,11 @@ const SAYS = {
   unreadable: 'The server sent something this page could not read. Start the town again.',
 }
 
-// `run.message` is the sentence that goes with 'lost' and 'failed', and null otherwise. `run.error` keeps the
-// technical reason. `onChange(run)` is called after every server message and every command.
+// `run.message` is the sentence that goes with 'lost' and 'failed', `run.kind` which of them it is and `run.error`
+// the technical reason; all three are null otherwise. `onChange(run)` is called after every server message, every
+// command, and when a reading is ready to draw.
 export function startRun(plan, {
-  onChange, WebSocketImpl = globalThis.WebSocket, url = resolveSocketUrl(), createLandPlan,
+  onChange, WebSocketImpl = globalThis.WebSocket, url = resolveSocketUrl(), createLandPlan = landPlan,
 } = {}) {
   const full = {
     ...plan,
@@ -50,12 +54,14 @@ export function startRun(plan, {
   let week = 0 // the week on screen
   let holding = false
   let closed = false
+  let working = null // the timer of the land work
   let wantsMore = false // asked for more weeks after the end
 
   const run = {
     towns,
     state: 'connecting',
     message: null,
+    kind: null,
     error: null,
     shown(t) {
       if (!Number.isFinite(t) || t === week) return
@@ -72,6 +78,7 @@ export function startRun(plan, {
     finish: () => experiment.finish(),
     close() {
       closed = true
+      clearTimeout(working)
       experiment.close()
     },
   }
@@ -91,7 +98,32 @@ export function startRun(plan, {
   function fail(kind, detail) {
     run.state = kind === 'lost' || kind === 'crashed' ? 'lost' : 'failed'
     run.message = SAYS[kind]
+    run.kind = kind
     run.error = detail
+  }
+
+  function unreadable(reason) {
+    fail('unreadable', String(reason?.message ?? reason))
+    run.close()
+    onChange?.(run)
+  }
+
+  // A little land at a time. The lost and the finished get theirs too: their last weeks are in.
+  function workOn() {
+    if (working !== null || closed) return
+    working = setTimeout(() => {
+      working = null
+      const before = towns.map(town => town.live)
+      let more
+      try {
+        more = towns.some(town => !town.work(WORK_MS)) // one town at a time
+      } catch (reason) {
+        unreadable(reason)
+        return
+      }
+      if (more) workOn()
+      if (towns.some((town, i) => town.live !== before[i])) onChange?.(run)
+    }, 0)
   }
 
   function follow({ phase, error }) {
@@ -115,12 +147,11 @@ export function startRun(plan, {
       try {
         towns[i].ingest(message)
       } catch (reason) {
-        fail('unreadable', String(reason?.message ?? reason))
-        run.close()
-        onChange?.(run)
+        unreadable(reason)
         return
       }
       if (isFrame(message)) ticks[i] = Math.max(ticks[i], message.tick)
+      if (message.type === 'PEOPLE') workOn()
       if (message.type === 'EXTENDED') wantsMore = false
     },
   })

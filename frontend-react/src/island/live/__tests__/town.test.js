@@ -132,24 +132,38 @@ describe('shops', () => {
 
   it('keeps names apart when the list of names comes round again', () => {
     const town = create(2)
-    const firms = Array.from({ length: 200 }, (_, i) => shop(i + 1))
+    const firms = Array.from({ length: 300 }, (_, i) => shop(i + 1))
     feed(town, [frameOf(1, { firms }), peopleOf(1, 2)])
     const names = town.firms.map(firm => firm.n)
-    expect(new Set(names).size).toBe(200)
+    expect(new Set(names).size).toBe(300)
     expect(names[96]).toBe(`${names[0]} No. 2`)
     expect(names[192]).toBe(`${names[0]} No. 3`)
   })
 
-  it('gives the land plan each reading as it completes', () => {
+  it('gives the land plan each reading, and moves live only when its land is ready', () => {
     const calls = []
+    // Takes three goes at every reading.
     const createLandPlan = ({ banks, form, steps }) => {
       const sites = {}
-      return { sites, extend(k, firms) { calls.push([k, firms.length, firms[0].st.length]); sites[firms[0].id] = { bank: form } }, banks, steps }
+      let left = 0
+      return {
+        sites,
+        begin(k, firms) { calls.push([k, firms.length, firms[0].st.length, Object.keys(banks).length, steps]); left = 3 },
+        work(ms = Infinity) { left = ms === Infinity ? 0 : left - 1; if (left === 0) sites[1] = { bank: form }; return left <= 0 },
+      }
     }
     const town = create(3, 52, { createLandPlan, form: 'brack' })
-    feed(town, weeksOf(1, 8, 3))
-    expect(calls).toEqual([[0, 1, 1], [1, 1, 2], [2, 1, 3]])
+    feed(town, weeksOf(1, 3, 3))
+    expect([town.live, town.k, town.sites]).toEqual([-1, -1, {}])
+    expect([town.work(2), town.work(2), town.live]).toEqual([false, false, -1])
+    expect([town.work(2), town.live, town.k]).toEqual([true, 0, 0])
     expect(town.sites).toEqual({ 1: { bank: 'brack' } })
+    expect(town.work(2)).toBe(true)
+    feed(town, weeksOf(4, 8, 3)) // week 8 finishes the land of week 4 first
+    expect([town.live, town.k]).toEqual([3, 1])
+    town.work()
+    expect([town.live, town.k]).toEqual([7, 2])
+    expect(calls).toEqual([[0, 1, 1, 2, 14], [1, 1, 2, 2, 14], [2, 1, 3, 2, 14]])
   })
 })
 

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { fakeSocketFactory } from '../../../next/__tests__/fakeSocket.js'
 import { DEFAULT_POLICY } from '../../../next/catalog.js'
 import { startRun } from '../run.js'
@@ -10,10 +10,10 @@ const planOf = count => ({
   towns: Array.from({ length: count }, (_, i) => ({ label: `Town ${'ABCD'[i]}`, name: `Name ${i}`, rule: `rule ${i}`, policy: { ...DEFAULT_POLICY } })),
 })
 
-function boot(count = 1, set = true) {
+function boot(count = 1, set = true, options = { createLandPlan: null }) {
   const { FakeSocket, sockets } = fakeSocketFactory()
   const states = []
-  const run = startRun(planOf(count), { onChange: r => states.push(r.state), WebSocketImpl: FakeSocket, url: 'ws://test/ws' })
+  const run = startRun(planOf(count), { onChange: r => states.push(r.state), WebSocketImpl: FakeSocket, url: 'ws://test/ws', ...options })
   if (set) {
     sockets.forEach((socket, i) => { socket.open(); socket.receive({ type: 'SESSION', sessionId: `s${i}` }) })
     sockets.forEach(socket => socket.receive({ type: 'SETUP_COMPLETE', config: setupOf(N, 52), people: everyoneOf(N) }))
@@ -47,6 +47,17 @@ describe('startRun', () => {
     expect(socket.commands()).toHaveLength(3)
     run.shown(6.5)
     expect(socket.commands().slice(3)).toEqual(['START'])
+  })
+
+  it('works out the land between messages, then moves live and says so', async () => {
+    const { run, sockets, states } = boot(2, true, {})
+    sockets.forEach(socket => weeks(socket, 1, 4))
+    expect(run.towns.map(town => town.live)).toEqual([0, 0]) // week 1's land had to be done for week 4 to begin
+    const said = states.length
+    await vi.waitFor(() => expect(run.towns.map(town => town.live)).toEqual([3, 3]))
+    expect(states.length).toBeGreaterThan(said)
+    expect(run.towns[0].sites[1]).toMatchObject({ bank: 'Food', a: [1000, 1000] })
+    run.close()
   })
 
   it('never holds before the reading the screen waits for', () => {
@@ -149,7 +160,7 @@ describe('startRun', () => {
     weeks(a, 1, 2)
     weeks(b, 1, 2)
     a.serverClose()
-    expect(run).toMatchObject({ state: 'lost', message: expect.stringMatching(/connection was lost/) })
+    expect(run).toMatchObject({ state: 'lost', kind: 'lost', message: expect.stringMatching(/connection was lost/) })
     expect(b.commands().at(-1)).toBe('STOP')
     expect(run.towns[0].live).toBe(0)
   })

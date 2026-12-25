@@ -56,8 +56,8 @@ const run = await new Promise((resolve, reject) => {
       }
       if (now.state === 'done') {
         clearTimeout(late)
-        // The last messages are still being handled: look once they are in.
-        setTimeout(() => resolve(now), 500)
+        // The land of the last weeks is still being worked out: look once it is in.
+        setTimeout(() => resolve(now), 2000)
       } else {
         now.shown(Math.max(0, live))
       }
@@ -205,6 +205,11 @@ run.towns.forEach((town, at) => {
     })
     same('shops', `open reading ${k}`, frame.firms.every(firm => town.firms.some(shop => shop.id === firm.id)), true)
   })
+  same('land', 'every open shop with land has a full row', Object.values(town.sites).filter(site => site.w.length === town.steps && site.a.length === town.steps).length, Object.keys(town.sites).length)
+  same('land', 'banks are handed out in full', ['Food', 'Services'].every(kind => {
+    const given = Object.values(town.sites).filter(site => site.bank === kind).reduce((sum, site) => sum + site.a.at(-1), 0)
+    return Math.abs(given - 1000) <= 20
+  }), true)
   same('names', 'shops with a name of their own', new Set(town.firms.map(shop => shop.n)).size, town.firms.length)
   if (at === 0) same('decisions', 'the rule changed on the way', town.ai.filter(one => one.mine && one.ok).length, 1)
   const closed = town.firms.filter(shop => shop.z.endsWith('x')).length

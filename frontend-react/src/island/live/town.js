@@ -2,6 +2,9 @@
 //
 // Totals come every week and people every fourth. A reading is written only when both are in, and `live` moves
 // last, so whoever draws the town never sees half of one.
+//
+// Working out the land takes longer than a frame. A reading only starts it; whoever owns the town then calls
+// `work(ms)` between frames until it returns true, and `live` moves when the land is ready.
 import { DEFAULT_POLICY } from '../../next/catalog.js'
 import { isFrame } from '../../next/data/session.js'
 import { firmDisplayName } from '../../next/names.js'
@@ -77,6 +80,7 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
   let started = false
   let weeks = 0 // weeks of totals that are in
   let waiting = {} // the shops and the people of a reading, until both are in
+  let written = -1 // the newest reading in the arrays; town.k follows once its land is ready
   let last = null // the people figures of the newest reading, not rounded
   let lastDecision = null
 
@@ -305,8 +309,9 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
 
   function addReading({ tick, rows, jobless }, people) {
     const k = stepOfTick(tick)
-    if (k !== town.k + 1) throw new Error(`Week ${tick} is reading ${k}, expected ${town.k + 1}`)
+    if (k !== written + 1) throw new Error(`Week ${tick} is reading ${k}, expected ${written + 1}`)
     if (k >= town.steps) throw new Error(`Week ${tick} is past the town's last week, ${town.horizon}`)
+    work() // the reading before this one, if its land is still being worked out
     // Nothing is written until the whole reading makes sense.
     const known = new Set(rows.map(row => row.id))
     for (let i = 0; i < people.count; i += 1) {
@@ -326,12 +331,22 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
       }
     }
     last = now
-    if (land) {
-      land.extend(k, town.firms)
-      town.sites = land.sites
-    }
-    town.k = k
-    town.live = tick - 1
+    written = k
+    if (land) land.begin(k, town.firms)
+    else show()
+  }
+
+  function show() {
+    town.k = written
+    town.live = tickOfStep(written) - 1
+  }
+
+  // Gets on with the land for about `ms` milliseconds. True once every reading that came in can be drawn.
+  function work(ms) {
+    if (town.k === written) return true
+    if (!land.work(ms)) return false
+    show()
+    return true
   }
 
   function completeReading() {
@@ -346,7 +361,7 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
     const { tick } = frame
     if (tick <= weeks) return // sent again
     if (tick !== weeks + 1) throw new Error(`Week ${tick} came after week ${weeks}`)
-    if (isReading(weeks) && town.live !== weeks - 1) throw new Error(`The people of week ${weeks} never came`)
+    if (weeks > 0 && isReading(weeks) && written !== stepOfTick(weeks)) throw new Error(`The people of week ${weeks} never came`)
     if (!started) throw new Error('The server did not say who lives in the town')
     addTotals(frame)
     addEvents(frame)
@@ -364,7 +379,7 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
       case 'SETUP_COMPLETE': begin(message.people); break
       case 'PEOPLE':
         if (!started) throw new Error('The server did not say who lives in the town')
-        if (stepOfTick(message.tick) <= town.k) break // sent again
+        if (stepOfTick(message.tick) <= written) break // sent again
         waiting.people = decodePeople(message, town.n)
         completeReading()
         break
@@ -379,6 +394,6 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
 
   if (people) begin(people)
   // Not part of the town's data, so it does not show up when a town is copied or listed.
-  Object.defineProperty(town, 'ingest', { value: ingest })
+  Object.defineProperties(town, { ingest: { value: ingest }, work: { value: work } })
   return town
 }
