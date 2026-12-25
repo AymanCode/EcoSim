@@ -25,7 +25,7 @@ function Start({ onClose }) {
   const isNew = Boolean(first) && first !== before
   // The first week arrives in the registry, which the session does not announce.
   const born = useSyncExternalStore(towns.on, () => isNew && now.towns.every((t) => towns.get(t.id)))
-  const said = isNew && now.state === 'running' ? 'connecting' : SAID[now.state]
+  const said = isNew && (now.state === 'running' || now.state === 'paused') ? 'connecting' : SAID[now.state]
   const status = !sent || now.ask ? null : born ? 'running' : (said ?? null)
   return (
     <StartTown

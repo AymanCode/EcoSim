@@ -53,7 +53,7 @@ function Scale({ rule, rules, draft, text, locked, onStep }) {
       />
       <span className="ru-steps" aria-hidden="true">
         {rule.steps.map((step, i) => {
-          const fill = value => Math.max(0, Math.min(1, value - i + 1))
+          const fill = value => Math.max(0, Math.min(1, value - i + 0.5))
           return (
             <i key={step} className={rule.zero && i === 0 ? 'ru-none' : undefined}>
               <s className="ru-had" style={{ transform: `scaleX(${fill(was)})` }} />
@@ -206,24 +206,16 @@ const Undo = () => (
 // The shops a rule newly goes to.
 const Shops = ({ at }) => at && <><Pic kind={at.kind} size={22} /><span className="ru-sr"> {at.name}</span></>
 
-// What is about to change. One change is told in full; more are told by their drawings.
+// What is about to change: one change with its new value, more of them as their drawings.
+const SHOWN = 4
 function Changes({ list }) {
-  const shown = list.slice(0, 3), more = list.length - shown.length
-  if (list.length === 1) {
-    const [{ kind, name, from, to, turned }] = list, short = to.replace(/ a (week|year|space)$/, '')
-    return (
-      <p className="ru-changes">
-        <span><Pic kind={kind} size={26} /><em>{name}</em></span>
-        <span className="ru-to">{from.replace(/ a (week|year|space)$/, '')}<i aria-hidden="true" /><span className="ru-sr"> to </span><b>{short}</b><Shops at={turned} /></span>
-      </p>
-    )
-  }
+  const [only] = list, more = list.length - SHOWN
   return (
     <p className="ru-changes">
-      {shown.map(({ id, kind, name, to, turned }) => (
-        <span key={id}><Pic kind={kind} size={26} /><span className="ru-sr">{name} </span><b>{to.replace(/ a (week|year|space)$/, '')}</b><Shops at={turned} /></span>
-      ))}
-      {more > 0 && <span>+{more}</span>}
+      <span className="ru-sr">{list.map(({ name, to }) => `${name}: ${to}`).join(', ')}</span>
+      {list.length === 1
+        ? <span aria-hidden="true"><Pic kind={only.kind} size={32} /><b>{only.to.replace(/ (a (week|year|space)|off)$/, '')}</b></span>
+        : <span aria-hidden="true">{list.slice(0, SHOWN).map(({ id, kind }) => <Pic key={id} kind={kind} size={28} />)}{more > 0 && <b>+{more}</b>}</span>}
     </p>
   )
 }
@@ -307,21 +299,21 @@ export default function Rules({ town, rules, pending, onApply }) {
     <section className={`ru-panel${open ? ' ru-drafting' : ''}`} ref={box} aria-label={town?.name ? `Rules of ${town.name}` : 'Rules'}>
       <RuleBoard rules={rules} draft={draft} people={town?.n} onChange={change} locked={waiting} took={took} />
       <div className="ru-foot" ref={foot} tabIndex={-1} inert={!open} aria-hidden={!open || undefined}>
-        <Changes list={open ? list : kept} />
-        {waiting ? (
-          <p className="ru-wait" role="status">
-            <b>From next week</b>
-            <span aria-hidden="true">{[0, 1, 2, 3, 4, 5, 6].map(day => <i key={day} style={{ animationDelay: `${day * 0.18}s` }} />)}</span>
-          </p>
-        ) : (
-          <>
-            <p className={`ru-refused${refused ? ' ru-on' : ''}`} role="alert">{refused ? 'The town hall could not make this change.' : ''}</p>
-            <div className="ru-do">
-              <button type="button" className="ru-undo" onClick={undo}><Undo />Undo</button>
+        <p className={`ru-refused${refused ? ' ru-on' : ''}`} role="alert">{refused ? 'The town hall could not make this change.' : ''}</p>
+        <div className="ru-do">
+          <Changes list={open ? list : kept} />
+          {waiting ? (
+            <p className="ru-wait" role="status">
+              <b>From next week</b>
+              <span aria-hidden="true">{[0, 1, 2, 3, 4, 5, 6].map(day => <i key={day} style={{ animationDelay: `${day * 0.18}s` }} />)}</span>
+            </p>
+          ) : (
+            <>
+              <button type="button" className="ru-undo" aria-label="Undo" onClick={undo}><Undo /></button>
               <button type="button" className="ru-start" onClick={start}>{refused ? 'Try again' : 'Start next week'}</button>
-            </div>
-          </>
-        )}
+            </>
+          )}
+        </div>
       </div>
     </section>
   )

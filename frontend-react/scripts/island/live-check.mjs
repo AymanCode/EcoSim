@@ -71,29 +71,23 @@ const column = (message, name) => {
   const bytes = Buffer.from(message.columns[name], 'base64')
   return Array.from({ length: message.count }, (_, i) => bytes.readUIntLE(i * width[name], width[name]))
 }
-const tally = {}
-const series = {}
+const fields = {}
 const wrong = []
-// Rounded numbers may differ by half of their last digit from the exact one.
+// Rounded numbers may differ by half of their last digit from the exact one. `where` starts with the name of the
+// field. A field that was 0 all along was not really tested, so that is counted too.
 function same(group, where, got, want, room = 0) {
-  const row = tally[group] ??= { compared: 0, worst: 0, wrong: 0 }
+  const name = `${group}: ${where.split(/ (?:of|at|by|week|reading) /)[0]}`
+  const row = fields[name] ??= { compared: 0, wrong: 0, 'worst gap': 0, 'not 0': 0, 'server, most': 0 }
+  const number = typeof want === 'number' && typeof got === 'number'
+  const gap = number ? Math.abs(got - want) : got === want ? 0 : Infinity
   row.compared += 1
-  const gap = typeof want === 'number' && typeof got === 'number' ? Math.abs(got - want) : got === want ? 0 : Infinity
-  row.worst = Math.max(row.worst, gap)
+  row['worst gap'] = Math.max(row['worst gap'], Math.round(gap * 1000) / 1000)
+  if (want) row['not 0'] += 1
+  if (number) row['server, most'] = Math.max(row['server, most'], Math.round(want * 100) / 100)
   if (gap > room + 1e-9) {
     row.wrong += 1
     if (wrong.length < 20) wrong.push(`${group} ${where}: town has ${got}, server said ${want}`)
   }
-}
-
-// One line per weekly number, so a number that was 0 all along does not pass for one that was checked.
-function weeklySame(group, key, week, got, want, room) {
-  same(group, `${key} week ${week}`, got, want, room)
-  const row = series[`${group}.${key}`] ??= { weeks: 0, 'not 0': 0, 'server, most': -Infinity, 'worst gap': 0 }
-  row.weeks += 1
-  if (want) row['not 0'] += 1
-  row['server, most'] = Math.max(row['server, most'], Math.round((want ?? 0) * 100) / 100)
-  row['worst gap'] = Math.max(row['worst gap'], Math.round(Math.abs((got ?? 0) - (want ?? 0)) * 1000) / 1000)
 }
 
 run.towns.forEach((town, at) => {
@@ -141,13 +135,13 @@ run.towns.forEach((town, at) => {
     for (const key of ['out', 'work', 'ill', 'late', 'mid', 'lo', 'hi', 'top', 'bot']) {
       weekly[key] = [a[key] + (b[key] - a[key]) * u, ['mid', 'lo', 'hi'].includes(key) ? 0.5 : 0.05]
     }
-    for (const [key, [want, room]] of Object.entries(weekly)) weeklySame('w', key, frame.tick, town.w[key][t], want, room)
+    for (const [key, [want, room]] of Object.entries(weekly)) same('w', `${key} week ${frame.tick}`, town.w[key][t], want, room)
     same('w', 'keys', Object.keys(weekly).length, Object.keys(town.w).length)
     const hall = {
       inc: C.townHallIncome, sup: C.familySupportPaid, hired: Q.hired, laid: Q.laidOff, out: P.rent.evictions_this_tick,
       no: P.care.funding_denials + Q.careDenied, seen: Q.careCompleted, bad: Q.loanDefaults, debt: frame.metrics.govDebt * 1e6,
     }
-    for (const [key, want] of Object.entries(hall)) weeklySame('g', key, frame.tick, town.g[key][t], want, 0.5)
+    for (const [key, want] of Object.entries(hall)) same('g', `${key} week ${frame.tick}`, town.g[key][t], want, 0.5)
     const rules = town.pt.filter(([tick]) => tick <= frame.tick).at(-1)[1]
     for (const [lever, value] of Object.entries(frame.metrics.governmentPolicy)) same('rules', `${lever} week ${frame.tick}`, rules[lever], value)
   }
@@ -186,10 +180,10 @@ run.towns.forEach((town, at) => {
       homeless += town.hh[i].noHome(k)
       looking += town.hh[i].s[k] === 'l'
     }
-    same('no home', `reading ${k}`, homeless, frame.curated.homelessHouseholds)
+    same('no home', `people reading ${k}`, homeless, frame.curated.homelessHouseholds)
     // Somebody can keep a job they are no longer fit for, so the people looking are at most the server's share of everyone.
-    same('out of work', `reading ${k}`, looking <= Math.ceil((frame.curated.peopleOutOfWorkPer100 * n) / 100), true)
-    same('out of work', `behind on rent, reading ${k}`, town.hh.filter(one => one.late(k)).length, town.w.late[message.tick - 1])
+    same('out of work', `people looking reading ${k}`, looking <= Math.ceil((frame.curated.peopleOutOfWorkPer100 * n) / 100), true)
+    same('behind on rent', `people reading ${k}`, town.hh.filter(one => one.late(k)).length, town.w.late[message.tick - 1])
     town.firms.forEach((shop, position) => {
       const row = frame.firms.find(firm => firm.id === shop.id)
       if (k < shop.from_) return
@@ -217,9 +211,11 @@ run.towns.forEach((town, at) => {
 
 run.close()
 console.log(`${took.toFixed(0)} s, at most ${furthest} weeks ahead of the screen`)
-console.table(tally)
-console.table(series)
-const never = Object.entries(series).filter(([, row]) => !row['not 0']).map(([key]) => key)
-console.log(never.length ? `Always 0 in this run, so not checked: ${never.join(', ')}` : 'Every weekly number was something other than 0 at least once')
+console.table(fields)
+const rows = Object.entries(fields)
+const never = rows.filter(([, row]) => !row['not 0']).map(([name]) => name)
+const total = key => rows.reduce((sum, [, row]) => sum + row[key], 0)
+console.log(`${total('compared')} numbers compared, ${total('wrong')} wrong`)
+console.log(`Never above 0, so not tested: ${never.join(', ') || 'none'}`)
 for (const line of wrong) console.log(line)
-process.exit(wrong.length ? 1 : 0)
+process.exit(total('wrong') ? 1 : 0)

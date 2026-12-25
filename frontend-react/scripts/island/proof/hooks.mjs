@@ -179,7 +179,7 @@ export function install() {
           for (const s of I.shops) {
             const o = land.get(s.f.id)
             if (o && o.area && s.area) {
-              top(S.areas, Math.abs(s.area - o.area) / (all[s.f.k] || 1), { shop: s.f.n, week: +clock.t.toFixed(2), weeks: +(clock.t - lastT).toFixed(3), ms: Math.round(ms) })
+              top(S.areas, Math.abs(s.area - o.area) / (all[s.f.k] || 1), { shop: s.f.n, of: +(s.area / (all[s.f.k] || 1)).toFixed(3), readings: s.share && Array.from(s.share).slice(0, last(id) + 1).slice(-6), newest: last(id), week: +clock.t.toFixed(2), weeks: +(clock.t - lastT).toFixed(3), ms: Math.round(ms) })
               top(S.hops, Math.hypot(s.bx - o.x, s.by - o.y), { shop: s.f.n, week: +clock.t.toFixed(2), weeks: +(clock.t - lastT).toFixed(3), ms: Math.round(ms) })
             }
             land.set(s.f.id, { area: s.area, x: s.bx, y: s.by })
