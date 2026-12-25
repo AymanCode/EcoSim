@@ -3152,13 +3152,15 @@ export function bootIsle(onReady) {
       })
       .join('')}</svg>`
   }
+  const NEW =
+    '<svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 19c2-5 6-7 11-7s9 2 11 7c-3 3-7 4-11 4S5 22 2 19z" fill="#2a2005"/><path d="M13 2v10M8 7h10" stroke="#2a2005" stroke-width="3" stroke-linecap="round"/></svg>'
   const CROWD =
     '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><circle cx="8" cy="7" r="3.4"/><path d="M1.6 20c0-4.6 2.6-7.6 6.4-7.6s6.4 3 6.4 7.6z"/><circle cx="17" cy="8" r="2.8"/><path d="M15.8 13c3.7-.6 6.7 2 6.7 7h-5.8c0-3-.3-5.200-.9-7z"/></svg>'
   function crowdBtn() {
     const C = $('#corner'),
       N = route.v === 'place' ? T(route.a).hh.length : 0
     if (!N) {
-      C.innerHTML = route.v === 'places' && player.ready ? '<button id="begin">Start a town</button>' : ''
+      C.innerHTML = route.v === 'places' && player.ready ? `<button id="begin" class="st-open" aria-haspopup="dialog">${NEW}New town</button>` : ''
       if ($('#begin')) $('#begin').onclick = () => player.setup()
       return
     }

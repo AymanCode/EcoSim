@@ -8,6 +8,7 @@
 // current() = {
 //   state,        // 'none' | 'connecting' | 'running' | 'paused' | 'finished' | 'offline' | 'full' | 'failed'
 //                 // | 'lost' | 'left' (the page was left and came back) | 'reloaded' (a reload ended it)
+//                 // | 'gone' (the address names a town that is no longer here)
 //   crashed,      // with 'lost': the server stopped the town, the connection was fine
 //   name, many,   // the town, or 'Halden and Quill' with many: true
 //   towns,        // the live towns, [] until the run exists
@@ -57,6 +58,7 @@ export function createSession({ startRun, towns, clock = globalThis, storage }) 
   let awayTimer = null
   let quiet = false
   let reloaded = recall()
+  let missing = false // the address asked for a town that is no longer here
   let snapshot = null
 
   // --- a page reload ---
@@ -107,7 +109,8 @@ export function createSession({ startRun, towns, clock = globalThis, storage }) 
     }
     const of = plan => ({ name: nameOf(plan.towns), many: plan.towns.length > 1, weeks: lengthOf(plan) })
     if (leaving?.plan) return { ...blank, ...of(leaving.plan), state: 'connecting', here: true }
-    if (!game) return reloaded ? { ...blank, ...of(reloaded), state: 'reloaded' } : blank
+    if (!game && reloaded) return { ...blank, ...of(reloaded), state: 'reloaded' }
+    if (!game) return missing ? { ...blank, state: 'gone' } : blank
     const state = stateOf(game)
     return {
       ...blank,
@@ -232,6 +235,7 @@ export function createSession({ startRun, towns, clock = globalThis, storage }) 
   }
 
   function begin(plan) {
+    missing = false
     count += 1
     // Every run needs its own ids: the towns of the last one are still in the registry.
     const ids = plan.towns.map((_, i) => `live${count}x${i + 1}`)
@@ -430,6 +434,12 @@ export function createSession({ startRun, towns, clock = globalThis, storage }) 
       game.run.finish()
       publish()
     },
+    // The address names a town that did not outlive its page.
+    missing() {
+      if (game) return
+      missing = true
+      publish()
+    },
     // Close the run. Its weeks stay in the registry for this visit.
     end() {
       asked = null
@@ -448,6 +458,7 @@ export function createSession({ startRun, towns, clock = globalThis, storage }) 
     // Put away the message about this state. It comes back with the next state.
     dismiss() {
       quiet = true
+      missing = false
       if (reloaded && !game && !leaving) remember(null)
       publish()
     },
