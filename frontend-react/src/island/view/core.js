@@ -3,6 +3,7 @@ import { GONE, LOOKING, NOT_WORKING, PEOPLE_EVERY, UNABLE, stepOf as readingOf }
 import { LEADERS, PLACES } from './recorded.js'
 import { T, towns } from './towns.js'
 import { frame, later, on, watchSize } from './lease.js'
+import { player } from './player.js'
 
 export const RM = matchMedia('(prefers-reduced-motion: reduce)').matches
 // The element the whole view lives in. Nothing is looked up outside it.
@@ -816,7 +817,7 @@ export const signNum = (v, dp = 0) =>
   signCash = (v) => (v < 0 ? '−' : '+') + money(Math.abs(v))
 
 export function choosePlace(host, cur, other, done) {
-  host.innerHTML = PLACES.map(
+  host.innerHTML = [...player.mine().map(T), ...PLACES].map(
     (p) =>
       `<button data-p="${p.id}" class="${p.id === cur ? 'cur' : ''}" ${p.id === other ? 'disabled' : ''}>${esc(p.name)}<small>${esc(p.rule)}</small></button>`,
   ).join('')

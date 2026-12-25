@@ -42,6 +42,7 @@ import { Graph } from './graph.js'
 import { Hall } from './hall.js'
 import { LEADERS, PLACES, need } from './recorded.js'
 import { frame, lease, on } from './lease.js'
+import { player } from './player.js'
 
 const page_ =
   () => `<canvas id="cv"></canvas><div id="labels"></div><header><button id="back" aria-label="Back" hidden>${ICON.back}</button><h1 id="h1"></h1><div id="corner"></div></header>
@@ -620,7 +621,7 @@ export const shows = (r) =>
         ? r.a
           ? [...new Set([r.a, 'L_fixed'])]
           : LEADERS.map((p) => p.id)
-        : PLACES.map((p) => p.id)
+        : [...player.mine(), ...PLACES.map((p) => p.id)]
 const pairOf = (r) => (r.a ? [r.a, r.b && r.b !== r.a ? r.b : PLACES.find((p) => p.id !== r.a).id] : pair)
 let going = 0, // counts the addresses asked for, so a slow town never takes over from a later choice
   seen_ = false
@@ -634,7 +635,7 @@ function arrive(then) {
     open = () => {
       Object.assign(route, n)
       if (n.v === 'compare') pair = ids
-      clock.watch(ids)
+      clock.watch(n.v === 'places' ? ids.filter((id) => T(id).recorded) : ids) // on Places the player's town stands still
       seen_ = true
       view()
       then?.()

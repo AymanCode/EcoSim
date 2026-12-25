@@ -821,7 +821,9 @@ void main(){vec3 up=normalize(vP),n=normalize(vN);float h=vA.x,n1=vn(vL*.9+3.),n
   const brand = (id, f) =>
     (f._b ||= (() => {
       const F = T(id).firms.filter((z) => z.k === f.k && !z.b),
-        top = F.length && F.reduce((a, b) => (Math.max(...b.sh.slice(8, 40)) > Math.max(...a.sh.slice(8, 40)) ? b : a)),
+        top = T(id).recorded
+          ? F.length && F.reduce((a, b) => (Math.max(...b.sh.slice(8, 40)) > Math.max(...a.sh.slice(8, 40)) ? b : a))
+          : ((T(id).best ||= {})[f.k] ||= F.reduce((a, b) => (!a || b.sh[T(id).k] > a.sh[T(id).k] ? b : a), null)), // a live town picks once and keeps it
         i = F.indexOf(f)
       if (f.b) return { wall: '#cfc6b4', awn: '#8a8578', ink: '#4d4a44', type: 1 }
       if (f === top)
