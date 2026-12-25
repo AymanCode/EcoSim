@@ -475,6 +475,10 @@ const build = () => {
 
   // ---- places that belong to someone
   function setup(I, n) {
+    for (const _ of settingUp(I, n));
+  }
+  // the same, a part at a time
+  function* settingUp(I, n) {
     const H = T(I.id).hh,
       N = H.length
     I.n = n
@@ -508,7 +512,18 @@ const build = () => {
     I.ways = null
     I.dg = null
     I.coats = null
-    I.sand = finish(sands(I, wanted(I, 'seek') + 8, []))
+    const sand = sands(I, wanted(I, 'seek') + 8, [])
+    for (let end = performance.now() + 12, z; ; ) {
+      z = sand.next()
+      if (z.done) {
+        I.sand = z.value
+        break
+      }
+      if (performance.now() < end) continue
+      yield
+      end = performance.now() + 12
+    }
+    yield
     I.shoreAt = (j) => {
       const b = PIER - 0.7 + j * 0.42,
         r = outR(I.st, b) * 0.985
@@ -2429,6 +2444,7 @@ const build = () => {
     one,
     group,
     setup,
+    settingUp,
     prepare,
     step,
     show,

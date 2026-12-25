@@ -166,6 +166,9 @@ export function bootIsle(onReady) {
 
   // ---- bring an island to life: heights, houses, people, crops
   function raise(I, full) {
+    for (const _ of raising(I, full));
+  }
+  function* raising(I, full) {
     Land.wake(I.st)
     const n = many(I.id)
     if (I.n === n && I.ready) return
@@ -173,8 +176,11 @@ export function bootIsle(onReady) {
     Land.scale(I, n)
     Land.plots(I)
     City.settle(I)
+    yield
     City.woods(I)
-    Crowd.setup(I, n)
+    yield
+    yield* Crowd.settingUp(I, n)
+    yield
     I.litKey = I.cityKey = null
     I.lt ??= weekOf(I.id)
     I.ready = 1
@@ -200,7 +206,7 @@ export function bootIsle(onReady) {
     yield
     Land.wake(I.st)
     yield
-    raise(I, true)
+    yield* raising(I, true)
     I.ready = 0
     const age = now - I.born
     yield
@@ -2037,6 +2043,9 @@ export function bootIsle(onReady) {
     c.font = '500 15px "Figtree Variable"'
     return [w1, w1 + (sub ? c.measureText(sub).width + 7 : 0) + 20]
   }
+  // the sign that one of this width would lie on, if any
+  const inWay = (used, x, y, w) =>
+    used.find((u) => Math.abs(u[1] - y) < 34 && Math.abs(plateX(u[0], u[2] || 180) - plateX(x, w)) < (w + (u[2] || 180)) / 2 + 6)
   // the middle of a sign once it is kept on the screen
   const plateX = (x, w) => clamp(x, w / 2 + 6, G.w - w / 2 - 6)
   function plate(c, x, y, txt, bg, ink, a = 1, sub = '', side = 0) {
@@ -2181,8 +2190,7 @@ export function bootIsle(onReady) {
           for (const l of Land.stallNames(I, [x0, y0, x1, y1], c)) {
             const w = plateSize(c, l.text, l.sub)[1],
               x = plateX(l.x, w),
-              on = (y) =>
-                used.find((u) => Math.abs(u[1] - y) < 34 && Math.abs(plateX(u[0], u[2] || 180) - x) < (w + (u[2] || 180)) / 2 + 6)
+              on = (y) => inWay(used, x, y, w)
             let y = l.y
             // the market's own name steps below a sign that is in its way, a stall's name gives up its place
             if (!l.firm) for (let i = 0, u; i < 3 && (u = on(y)); i++) y = u[1] + 36
@@ -2197,7 +2205,9 @@ export function bootIsle(onReady) {
             const p = cam.px(roofTop(I, z.s))
             p[1] -= 22
             for (const u of used) if (Math.abs(u[1] - p[1]) < 34 && Math.abs(u[0] - p[0]) < 210) p[1] = u[1] + 36
-            used.push(p)
+            const w = plateSize(c, z.f.n, z.z ? 'opens' : 'closes')[1]
+            for (let i = 0, u; i < 4 && (u = inWay(used, p[0], p[1], w)); i++) p[1] = u[1] + 36
+            used.push([p[0], p[1], w])
             plate(
               c,
               p[0],
