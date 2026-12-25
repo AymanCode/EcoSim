@@ -4,6 +4,14 @@ Notable changes and decisions for EcoSim, newest first. The project does not use
 
 ## Unreleased
 
+### 2026-12-24: The town screen can share the town hall's spare money
+
+The `surplus_distribution` lever already existed, but only the LLM government could switch it on. It is now an on/off choice under Families and work, at setup and in the Town hall panel. The rule itself is unchanged and stays off by default.
+
+- While it is on, the town hall pays out 12% of its cash above $50,000 each week, once there is more than $10,000 to share.
+- The money goes to a small pool of randomly drawn households, 10 to 20 at the start and 50 at most, and the screen says so.
+- Recordings that do not name the lever leave it out of the rules table instead of showing it as off.
+
 ### 2026-12-24: A land tax for every business but the clinic
 
 `government.land_tax_all_businesses` (default on, `income_first` only). Only the landlord paid a property tax, though every business uses land. Now they all pay for the space they take up, and the government picks the rate.
@@ -26,7 +34,7 @@ Higher rates, weeks 417-520 in 12 of those towns:
 | Share of savings held by the richest ten | 66% | 65% | 64% | 60% | 44% | 40% |
 | Government's cash | $3.09M | $3.16M | $3.31M | $3.64M | $0.19M | $0.22M |
 
-A high rate on its own hurts, because the government keeps the money. With `surplus_distribution` on, which pays spare treasury cash back to households, late unemployment nearly disappears with or without a higher land tax. Sharing has a cost early on: in years 2 to 4 it leaves the treasury almost empty and 232 of 1,000 people short of food. A $2.50 land tax cuts that to 55, still far above the 9 without sharing.
+A high rate on its own hurts, because the government keeps the money. With `surplus_distribution` on, which hands spare treasury cash to about 50 randomly drawn households, late unemployment nearly disappears with or without a higher land tax. Sharing has a cost early on: in years 2 to 4 it leaves the treasury almost empty and 232 of 1,000 people short of food. A $2.50 land tax cuts that to 55, still far above the 9 without sharing.
 
 With the switch off, and on `income_late` and `legacy`, runs match the previous behavior exactly. See [Firms](docs/SIMULATION.md#firms).
 
