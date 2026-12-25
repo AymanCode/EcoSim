@@ -1,10 +1,18 @@
 // The graphs that open with a card. All of them read the same way: years along the bottom, a white line for the moment you are looking at with its date on it, solid before it, faint from there to the newest week, which is the right-hand edge. The big number on the card is the value at the white line, so there is no scale to read.
-const Graph = (() => {
+import { FID } from './towns.js'
+import { FIRST, RM, clamp, clock, easeOut, lerp, money, ramp, stepF, stepOf, when, yearWeek } from './core.js'
+import { LOOKING, NOT_WORKING, UNABLE } from '../codes.js'
+import { Planet } from './planet.js'
+import { SICK, TEMP, app, disc, hp, mixh, moodWord, rr, upd, wide } from './kit.js'
+
+export let Graph = null
+export const bootGraph = () => (Graph = build())
+const build = () => {
   const INK = '#fdf8ea',
     SOFT = '#cfe3df',
     DARK = '#0f3743',
-    FONT = '500 16px Figtree',
-    BOLD = '600 16px Figtree',
+    FONT = '500 16px "Figtree Variable"',
+    BOLD = '600 16px "Figtree Variable"',
     K0 = Math.ceil(stepF(FIRST)),
     weekAt = (k) => k * 4 - 1,
     AXIS = 28,
@@ -47,7 +55,7 @@ const Graph = (() => {
   const at = (s, t) => {
     const f = stepF(t),
       i = Math.floor(f)
-    return lerp(s[i], s[Math.min(STEPS - 1, i + 1)], f - i)
+    return lerp(s[i], s[Math.min(s.length - 1, i + 1)], f - i)
   }
   // the last reading the run has reached, never later than b
   const upto = (b) => Math.min(b, Math.floor(stepF(clock.live)))
@@ -57,7 +65,7 @@ const Graph = (() => {
     if (a <= K0) P.push([g.x0, Y(at(series, FIRST))])
     for (let k = Math.max(a, K0); k <= e; k++) P.push([xOf(g, weekAt(k)), Y(series[k])])
     if (e < b && a <= e && clock.live > weekAt(e) + 0.1) P.push([xOf(g, clock.live), Y(at(series, clock.live))])
-    else if (e === b && b < STEPS - 1 && P.length && clock.live < weekAt(b + 1))
+    else if (e === b && b < series.length - 1 && P.length && clock.live < weekAt(b + 1))
       P.push([Math.max(P.at(-1)[0] + 0.01, xOf(g, clock.live)), Y(series[b])])
     return P
   }
@@ -182,7 +190,7 @@ const Graph = (() => {
     const c = g.c,
       H = g.h - AXIS,
       a = Math.max(0, o.from ?? 0),
-      b = Math.min(STEPS - 1, o.to ?? STEPS - 1),
+      b = Math.min(series.length - 1, o.to ?? series.length - 1),
       [ht, hv_] = top_(series, a, b),
       hi = Math.max(hv_, o.others ? top_(o.others, a, b)[1] : 0),
       top = o.full || snug(hi)
@@ -335,7 +343,7 @@ const Graph = (() => {
       c.fillRect(0, y - 1, g.w, 1)
     }
     const area = (s, top, y0, y1, paint) => {
-        const P = points(g, s, 0, STEPS - 1, (v) => y1 - 1 - clamp(v / top, 0, 1) * (y1 - y0 - 3)),
+        const P = points(g, s, 0, s.length - 1, (v) => y1 - 1 - clamp(v / top, 0, 1) * (y1 - y0 - 3)),
           L = curve(P),
           F = new Path2D(L)
         F.lineTo(P.at(-1)[0], y1)
@@ -344,7 +352,7 @@ const Graph = (() => {
         past(g, t, y1, (so) => paint(L, F, so))
       },
       notes = [],
-      K = upto(STEPS - 1)
+      K = upto(h.P.steps - 1)
     // the state in words, written on the stretch of years it lasted: inside the shape where that is tall enough, just over it where it is not
     const say_ = (s, y0, y1, word) => {
       const R_ = []
@@ -403,7 +411,7 @@ const Graph = (() => {
     {
       const y0 = y,
         y1 = y + R[1],
-        well = Array.from({ length: STEPS }, (_, i) => hp(h, i) === 2)
+        well = Array.from({ length: h.P.steps }, (_, i) => hp(h, i) === 2)
       area(h.he, 100, y0, y1, (L, F, so) => {
         for (const ok of [true, false]) {
           c.save()
@@ -440,7 +448,7 @@ const Graph = (() => {
         B = []
       for (let i = K0 - 1; i <= K; i++) {
         const j = h.J[i],
-          kind = j < 250 ? 'w' + h.j[i] : j === 255 ? 'l' : j === 254 ? 'ill' : 'gone',
+          kind = j < NOT_WORKING ? 'w' + h.j[i] : j === LOOKING ? 'l' : j === UNABLE ? 'ill' : 'gone',
           l = B.at(-1)
         if (l && l.kind === kind) l.b = i + 1
         else B.push({ kind, a: i, b: i + 1, i })
@@ -666,4 +674,4 @@ const Graph = (() => {
     hue,
     bright,
   }
-})()
+}

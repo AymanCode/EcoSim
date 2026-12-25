@@ -1,5 +1,14 @@
 // What nobody can walk through, and how to get round it. The outline of everything solid, in map units, kept in small squares so that asking what is near costs almost nothing.
-const Solid = (() => {
+import { City } from './city.js'
+import { Crowd } from './crowd.js'
+import { Geo } from '../land/geo.js'
+import { Land } from './land.js'
+import { clamp, lerp } from './core.js'
+import { now, rnd } from './kit.js'
+
+export let Solid = null
+export const bootSolid = () => (Solid = build())
+const build = () => {
   const { U, HALL, CARE, CR, lands } = Land,
     { midY, wig, outR, inside, depth, TAU } = Geo,
     E = 66,
@@ -707,4 +716,4 @@ const Solid = (() => {
     return i >= 0 && j >= 0 && i < R.w && j < R.h && R.a[j * R.w + i] === 1
   }
   return { sync, hit, what, push, clear, path, land, door, thing, canReach, shown, S, N }
-})()
+}

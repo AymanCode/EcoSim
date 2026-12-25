@@ -1,5 +1,19 @@
 // Who is where, and how they get there. Everyone has a home, a place at work or on the beach that stays theirs, and walks between them on paths, through gates and over bridges.
-const Crowd = (() => {
+import { City } from './city.js'
+import { FID, T } from './towns.js'
+import { Folk } from './folk.js'
+import { GONE, LOOKING, NOT_WORKING, UNABLE } from '../codes.js'
+import { GX } from './gl.js'
+import { Geo } from '../land/geo.js'
+import { Land } from './land.js'
+import { People } from './people.js'
+import { RM, clamp, count, lerp } from './core.js'
+import { Solid } from './solid.js'
+import { hp, near, now, rnd, staff } from './kit.js'
+
+export let Crowd = null
+export const bootCrowd = () => (Crowd = build())
+const build = () => {
   const { U, CARE, CR, PIER, HALL, lands, F0 } = Land,
     { TAU, outR, midY, wig, RIVER, NORTH, GREEN, inside, mid } = Geo,
     E = 66,
@@ -410,7 +424,8 @@ const Crowd = (() => {
 
   // ---- places that belong to someone
   function setup(I, n) {
-    const H = T(I.id).hh,
+    const STEPS = T(I.id).steps,
+      H = T(I.id).hh,
       N = H.length
     I.n = n
     I.hood = null
@@ -443,7 +458,9 @@ const Crowd = (() => {
       leaf = { pine: 1.8, cypress: 0.7 }[L.K.kind] || 1.2,
       want =
         Math.ceil(
-          (Math.max(...Array.from({ length: STEPS }, (_, k) => H.reduce((c, h) => c + (h.J[k] === 255 ? 1 : 0), 0))) *
+          (Math.max(
+            ...Array.from({ length: STEPS }, (_, k) => H.reduce((c, h) => c + (h.J[k] === LOOKING ? 1 : 0), 0)),
+          ) *
             n) /
             N,
         ) + 8
@@ -562,7 +579,7 @@ const Crowd = (() => {
       let t = 0
       for (let k = 0; k < STEPS; k++) {
         let c = 0
-        for (const h of H) if (h.J[k] !== 253 && h.J[k] !== 254 && h.noHome(k)) c++
+        for (const h of H) if (h.J[k] !== GONE && h.J[k] !== UNABLE && h.noHome(k)) c++
         t = Math.max(t, c)
       }
       I.tentMax = (t * n) / N
@@ -573,7 +590,7 @@ const Crowd = (() => {
     let most = 0
     for (let k = 0; k < STEPS; k++) {
       let c = 0
-      for (const h of H) if (h.J[k] === 254) c++
+      for (const h of H) if (h.J[k] === UNABLE) c++
       most = Math.max(most, c)
     }
     most = Math.ceil((most * n) / N) + 6
@@ -771,7 +788,7 @@ const Crowd = (() => {
     })())
   const roleOf = (p, k) => {
     const j = p.h.J[k]
-    return j < 250 ? 'S' + p.h.P.firms[j].id : j === 254 ? 'ill' : j === 255 ? 'seek' : 'gone'
+    return j < NOT_WORKING ? 'S' + p.h.P.firms[j].id : j === UNABLE ? 'ill' : j === LOOKING ? 'seek' : 'gone'
   }
   // where somebody's own spot is right now. A worker's spot moves only when the fence does.
   // nobody stands in a fence: whoever would is moved the short way to one side of it
@@ -2088,9 +2105,7 @@ const Crowd = (() => {
   function group(I, C, H, k, u) {
     const N = T(I.id).hh.length,
       L = I.folk
-        .filter(
-          (p) => p.home === H.i && p.i < N && p.h.J[k] < 256 && p.h.J[k] !== 254 && p.h.J[k] !== 253 && !p.h.noHome(k),
-        )
+        .filter((p) => p.home === H.i && p.i < N && p.h.J[k] !== UNABLE && p.h.J[k] !== GONE && !p.h.noHome(k))
         .slice(0, 12),
       g = (I.p / U) * 0.74,
       per = L.length > 5 ? Math.ceil(L.length / 2) : L.length,
@@ -2147,4 +2162,4 @@ const Crowd = (() => {
     send,
     arrive,
   }
-})()
+}

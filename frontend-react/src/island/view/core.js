@@ -1,18 +1,29 @@
-// Shared by all four mockups: recorded towns, week clock, routing, wording. Each mockup draws its own pictures.
-const RM = matchMedia('(prefers-reduced-motion: reduce)').matches
-const $ = (s, r = document) => r.querySelector(s),
-  $$ = (s, r = document) => [...r.querySelectorAll(s)]
-const el = (tag, cls, html) => {
+// Shared by everything in the view: the week clock, the address, wording, and what a leader changed.
+import { GONE, LOOKING, NOT_WORKING, PEOPLE_EVERY, UNABLE, stepOf as readingOf } from '../codes.js'
+import { LEADERS, PLACES } from './recorded.js'
+import { T, towns } from './towns.js'
+import { frame, later, on, watchSize } from './lease.js'
+
+export const RM = matchMedia('(prefers-reduced-motion: reduce)').matches
+// The element the whole view lives in. Nothing is looked up outside it.
+export let root = null
+export const setRoot = (n) => (root = n)
+export const $ = (s, r = root) => r.querySelector(s),
+  $$ = (s, r = root) => [...r.querySelectorAll(s)]
+export const el = (tag, cls, html) => {
   const e = document.createElement(tag)
   if (cls) e.className = cls
   if (html != null) e.innerHTML = html
   return e
 }
-const clamp = (v, a, b) => (v < a ? a : v > b ? b : v),
+export const clamp = (v, a, b) => (v < a ? a : v > b ? b : v),
   lerp = (a, b, u) => a + (b - a) * u
-const ease = (u) => (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2),
+export const ease = (u) => (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2),
   easeOut = (u) => 1 - Math.pow(1 - u, 4)
-const money = (v) =>
+// Names and words that come from a player, a model or the server are put on the page as text, never as markup.
+export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
+export const plain = (s) => s.replace(/&#(\d+);/g, (_, c) => String.fromCharCode(c))
+export const money = (v) =>
   (v < 0 ? '-' : '') +
   '$' +
   (Math.abs(v) >= 1e6
@@ -21,34 +32,25 @@ const money = (v) =>
       ? Math.round(Math.abs(v) / 1e3) + 'k'
       : Math.round(Math.abs(v)).toLocaleString('en-US'))
 
-const PLACES = [
-  { id: 'halden', name: 'Halden', rule: 'High taxes, big safety net' },
-  { id: 'verity', name: 'Port Verity', rule: 'Very low taxes' },
-  { id: 'quill', name: 'Quillmoor', rule: 'High minimum wage, town jobs' },
-  { id: 'brack', name: 'Brackwater', rule: 'Price limits and shop loans' },
-  { id: 'salt', name: 'Saltmere', rule: 'Small town, careful leader' },
-]
-const LEADERS = [
-  { id: 'L_fixed', name: 'Fixed rules', rule: 'Never changes anything' },
-  { id: 'L_builder', name: 'The Spender', rule: 'An AI told to raise pay and support' },
-  { id: 'L_saver', name: 'The Saver', rule: 'An AI told to guard the town’s money' },
-  { id: 'L_fire', name: 'The Rescuer', rule: 'An AI told to rescue whoever is in trouble' },
-]
-const T = (id) => ECO[id],
-  P = (id) => PLACES.find((p) => p.id === id) || LEADERS.find((p) => p.id === id)
-const LAST = 259,
-  STEPS = 66,
-  FIRST = 12 // weeks 1 to 8 are the simulator setting itself up
-const stepOf = (t) => (t < 3 ? 0 : clamp(Math.floor((t + 1) / 4), 0, STEPS - 1)) // household and business readings are every 4 weeks
-const stepF = (t) => clamp((t + 1) / 4, 0, STEPS - 1)
-const wk = (id, key, t) => {
+export const P = (id) => PLACES.find((p) => p.id === id) || LEADERS.find((p) => p.id === id) || towns.get(id)
+export const FIRST = 12 // weeks 1 to 8 are the simulator setting itself up
+export const stepOf = (t) => readingOf(t, Infinity) // people and shops are read every 4 weeks. The clock never runs past what a town has
+export const stepF = (t) => Math.max(0, (t + 1) / PEOPLE_EVERY)
+// How many people the island shows, 0 for everyone in the town. A bigger town is the same one several times over, a smaller one is a part of it.
+export let size = 0
+export const setSize = (n) => (size = n)
+export const grow = (id) => (route.v === 'place' && size > T(id).hh.length ? size / T(id).hh.length : 1)
+export const folkOf = (id) =>
+  route.v === 'place' && size && size < T(id).hh.length ? T(id).hh.slice(0, size) : T(id).hh
+export const wk = (id, key, t) => {
   const a = T(id).w[key],
     i = Math.floor(t),
-    v = a[clamp(i, 0, LAST)] ?? 0,
-    n = a[clamp(i + 1, 0, LAST)] ?? v
+    L = T(id).live,
+    v = a[clamp(i, 0, L)] ?? 0,
+    n = a[clamp(i + 1, 0, L)] ?? v
   return lerp(v, n, t - i)
 }
-const avg = (id, key, t, n = 4) => {
+export const avg = (id, key, t, n = 4) => {
   const a = T(id).w[key],
     e = Math.floor(t)
   let s = 0,
@@ -59,65 +61,42 @@ const avg = (id, key, t, n = 4) => {
   }
   return s / c
 }
-const count = (id, t, code) => {
+export const count = (id, t, code) => {
   const k = stepOf(t)
   let n = 0
   const w = code === 'w',
-    v = { l: 255, o: 254, x: 253 }[code]
-  for (const h of T(id).hh) if (w ? h.J[k] < 250 : h.J[k] === v) n++
+    v = { l: LOOKING, o: UNABLE, x: GONE }[code]
+  for (const h of T(id).hh) if (w ? h.J[k] < NOT_WORKING : h.J[k] === v) n++
   return n
 }
-const hv = (h, key, t) => {
+export const hv = (h, key, t) => {
   const f = stepF(t),
     i = Math.floor(f),
     a = h[key]
-  return lerp(a[i], a[Math.min(i + 1, STEPS - 1)], f - i)
-}
-const median = (a) => {
-  const b = [...a].sort((x, y) => x - y),
-    m = b.length >> 1
-  return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2
-}
-const firmsAt = (id, t) => {
-  const k = stepOf(t),
-    out = []
-  for (const f of T(id).firms) {
-    const j = k - f.from_
-    if (j >= 0 && j < f.st.length && f.z[j] !== 'x')
-      out.push({ f, n: f.n, k: f.k, staff: f.st[j], cash: f.cash[j], z: f.z[j] })
-  }
-  return out
-}
-const SECTOR = {
-  Food: 'Food',
-  Housing: 'Homes',
-  Services: 'Services',
-  Healthcare: 'Care',
-  PublicWorks: 'Town hall jobs',
+  return lerp(a[i], a[Math.min(i + 1, h.P.k)], f - i)
 }
 const SEC1 = { f: 'food', h: 'homes', s: 'services', c: 'care', p: 'town hall jobs' }
-const yearWeek = (t) => {
+export const yearWeek = (t) => {
   const w = Math.floor(t)
   return { y: Math.floor(w / 52) + 1, w: (w % 52) + 1 }
 }
-const when = (t) => {
+export const when = (t) => {
   const q = yearWeek(t)
   return `year ${q.y}, week ${q.w}`
 }
-const uniqueName = {} // two tracked people can share a first name; ages tell them apart
-
 // One person's five years as runs of the same situation.
-function life(h) {
-  const runs = []
+export function life(h) {
+  const runs = [],
+    end = h.P.k + 1
   let a = 0
-  for (let k = 1; k <= STEPS; k++)
-    if (k === STEPS || h.s[k] !== h.s[a]) {
+  for (let k = 1; k <= end; k++)
+    if (k === end || h.s[k] !== h.s[a]) {
       runs.push({ a, b: k, s: h.s[a], sec: h.sec[a] })
       a = k
     }
   return runs
 }
-const doing = (h, t) => {
+export const doing = (h, t) => {
   const k = stepOf(t)
   return h.s[k] === 'w'
     ? h.sec[k] === 'p'
@@ -128,23 +107,29 @@ const doing = (h, t) => {
       : 'too ill to work'
 }
 
-// What each sample leader did. Weeks come from the simulator's receipts. The reasons are written for the mockup.
-let DEC = {}
-function decisionsOf(id) {
-  return DEC[id] || []
-}
+// What each leader did, in order. Only ever added to.
+const DEC = {}
+export const decisionsOf = (id) => DEC[id] || []
 
 // Week clock
 // `live` is the newest week the run has reached. Everything before it is kept, so looking back is instant. Nothing on the page may read past it.
-const clock = {
+// A recorded town plays as if it were running. A live one moves `live` on as its weeks arrive.
+const RECORDED = 259
+export const clock = {
   t: 0,
   live: 156,
+  last: RECORDED, // the week the run ends
+  played: 156, // how far the recorded towns have been played
+  feed: null, // the live towns on screen
   on: false,
   speed: 5,
   pace: 1,
   subs: [],
+  reset() {
+    Object.assign(this, { t: 0, live: 156, last: RECORDED, played: 156, feed: null, on: false, speed: 5, dirty: true })
+  },
   set(t, user) {
-    this.t = clamp(t, FIRST, this.live)
+    this.t = clamp(t, Math.min(FIRST, this.live), this.live)
     if (user) this.on = false
     this.dirty = true
   },
@@ -153,38 +138,61 @@ const clock = {
   },
   follow() {
     this.t = this.live
-    this.on = this.live < LAST
+    this.on = this.live < this.last
     this.dirty = true
   },
   toggle() {
-    if (!this.on && this.t >= LAST - 0.5) this.t = FIRST
+    if (!this.on && this.t >= this.last - 0.5) this.t = Math.min(FIRST, this.live)
     this.on = !this.on
     this.dirty = true
   },
+  // the towns on screen decide how long the run is and how far it has come
+  watch(ids) {
+    const L = ids.map(T).filter((t) => t && !t.recorded),
+      was = this.feed
+    if (!was) this.played = this.live
+    this.feed = L.length ? L : null
+    this.last = L.length ? Math.min(...L.map((t) => t.horizon)) - 1 : RECORDED
+    this.live = L.length ? this.newest() : this.played
+    if (!!was !== !!this.feed || (was && was[0] !== this.feed[0])) this.t = this.live
+    this.t = Math.min(this.t, this.live)
+    this.dirty = true
+  },
+  newest() {
+    return Math.max(0, Math.min(this.last, ...this.feed.map((t) => t.live)))
+  },
 }
 let _last = 0
-function loop(fn) {
+export function loop(fn) {
   const tick = (now) => {
     const dt = Math.min(0.05, (now - _last) / 1000 || 0.016)
     _last = now
+    if (clock.feed) clock.live = clock.newest()
     // Behind the newest week: replay at speed until it catches up. At the newest week: the run itself moves on.
     if (clock.on) {
       if (clock.t < clock.live - 0.001) clock.t = Math.min(clock.live, clock.t + dt * clock.speed)
-      else clock.t = clock.live = Math.min(LAST, clock.live + dt * clock.pace)
-      if (clock.t >= LAST) clock.on = false
+      else if (!clock.feed) clock.t = clock.live = Math.min(clock.last, clock.live + dt * clock.pace)
+      if (clock.t >= clock.last) clock.on = false
       clock.dirty = true
     }
     fn(dt, now)
     clock.dirty = false
-    requestAnimationFrame(tick)
+    frame(tick)
   }
-  requestAnimationFrame(tick)
+  frame(tick)
 }
 
 // A time control. The track fills up as the run goes on: bright to the week you are looking at, plain to the newest week, dotted where nothing has happened yet.
-function timebar(host, { marks } = {}) {
+export function timebar(host) {
+  const nYears = () => Math.max(1, Math.round((clock.last + 1) / 52)),
+    years_ = () =>
+      Array.from(
+        { length: nYears() },
+        (_, i) =>
+          `<span style="left:${(i / nYears()) * 100}%"><b>${i === 0 ? 'Year 1' : i % Math.ceil(nYears() / 5) ? '' : i + 1}</b></span>`,
+      ).join('')
   host.classList.add('tb')
-  host.innerHTML = `<button id="play" aria-label="Play"><svg viewBox="0 0 24 24" width="24" height="24"><path class="i" d=""/></svg></button><div class="trk" role="slider" tabindex="0" aria-label="Week" aria-valuemin="1"><div class="rail"></div><div class="lived"></div><div class="fill"></div>${[1, 2, 3, 4, 5].map((y) => `<span style="left:${(y - 1) * 20}%"><b>${y === 1 ? 'Year 1' : y}</b></span>`).join('')}<div class="mk"></div><div class="knob"></div><div class="at"></div></div><button id="live"><i></i><b></b></button>`
+  host.innerHTML = `<button id="play" aria-label="Play"><svg viewBox="0 0 24 24" width="24" height="24"><path class="i" d=""/></svg></button><div class="trk" role="slider" tabindex="0" aria-label="Week" aria-valuemin="1"><div class="rail"></div><div class="lived"></div><div class="fill"></div>${years_()}<div class="mk"></div><div class="knob"></div><div class="at"></div></div><button id="live"><i></i><b></b></button>`
   const trk = $('.trk', host),
     fill = $('.fill', host),
     lived = $('.lived', host),
@@ -193,16 +201,17 @@ function timebar(host, { marks } = {}) {
     btn = $('#play', host),
     pill = $('.at', host),
     lv = $('#live', host),
-    years = $$('.trk span', host),
-    pc = (t) => (t / LAST) * 100
-  let all = [],
+    pc = (t) => (t / clock.last) * 100
+  let years = $$('.trk span', host),
+    long = clock.last,
+    all = [],
     shown = -1,
     said = ''
   btn.onclick = () => clock.toggle()
   lv.onclick = () => clock.follow()
   const at = (e) => {
     const r = trk.getBoundingClientRect()
-    clock.set(((e.clientX - r.left) / r.width) * LAST, true)
+    clock.set(((e.clientX - r.left) / r.width) * clock.last, true)
   }
   trk.addEventListener('pointerdown', (e) => {
     trk.setPointerCapture(e.pointerId)
@@ -221,7 +230,7 @@ function timebar(host, { marks } = {}) {
       clock.set(clock.t + d, true)
     }
   })
-  addEventListener('keydown', (e) => {
+  on(window, 'keydown', (e) => {
     if (e.key === ' ' && !/BUTTON|INPUT|A/.test(document.activeElement.tagName)) {
       e.preventDefault()
       clock.toggle()
@@ -230,9 +239,16 @@ function timebar(host, { marks } = {}) {
   let was = null,
     wt = -1,
     wl = -1
-  new ResizeObserver(() => (wt = -1)).observe(trk)
+  watchSize(trk, () => (wt = -1))
   return {
     draw() {
+      if (clock.last !== long) {
+        long = clock.last
+        years.forEach((n) => n.remove())
+        $('.fill', host).insertAdjacentHTML('afterend', years_())
+        years = $$('.trk span', host)
+        wt = shown = -1
+      }
       if (clock.t !== wt || clock.live !== wl) {
         wt = clock.t
         wl = clock.live
@@ -248,15 +264,19 @@ function timebar(host, { marks } = {}) {
         const x = clamp((p / 100) * w, h, Math.max(h, w - h))
         pill.style.left = x + 'px'
         years.forEach((n, i) =>
-          n.classList.toggle('off', (i * w) / 5 < x + h + 3 && (i * w) / 5 + n.offsetWidth > x - h - 3),
+          n.classList.toggle(
+            'off',
+            (i * w) / years.length < x + h + 3 && (i * w) / years.length + n.offsetWidth > x - h - 3,
+          ),
         )
-        if (!years[0].classList.contains('off') && w / 5 < years[0].offsetWidth + 10) years[1].classList.add('off')
+        if (!years[0].classList.contains('off') && w / years.length < years[0].offsetWidth + 10)
+          years[1]?.classList.add('off')
         trk.setAttribute('aria-valuemax', Math.floor(clock.live) + 1)
         trk.setAttribute('aria-valuenow', Math.floor(clock.t) + 1)
         trk.setAttribute('aria-valuetext', s)
         this.marks()
       }
-      const m = clock.back ? 'back' : clock.live >= LAST ? 'done' : clock.on ? 'on' : 'wait'
+      const m = clock.back ? 'back' : clock.live >= clock.last ? 'done' : clock.on ? 'on' : 'wait'
       if (m !== said) {
         said = m
         lv.className = m
@@ -284,31 +304,22 @@ function timebar(host, { marks } = {}) {
 }
 
 // Views live in the address: #places, #halden, #compare, #leaders
-const route = { v: 'places', a: null, from: null }
-function parse() {
+export const route = { v: 'places', a: null, from: null }
+const isPlace = (id) => PLACES.some((p) => p.id === id) || !!(id && towns.get(id))
+export function parse() {
   const h = (location.hash || '#places').slice(1).split('-')
-  if (PLACES.some((p) => p.id === h[0])) return { v: 'place', a: h[0], b: h[1] }
+  if (isPlace(h[0])) return { v: 'place', a: h[0], b: h[1] }
   if (h[0] === 'compare')
     return {
       v: 'compare',
-      a: PLACES.some((p) => p.id === h[1]) ? h[1] : null,
-      b: PLACES.some((p) => p.id === h[2]) ? h[2] : null,
+      a: isPlace(h[1]) ? h[1] : null,
+      b: isPlace(h[2]) ? h[2] : null,
     }
   if (h[0] === 'leaders') return { v: 'leaders', a: h[1] ? 'L_' + h[1] : null, b: h[2] }
   return { v: 'places' }
 }
-function onRoute(fn) {
-  const f = () => {
-    const n = parse(),
-      old = { ...route }
-    Object.assign(route, { a: null, b: null }, n)
-    fn(old)
-  }
-  addEventListener('hashchange', f)
-  f()
-}
 // Labels wait for the picture to arrive, then fade in.
-function settle(...hosts) {
+export function settle(...hosts) {
   if (RM) return
   clearTimeout(settle.t)
   hosts.forEach((h) => {
@@ -316,13 +327,13 @@ function settle(...hosts) {
     void h.offsetWidth
     h.classList.add('fresh')
   })
-  settle.t = setTimeout(() => hosts.forEach((h) => h.classList.remove('fresh')), 900)
+  settle.t = later(() => hosts.forEach((h) => h.classList.remove('fresh')), 900)
 }
-const go = (h) => {
+export const go = (h) => {
   if (location.hash.slice(1) !== h) location.hash = h
 }
 
-function fit(cv) {
+export function fit(cv) {
   const d = Math.min(devicePixelRatio || 1, 2.5),
     r = cv.getBoundingClientRect()
   cv.width = Math.round(r.width * d)
@@ -331,13 +342,13 @@ function fit(cv) {
   c.setTransform(d, 0, 0, d, 0, 0)
   return { c, w: r.width, h: r.height, d }
 }
-const mix = (a, b, u) => {
+export const mix = (a, b, u) => {
   const p = (s) => [1, 3, 5].map((i) => parseInt(s.slice(i, i + 2), 16))
   const x = p(a),
     y = p(b)
   return `rgb(${x.map((v, i) => Math.round(lerp(v, y[i], clamp(u, 0, 1)))).join(',')})`
 }
-const ramp = (stops, u) => {
+export const ramp = (stops, u) => {
   u = clamp(u, 0, 1) * (stops.length - 1)
   const i = Math.min(stops.length - 2, Math.floor(u))
   return mix(stops[i], stops[i + 1], u - i)
@@ -352,170 +363,6 @@ const LVL = {
   bailout_budget: [0, 5000, 10000, 25000, 50000],
   social_spending: ['none', 'low', 'medium', 'high'],
   infrastructure_spending: ['none', 'low', 'medium', 'high'],
-}
-const SCRIPT = {
-  L_builder: [
-    {
-      t: 14,
-      title: 'Raised help for people out of work',
-      lever: 'Weekly help',
-      from: 'Normal',
-      to: 'High',
-      a: 1 / 3,
-      b: 2 / 3,
-      why: (s) =>
-        `${s.out} in 100 people want a job and can't find one. If they can still buy groceries, the shops keep their customers.`,
-    },
-    {
-      t: 40,
-      title: 'Raised the minimum wage',
-      lever: 'Minimum wage',
-      from: 'Normal',
-      to: 'High',
-      a: 0.5,
-      b: 1,
-      why: (s) =>
-        `Typical pay is ${money(s.pay)} a week. A higher floor puts more money in the hands of people who will spend it here.`,
-    },
-    {
-      t: 92,
-      title: 'Opened public jobs',
-      lever: 'Public jobs',
-      from: 'Off',
-      to: 'On',
-      a: 0,
-      b: 1,
-      why: (s) =>
-        `Shops alone are not hiring enough people. ${s.out} in 100 are still looking, so the town hall will hire some itself.`,
-    },
-    {
-      t: 144,
-      title: 'Paid for roads and new tools',
-      lever: 'Roads and tools',
-      from: 'None',
-      to: 'Medium',
-      a: 0,
-      b: 2 / 3,
-      why: (s) =>
-        `The town hall has ${money(s.hall)}. Better roads and tools should help every shop make more with the same staff.`,
-    },
-    {
-      t: 196,
-      title: 'Put more money into community life',
-      lever: 'Community spending',
-      from: 'Medium',
-      to: 'High',
-      a: 2 / 3,
-      b: 1,
-      why: (s) => `People rate their lives ${s.mood} out of 100. Jobs alone have not fixed that.`,
-    },
-  ],
-  L_saver: [
-    {
-      t: 14,
-      title: 'Cut help for people out of work',
-      lever: 'Weekly help',
-      from: 'Normal',
-      to: 'Low',
-      a: 1 / 3,
-      b: 0,
-      why: (s) => `Support costs ${money(s.help)} per household a week. That is too much to promise this early.`,
-    },
-    {
-      t: 40,
-      title: 'Raised the tax on pay',
-      lever: 'Tax on pay',
-      from: '15%',
-      to: '20%',
-      a: 0.3,
-      b: 0.4,
-      why: (s) =>
-        `The town hall is down to ${money(s.hall)}. I would rather collect a little more now than run out later.`,
-    },
-    {
-      t: 66,
-      title: 'Lowered the minimum wage',
-      lever: 'Minimum wage',
-      from: 'Normal',
-      to: 'Low',
-      a: 0.5,
-      b: 0,
-      why: (s) => `${s.weak} of ${s.open} shops are struggling. A lower wage floor gives them room to keep staff.`,
-    },
-    {
-      t: 118,
-      title: 'Raised the tax on pay again',
-      lever: 'Tax on pay',
-      from: '20%',
-      to: '25%',
-      a: 0.4,
-      b: 0.5,
-      why: (s) => `${money(s.hall)} is left in the town hall. The books have to balance before I add anything new.`,
-    },
-    {
-      t: 170,
-      title: 'Raised the tax on profits',
-      lever: 'Tax on profits',
-      from: '20%',
-      to: '25%',
-      a: 0.4,
-      b: 0.5,
-      why: (s) => `Workers have already paid more. Shops should carry some of it too.`,
-    },
-  ],
-  L_fire: [
-    {
-      t: 14,
-      title: 'Set money aside for food shops',
-      lever: 'Bailout fund',
-      from: '$0',
-      to: '$10k',
-      a: 0,
-      b: 0.2,
-      why: (s) =>
-        `${s.weak} of ${s.open} shops are struggling. If the grocers go, everyone feels it, so they get help first.`,
-    },
-    {
-      t: 40,
-      title: 'Offered bailouts to every shop',
-      lever: 'Bailout fund',
-      from: '$10k',
-      to: '$50k',
-      a: 0.2,
-      b: 1,
-      why: (s) => `Trouble is not only in food. ${s.weak} shops are short of cash, and each closure costs jobs.`,
-    },
-    {
-      t: 66,
-      title: 'Started a grocery card',
-      lever: 'Grocery card',
-      from: 'Off',
-      to: 'On',
-      a: 0,
-      b: 1,
-      why: (s) => `The poorest households hold about ${money(s.lo)}. Food comes before anything else.`,
-    },
-    {
-      t: 118,
-      title: 'Capped rent rises',
-      lever: 'Rent cap',
-      from: 'Off',
-      to: 'Strict',
-      a: 0,
-      b: 1,
-      why: (s) => `${s.late} in 1,000 households are behind on rent. A cap stops that from spreading.`,
-    },
-    {
-      t: 170,
-      title: 'Paid part of the food bill',
-      lever: 'Food subsidy',
-      from: '0%',
-      to: '25%',
-      a: 0,
-      b: 0.5,
-      why: (s) => `Food costs ${'$' + s.pf.toFixed(2)} a unit now. The town hall can take a quarter of that off.`,
-    },
-  ],
 }
 const saw = (id, t) => ({
   out: Math.round(avg(id, 'out', t)),
@@ -665,7 +512,7 @@ const polAt = (id, t) => {
 }
 const SHOPS = { food: 'food', housing: 'home', services: 'service', healthcare: 'care' },
   AREA = { food: 'Food shops', housing: 'Homes', services: 'Service shops', healthcare: 'Doctor visits' }
-const Cap = (s) => s.replace(/^./, (m) => m.toUpperCase()),
+export const Cap = (s) => s.replace(/^./, (m) => m.toUpperCase()),
   low_ = (s) => s.replace(/^./, (m) => m.toLowerCase())
 // One change per rule, though the simulator may set it with two or three switches. short and val are for tight places, noun and from and to for the opened decision
 function changesOf(id, d) {
@@ -694,7 +541,7 @@ function changesOf(id, d) {
       a: +!on,
       b: +on,
       does: (c, id, t) => {
-        const g = globalThis.grow?.(id) || 1,
+        const g = grow(id),
           n = Math.round(crew(id, t) * g)
         return on
           ? n
@@ -850,62 +697,38 @@ function changesOf(id, d) {
   }
   return out.sort((x, y) => x.at - y.at).map((c) => ({ noun: c.short, ...c }))
 }
-function buildDecisions() {
-  for (const id in window.ECO)
-    if (T(id).ai)
-      DEC[id] = T(id)
-        .ai.filter((d) => d.ok)
-        .map((d, i) => {
-          const list = changesOf(id, d)
-          return {
-            i,
-            t: d.t,
-            s: {
-              ...saw(id, d.s - 1),
-              out: Math.round(wk(id, 'out', d.s - 1)),
-              mood: Math.round(wk(id, 'mood', d.s - 1)),
-            },
-            why: d.why,
-            brief: d.short,
-            odd: d.odd,
-            list,
-            kept: !list.length,
-            ...(list[0] || { title: 'Kept the rules as they are', short: 'No change', from: '', to: '', a: 0, b: 0 }),
-            lever: list[0]?.kind || '',
-          }
-        })
-  for (const id in SCRIPT)
-    if (window.ECO[id] && !DEC[id])
-      DEC[id] = SCRIPT[id].map((d, i) => {
-        const r = T(id).rec[i],
-          t = r && r.t ? r.t : d.t + 1,
-          s = saw(id, t - 2)
-        return {
-          ...d,
-          i,
-          t,
-          s,
-          list: [
-            {
-              title: d.title,
-              kind: d.lever,
-              short: d.lever,
-              noun: d.lever,
-              val: d.to,
-              from: d.from,
-              to: d.to,
-              a: d.a,
-              b: d.b,
-            },
-          ],
-          ok: !r || !r.r || !Object.keys(r.r).length,
-          why: d.why(s),
-        }
-      })
+// Takes in the decisions a town has made since the last time.
+export function decide(id) {
+  const A = T(id).ai || [],
+    L = (DEC[id] ||= []),
+    seen = L.length ? L.at(-1).n + 1 : 0
+  A.forEach((d, n) => {
+    if (n < seen || !d.ok) return
+    const list = changesOf(id, d)
+    L.push({
+      n,
+      i: L.length,
+      t: d.t,
+      s: {
+        ...saw(id, d.s - 1),
+        out: Math.round(wk(id, 'out', d.s - 1)),
+        mood: Math.round(wk(id, 'mood', d.s - 1)),
+      },
+      why: esc(d.why),
+      brief: esc(d.short),
+      odd: esc(d.odd),
+      mine: d.mine,
+      list,
+      kept: !list.length,
+      ...(list[0] || { title: 'Kept the rules as they are', short: 'No change', from: '', to: '', a: 0, b: 0 }),
+      lever: list[0]?.kind || '',
+    })
+  })
 }
+export const forget = (id) => delete DEC[id]
 // Gap to the town whose rules never change, some weeks after a decision. Every earlier decision is part of it too.
-function since(id, t0, now) {
-  const t = clamp(Math.min(now, t0 + 26), t0, LAST),
+export function since(id, t0, now) {
+  const t = clamp(Math.min(now, t0 + 26), t0, clock.last),
     g = (k) => [avg(id, k, t), avg('L_fixed', k, t)]
   return {
     t,
@@ -917,7 +740,6 @@ function since(id, t0, now) {
     sales: g('sales'),
   }
 }
-if (window.ECO) buildDecisions()
 
 // Rules in force that differ from the usual ones, as filled steps out of a scale.
 const step_ = (k) => (v) => LVL[k].indexOf(v),
@@ -962,9 +784,23 @@ const step_ = (k) => (v) => LVL[k].indexOf(v),
       (v) => [step_('infrastructure_spending')(v), 3, v === 'none' ? 'None' : cash_(PAYS.infrastructure_spending[v])],
     ],
   ]
-function rulesOf(id, max = 4, t = clock.t) {
+// The rules a town has when nobody changes anything.
+const USUAL = {
+  wage_tax_rate: 0.15,
+  profit_tax_rate: 0.2,
+  benefit_level: 'neutral',
+  minimum_wage_policy: 'neutral',
+  public_works: 'off',
+  food_credit_policy: 'off',
+  rent_stabilization_level: 'off',
+  price_stabilization_level: 'off',
+  bailout_budget: 0,
+  social_spending: 'medium',
+  infrastructure_spending: 'none',
+}
+export function rulesOf(id, max = 4, t = clock.t) {
   const p = polAt(id, t),
-    d = T('L_fixed').pol,
+    d = USUAL,
     rows = RULES.filter(([k]) => p[k] !== undefined).map(([k, n, f]) => ({
       k,
       n: n.call ? n(p) : n,
@@ -975,114 +811,14 @@ function rulesOf(id, max = 4, t = clock.t) {
   return (own.length ? own : rows.slice(0, 4)).slice(0, max)
 }
 
-// Weekly money through the average household, in dollars. "other" is what the totals leave unexplained: savings used or added.
-function flows(id, t) {
-  const g = (k) => avg(id, k, t),
-    food = g('food'),
-    f = {
-      pay: g('wages'),
-      help: g('help') + g('card'),
-      tax: g('tax'),
-      food,
-      serv: Math.max(0, g('sales') - food),
-      rent: g('rent'),
-    }
-  f.in = f.pay + f.help
-  f.out = f.food + f.serv + f.rent
-  f.gap = f.in - f.out
-  return f
-}
-const signNum = (v, dp = 0) =>
+export const signNum = (v, dp = 0) =>
     Math.abs(v) < 0.5 * 10 ** -dp ? '0' : (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v).toFixed(dp),
   signCash = (v) => (v < 0 ? '−' : '+') + money(Math.abs(v))
 
-// Leader panel used by mockups B to D. Each page styles it and draws the three readings its own way.
-const Panel = {
-  i: 0,
-  stopAt: null,
-  open(host, id, draw) {
-    this.host = host
-    this.id = id
-    this.draw = draw
-    const D = decisionsOf(id)
-    this.i = Math.max(0, D.filter((d) => d.t <= clock.t).length - 1)
-    this.render()
-  },
-  render() {
-    const D = decisionsOf(this.id),
-      d = D[this.i],
-      h = this.host
-    if (!d) {
-      h.innerHTML = `<p class="act">Changes nothing for five years</p><p class="plain">Same people, same shops, same first weeks as the other three. The others are measured against this town.</p>`
-      return
-    }
-    h.innerHTML = `<div class="dec" role="group" aria-label="Decisions">${D.map((e, i) => `<button aria-pressed="${i === this.i}" class="${e.t > clock.t ? 'fut' : ''}" data-d="${i}" aria-label="Decision in ${when(e.t)}">Wk ${e.t}</button>`).join('')}</div>
-      <p class="act"><small>${when(d.t).replace('y', 'Y')}</small>${d.title}</p>
-      <div class="lev"><span>${d.from}</span><div class="bar"><i style="width:${d.a * 100}%"></i><u style="left:${d.a * 100}%"></u></div><span class="to">${d.to}</span></div>
-      <div class="saw"><div><canvas data-c="out"></canvas><b>${d.s.out} in 100</b>want a job</div><div><canvas data-c="hall"></canvas><b>${money(d.s.hall)}</b>in the town hall</div><div><canvas data-c="mood"></canvas><b>${d.s.mood} of 100</b>mood</div></div>
-      <p class="why">${d.why}</p><div class="gap"></div><p class="note">Sample leader and reason. Simulated town.</p>`
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => {
-        const i = $('.lev i', h)
-        if (i) i.style.width = d.b * 100 + '%'
-      }),
-    )
-    $$('[data-d]', h).forEach((b) => (b.onclick = () => this.jump(+b.dataset.d)))
-    for (const c of $$('.saw canvas', h)) if (c.offsetWidth) this.draw(fit(c), c.dataset.c, d, this.id)
-    this.tick()
-  },
-  jump(i) {
-    const d = decisionsOf(this.id)[i]
-    this.i = i
-    clock.t = d.t
-    this.stopAt = d.t + 26
-    if (RM) clock.t = this.stopAt
-    else clock.on = true
-    clock.dirty = true
-    this.render()
-    this.onjump?.(d)
-  },
-  tick() {
-    if (this.stopAt != null && clock.t >= this.stopAt) {
-      clock.on = false
-      this.stopAt = null
-    }
-    const d = decisionsOf(this.id)[this.i],
-      g = this.host && $('.gap', this.host)
-    if (!d || !g) return
-    if (clock.t < d.t + 1) {
-      if (g.dataset.w !== '0') {
-        g.dataset.w = 0
-        g.innerHTML = `<button class="run"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M8 4.8v14.4L19.4 12z"/></svg>Play the next half year</button>`
-        $('.run', g).onclick = () => this.jump(this.i)
-      }
-      return
-    }
-    const s = since(this.id, d.t, clock.t)
-    if (g.dataset.w === String(s.weeks)) return
-    g.dataset.w = s.weeks
-    const dl = (k) => s[k][0] - s[k][1],
-      row = (v, t, good) => `<p class="${good == null ? 'eq' : good ? 'up' : 'dn'}"><b>${v}</b><span>${t}</span></p>`,
-      dO = dl('work'),
-      dP = dl('pay'),
-      dM = dl('mood'),
-      dH = dl('hall')
-    g.innerHTML =
-      `<p class="hd">${s.weeks} week${s.weeks === 1 ? '' : 's'} later, next to fixed rules</p>` +
-      row(signNum(dO), 'in 100 have work', Math.abs(dO) < 0.5 ? null : dO > 0) +
-      row(
-        Math.abs(dP) < 0.5 ? '$0' : (dP < 0 ? '−$' : '+$') + Math.abs(dP).toFixed(0),
-        'typical weekly pay',
-        Math.abs(dP) < 0.5 ? null : dP > 0,
-      ) +
-      row(signNum(dM), 'mood, of 100', Math.abs(dM) < 0.5 ? null : dM > 0) +
-      row(signCash(dH), 'in the town hall', Math.abs(dH) < 500 ? null : dH > 0)
-  },
-}
-function choosePlace(host, cur, other, done) {
+export function choosePlace(host, cur, other, done) {
   host.innerHTML = PLACES.map(
     (p) =>
-      `<button data-p="${p.id}" class="${p.id === cur ? 'cur' : ''}" ${p.id === other ? 'disabled' : ''}>${p.name}<small>${p.rule}</small></button>`,
+      `<button data-p="${p.id}" class="${p.id === cur ? 'cur' : ''}" ${p.id === other ? 'disabled' : ''}>${esc(p.name)}<small>${esc(p.rule)}</small></button>`,
   ).join('')
   host.classList.add('on')
   const shut = () => host.classList.remove('on')
@@ -1096,80 +832,19 @@ function choosePlace(host, cur, other, done) {
   host.onclick = (e) => e.target === host && shut()
   $('button:not([disabled])', host).focus()
 }
-const ICON = {
+export const ICON = {
   back: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4l-8 8 8 8"/></svg>',
   x: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 5l14 14M19 5L5 19"/></svg>',
   down: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9l7 7 7-7"/></svg>',
 }
-const navNow = () =>
+export const navNow = (v = route.v) =>
   $$('nav a').forEach((a) => {
-    const on = a.hash === '#' + ({ place: 'places' }[route.v] || route.v)
+    const on = a.hash === '#' + ({ place: 'places' }[v] || v)
     on ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')
   })
 
-// The turning points in a place's five years, read out of its own recording.
-function moments(id, max = 13) {
-  const w = T(id).w,
-    out = [],
-    sm = (k) => w[k].map((_, i) => avg(id, k, i, 6)),
-    O = sm('out'),
-    M = sm('mood'),
-    H = w.hall,
-    Y = sm('pay'),
-    arg = (a, f, s = 10) => {
-      let b = s
-      for (let i = s; i < a.length; i++) if (f(a[i], a[b])) b = i
-      return b
-    }
-  const add = (t, big, txt, kind, imp) => out.push({ t, big, txt, kind, imp })
-  let i = arg(O, (a, b) => a < b)
-  add(i, Math.round(O[i]), 'in 100 want a job, the fewest it ever gets', 'good', 9)
-  i = arg(O, (a, b) => a > b, 20)
-  add(i, Math.round(O[i]), 'in 100 want a job, the worst it gets', 'bad', 9)
-  let drop = [0, 0]
-  for (let t = 30; t < 260; t++) {
-    const d = M[t - 26] - M[t]
-    if (d > drop[0]) drop = [d, t]
-  }
-  if (drop[0] > 6) add(drop[1], '−' + Math.round(drop[0]), 'points of mood lost in half a year', 'bad', 8)
-  let rise = [0, 0]
-  for (let t = 30; t < 260; t++) {
-    const d = M[t] - M[t - 26]
-    if (d > rise[0]) rise = [d, t]
-  }
-  if (rise[0] > 3) add(rise[1], '+' + Math.round(rise[0]), 'points of mood won back in half a year', 'good', 7)
-  const z = H.findIndex((v, t) => t > 5 && v < 0)
-  if (z > 0) add(z, '$0', 'left in the town hall. From here it owes money', 'bad', 9.5)
-  else {
-    const h = H.findIndex((v, t) => t > 5 && v < H[0] / 2)
-    if (h > 0) add(h, 'Half', "of the town hall's starting money is gone", 'bad', 6)
-  }
-  const I = w.ill,
-    iw = arg(I, (a, b) => a > b)
-  if (I[iw] >= 8) {
-    add(iw, Math.round(I[iw]), 'in 100 are too ill to work, the most it gets', 'bad', 8.6)
-    const h = I.findIndex((v, t) => t > 10 && v >= I[iw] / 2)
-    if (iw - h > 20) add(h, Math.round(I[h]), 'in 100 are now too ill to work', 'bad', 7.8)
-  }
-  i = arg(Y, (a, b) => a > b, 40)
-  add(i, money(Y[i]), 'typical weekly pay, the best it gets', 'good', 6)
-  const cl = T(id)
-    .ev.filter((e) => e[1] === 'close' && e[3] > 0)
-    .sort((a, b) => b[3] - a[3])
-    .slice(0, 6)
-  cl.forEach((e, n) => add(e[0], e[3], `jobs go as ${e[2]} closes`, 'bad', 7.5 - n * 0.6))
-  const op = T(id)
-    .ev.filter((e) => e[1] === 'open' && e[0] > 6 && e[3] > 1)
-    .sort((a, b) => b[3] - a[3])
-    .slice(0, 5)
-  op.forEach((e, n) => add(e[0], e[3], `jobs as ${e[2]} opens`, 'good', 6.5 - n * 0.7))
-  const pick = []
-  for (const m of out.sort((a, b) => b.imp - a.imp))
-    if (m.t > 6 && pick.every((p) => Math.abs(p.t - m.t) >= 13) && pick.length < max) pick.push(m)
-  return pick.sort((a, b) => a.t - b.t)
-}
 // People whose five years have the most going on, spread across the years rather than bunched together.
-const busiest = (id) =>
+export const busiest = (id) =>
   T(id)
     .hh.map((h, i) => ({
       i,

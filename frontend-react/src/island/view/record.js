@@ -1,6 +1,14 @@
 // Every rule a leader has passed, down through its years. On the left is the beach where people wait for work: one person for every ten in a hundred, and the more who wait, the wider the sand.
 // Each decision is a block that starts on the week it was made: how many were waiting, what the leader saw, and what it did. Scrolling moves time on the island.
-const Record = (() => {
+import { $, $$, clamp, clock, decisionsOf, el, fit, lerp, low_, stepOf, when, wk } from './core.js'
+import { Bot, disc, hp, rr } from './kit.js'
+import { Hall } from './hall.js'
+import { T } from './towns.js'
+import { mini } from './folk.js'
+
+export let Record = null
+export const bootRecord = () => (Record = build())
+const build = () => {
   const P = 93,
     SPAN = 26,
     ROWS = 3,
@@ -203,7 +211,7 @@ const Record = (() => {
       )
       disc(c, 16, 14, 1.9, '#0f3743')
       c.fillStyle = '#12303a'
-      c.font = '700 13px Figtree'
+      c.font = '700 13px "Figtree Variable"'
       c.textAlign = 'center'
       c.textBaseline = 'alphabetic'
       c.fillText('$', 16, 27.6)
@@ -308,7 +316,7 @@ const Record = (() => {
       )
       disc(c, 12, 11.5, 2.2, '#0f3743')
       c.fillStyle = '#12303a'
-      c.font = '700 15px Figtree'
+      c.font = '700 15px "Figtree Variable"'
       c.textAlign = 'center'
       c.textBaseline = 'alphabetic'
       c.fillText('$', 12, 27)
@@ -508,4 +516,4 @@ const Record = (() => {
     }
   }
   return { open, says, why, WORD, DRAW, SAW }
-})()
+}

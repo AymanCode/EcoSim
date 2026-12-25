@@ -1,6 +1,13 @@
 // People as small solid figures. One shape, bent at hip, knee, shoulder, elbow and neck by the graphics card, so a crowd of thousands costs one drawing.
 // Feet are planted: a foot on the ground stays where it is until it is lifted, because each step is worked out from the ground covered.
-const People = (() => {
+import { Folk } from './folk.js'
+import { GX } from './gl.js'
+import { clamp, lerp } from './core.js'
+import { hp, mixh, rnd } from './kit.js'
+
+export let People = null
+export const bootPeople = () => (People = build())
+const build = () => {
   const { gl } = GX,
     V3 = (x, y, z) => [x, y, z]
   const B = { torso: 0, head: 1, thigh: 2, shin: 3, foot: 4, arm: 5, fore: 6, hem: 7, root: 8, wheel: 9 },
@@ -1019,4 +1026,4 @@ void main(){vec3 w,n;pose(w,n);gl_Position=uVP*vec4(w,1.);}`
       return lods.map((l) => l.tris)
     },
   }
-})()
+}

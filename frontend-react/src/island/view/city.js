@@ -1,6 +1,19 @@
 // What a place becomes when it has more people than were recorded: a city. At the recorded size nothing in this file draws anything.
 // The land keeps its shape, so a border still means what it meant. Everything that stands on it gets smaller and there is far more of it.
-const City = (() => {
+import { Crowd } from './crowd.js'
+import { GONE, NOT_WORKING } from '../codes.js'
+import { GX } from './gl.js'
+import { Geo } from '../land/geo.js'
+import { Land } from './land.js'
+import { Planet } from './planet.js'
+import { T } from './towns.js'
+import { clamp, lerp } from './core.js'
+import { hp, mixh, rnd, weak, wide } from './kit.js'
+import { later } from './lease.js'
+
+export let City = null
+export const bootCity = () => (City = build())
+const build = () => {
   const { U, HALL, F0, sized, CARE, CR, PIER } = Land,
     { midY, wig, outR, TAU } = Geo,
     { gl } = GX,
@@ -181,8 +194,8 @@ const City = (() => {
       h.who.forEach((i, j) => {
         const z = I.folk[i].h,
           J = z.J[k],
-          here = J !== 253 && !z.noHome(k),
-          work = here && J < 250,
+          here = J !== GONE && !z.noHome(k),
+          work = here && J < NOT_WORKING,
           ill = here && hp(z, k) < 2,
           m = z.m[k],
           owe = z.owe[k] > 0 || z.noHome(k)
@@ -499,7 +512,7 @@ precision highp float;void main(){}`,
   // the slow first steps, taken while the list of sizes is open
   const warm = (I) => {
     make()
-    setTimeout(() => Crowd.relief(I.st, 224), 60)
+    later(() => Crowd.relief(I.st, 224), 60)
   }
 
   // ---- a shop with land enough keeps yards and sheds all over it, not one great pile by the gate. They stand on a grid that turns with its field, and come and go as the border passes.
@@ -1026,4 +1039,4 @@ precision highp float;void main(){}`,
     size,
     FH,
   }
-})()
+}

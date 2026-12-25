@@ -1,18 +1,52 @@
-// Page frame shared by the four mockups: header, bottom dock, side panel, taps. The pictures live in each page's own file.
-document.body.insertAdjacentHTML(
-  'afterbegin',
-  `<canvas id="cv"></canvas><div id="labels"></div><header><button id="back" aria-label="Back" hidden>${ICON.back}</button><h1 id="h1"></h1><div id="corner"></div></header>
-<div id="dock"><div id="say"><p></p><button id="more" hidden><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button></div><div id="key"></div><div id="ask" hidden></div><div id="tb"></div><nav aria-label="Main"><a href="#places">Places</a><a href="#compare">Compare</a><a href="#leaders">Leaders</a></nav></div><aside id="sheet"></aside><div id="pick" role="dialog" aria-label="Choose a place"></div>`,
-)
-const cv = $('#cv'),
-  labels = $('#labels'),
-  dock = $('#dock'),
-  sheet = $('#sheet'),
-  say = $('#say p'),
-  ask = $('#ask')
-const ALL = [...PLACES, ...LEADERS],
-  FID = {}
-for (const { id } of ALL) FID[id] = Object.fromEntries(T(id).firms.map((f) => [f.id, f]))
+// The page around the island: header, dock, side panel, taps and the loop.
+import {
+  $,
+  $$,
+  ICON,
+  P,
+  RM,
+  avg,
+  choosePlace,
+  clamp,
+  clock,
+  decisionsOf,
+  el,
+  esc,
+  fit,
+  folkOf,
+  go,
+  grow,
+  hv,
+  life,
+  loop,
+  mix,
+  money,
+  navNow,
+  parse,
+  plain,
+  ramp,
+  root,
+  route,
+  settle,
+  signCash,
+  since,
+  stepOf,
+  timebar,
+  when,
+  yearWeek,
+} from './core.js'
+import { Cards } from './cards.js'
+import { FID, T } from './towns.js'
+import { GONE, UNABLE } from '../codes.js'
+import { Graph } from './graph.js'
+import { Hall } from './hall.js'
+import { LEADERS, PLACES, need } from './recorded.js'
+import { frame, lease, on } from './lease.js'
+
+const page_ =
+  () => `<canvas id="cv"></canvas><div id="labels"></div><header><button id="back" aria-label="Back" hidden>${ICON.back}</button><h1 id="h1"></h1><div id="corner"></div></header>
+<div id="dock"><div id="say"><p></p><button id="more" hidden><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button></div><div id="key"></div><div id="ask" hidden></div><div id="tb"></div><nav aria-label="Main"><a href="#places">Places</a><a href="#compare">Compare</a><a href="#leaders">Leaders</a></nav></div><aside id="sheet"></aside><div id="pick" role="dialog" aria-label="Choose a place"></div>`
+export let cv, labels, dock, sheet, say, ask
 const TRADE = {
     f: ['Food', '#ef6f5c'],
     s: ['Services', '#5fa9e6'],
@@ -21,31 +55,31 @@ const TRADE = {
     p: ['Town hall jobs', '#dfb04c'],
   },
   CODE = { Food: 'f', Services: 's', Housing: 'h', Healthcare: 'c', PublicWorks: 'p' }
-const TRADES = {
+export const TRADES = {
   Food: 'food shop',
   Services: 'services',
   Housing: 'homes to rent',
   Healthcare: 'care',
   PublicWorks: 'town hall jobs',
 }
-const low = (n) => n.replace('The', 'the').replace('Fixed', 'fixed'),
+export const low = (n) => n.replace('The', 'the').replace('Fixed', 'fixed'),
   rnd = (n) => {
     const x = Math.sin(n * 127.1 + 11.7) * 43758.5453
     return x - Math.floor(x)
   }
-const saved = (h, t) => Math.max(0, hv(h, 'c', t)),
+export const saved = (h, t) => Math.max(0, hv(h, 'c', t)),
   alive = (f, k) => k >= f.from_ && k - f.from_ < f.st.length && f.z[k - f.from_] !== 'x',
   staff = (f, k) => (alive(f, k) ? f.st[k - f.from_] : 0),
   weak = (f, k) => alive(f, k) && f.z[k - f.from_] === 's'
 // Mood runs from 0 to 100. The weather uses fixed ends, so a week looks the same whatever comes later. Snow falls when a town's mood is under 40.
-const mLo = 10,
+export const mLo = 10,
   mHi = 80,
   SNOW = 0.37
-const mood01 = (id, t) => clamp((avg(id, 'mood', t) - mLo) / (mHi - mLo), 0, 1),
+export const mood01 = (id, t) => clamp((avg(id, 'mood', t) - mLo) / (mHi - mLo), 0, 1),
   glad = (id, t) => (T(id).hh.filter((h) => hv(h, 'm', t) >= 50).length / T(id).hh.length) * 100
 
-let G = fit(cv),
-  wide = innerWidth >= 900,
+export let G = null,
+  wide = false,
   app = null,
   pair = ['halden', 'verity'],
   q = '',
@@ -55,13 +89,13 @@ let G = fit(cv),
   now = 0
 const isOn = () => sheet.classList.contains('on')
 // The part of the screen the picture may use right now.
-const stage = () => ({
+export const stage = () => ({
   x0: 0,
   y0: $('header').offsetHeight * (app.under ? 0 : 1),
   x1: isOn() && wide ? G.w - 420 : G.w,
   y1: isOn() && !wide ? G.h - sheet.offsetHeight : dock.offsetTop,
 })
-const show = (html, kind = '') => {
+export const show = (html, kind = '') => {
   if (html != null) {
     sheet.innerHTML = html
     sheet.dataset.k = kind
@@ -73,7 +107,7 @@ const show = (html, kind = '') => {
   if (x) x.onclick = shut
   if (b) b.onclick = stepBack
 }
-function shut() {
+export function shut() {
   const was = sel
   sel = null
   upd = null
@@ -90,55 +124,38 @@ function shut() {
   sheet.classList.remove('on')
   dock.classList.remove('side')
 }
-const head = (a, b) =>
+export const head = (a, b) =>
   `<div class="shead">${trail.length ? `<button class="b" aria-label="Back to the last card">${ICON.back}</button>` : ''}<h2>${a}<small>${b}</small></h2><button class="x" aria-label="Close">${ICON.x}</button></div>`
 
 // Three states of health, the same on every page: 2 well, 1 poorly but able to work, 0 too ill to work.
-const hp = (h, k) => (h.J[k] === 254 || h.J[k] === 253 ? 0 : h.he[k] < 50 ? 1 : 2),
+export const hp = (h, k) => (h.J[k] === UNABLE || h.J[k] === GONE ? 0 : h.he[k] < 50 ? 1 : 2),
   SICK = '#f58fb3',
   HEALTH = ['Too ill to work', 'Poorly', 'Well']
-const sickN = (id, t) => {
+export const sickN = (id, t) => {
   const k = stepOf(t)
   let a = 0,
     b = 0
-  for (const h of globalThis.folkOf?.(id) || T(id).hh) {
+  for (const h of folkOf(id)) {
     const v = hp(h, k)
     if (!v) a++
     else if (v === 1) b++
   }
   return [a, b]
 }
-// people counted on the page: the recorded ones, times how often they are repeated in a bigger town
-const crowdOf = (id) => globalThis.folkOf?.(id) || T(id).hh,
-  said = (id, n) => Math.round(n * (globalThis.grow?.(id) || 1)).toLocaleString('en-US')
-// Share of each trade's sales, averaged over three readings. Rent is left out: every town has one landlord.
-for (const { id } of ALL) {
-  const F = T(id).firms,
-    at = (f, k) => (alive(f, k) && f.rv[k - f.from_]) || 0,
-    sum = {}
-  for (const f of F) for (let k = 0; k < STEPS; k++) (sum[f.k] ||= Array(STEPS).fill(0))[k] += at(f, k)
-  for (const f of F)
-    f.sh = Array.from({ length: STEPS }, (_, k) => {
-      let a = 0,
-        b = 0
-      for (let i = Math.max(0, k - 1); i <= Math.min(STEPS - 1, k + 1); i++) {
-        a += at(f, i)
-        b += sum[f.k][i]
-      }
-      return alive(f, k) && b ? a / b : 0
-    })
-}
-const sells = (f) => f.k === 'Food' || f.k === 'Services',
+// people counted on the page: the ones in the town, times how often they are repeated in a bigger one
+const crowdOf = folkOf,
+  said = (id, n) => Math.round(n * grow(id)).toLocaleString('en-US')
+export const sells = (f) => f.k === 'Food' || f.k === 'Services',
   share = (f, k) => (sells(f) ? f.sh[k] : 0),
   spent = (f) => (f.k === 'Food' ? 'on food' : 'on services')
-const giant = (id, k) =>
+export const giant = (id, k) =>
     T(id)
       .firms.filter((f) => sells(f) && !f.b && alive(f, k))
       .sort((a, b) => b.sh[k] - a.sh[k])[0] || null,
   GIANT = 0.3
-const warm = (id, t) => mood01(id, t),
+export const warm = (id, t) => mood01(id, t),
   TEMP = ['#4f79ad', '#8a8fa8', '#f0a44e']
-const lensSay = (id, t) => {
+export const lensSay = (id, t) => {
   const k = stepOf(t)
   if (q === 'health') {
     const [a, b] = sickN(id, t)
@@ -157,7 +174,7 @@ const lensSay = (id, t) => {
   return ''
 }
 // What is most worth saying about a town right now: a giant, then a health crisis, then whatever the page says.
-const headline = (id, t, alt) => {
+export const headline = (id, t, alt) => {
   const k = stepOf(t),
     g = giant(id, k),
     [a, b] = sickN(id, t)
@@ -167,49 +184,14 @@ const headline = (id, t, alt) => {
       ? `<b>${said(id, a + b)}</b>of ${said(id, crowdOf(id).length)} in poor health`
       : alt
 }
-const LENS = [
+export const LENS = [
   ['all', 'All'],
   ['health', 'Health'],
   ['biz', 'Business'],
   ['mood', 'Mood'],
 ]
 
-// A small person. Well: upright. Poorly: bent forward and pale. Too ill: lying down under a pink blanket.
-const COATS = { w: '#ffe2b8', l: '#b9d2ff', o: '#f0b3ca', x: '#f0b3ca' },
-  SKIN = ['#f3c9a4', '#d9a27a', '#a86f4c', '#7b4d36']
-function mini(c, x, y, z, h, k, step, col) {
-  const v = hp(h, k),
-    coat = col || (h.s[k] === 'w' ? TRADE[h.sec[k]]?.[1] : null) || COATS[h.s[k]],
-    skin = SKIN[h.id % 4]
-  c.save()
-  c.translate(x, y)
-  if (!v) {
-    rr(c, -z * 0.55, -z * 0.24, z * 1.1, z * 0.16, z * 0.04, '#e9e3d6')
-    rr(c, -z * 0.55, -z * 0.42, z * 0.1, z * 0.42, z * 0.03, '#cbb79a')
-    rr(c, z * 0.47, -z * 0.3, z * 0.08, z * 0.3, z * 0.03, '#cbb79a')
-    disc(c, -z * 0.33, -z * 0.36, z * 0.13, skin)
-    rr(c, -z * 0.22, -z * 0.42, z * 0.7, z * 0.22, z * 0.08, SICK)
-    c.restore()
-    return
-  }
-  const b = RM ? 0 : Math.abs(Math.sin(step)) * z * 0.06,
-    a = v === 1 ? 0.3 : 0
-  c.fillStyle = 'rgba(8,10,16,.55)'
-  const sw = RM ? 0 : Math.sin(step) * z * 0.1
-  c.fillRect(-z * 0.12 + sw * 0.5, -z * 0.2, z * 0.09, z * 0.2)
-  c.fillRect(z * 0.03 - sw * 0.5, -z * 0.2, z * 0.09, z * 0.2)
-  c.translate(0, -z * 0.15 - b)
-  c.rotate(a)
-  rr(c, -z * 0.17, -z * 0.5, z * 0.34, z * 0.52, z * 0.13, v === 1 ? mixh(coat, SICK, 0.45) : coat)
-  disc(c, z * 0.01, -z * 0.64, z * 0.155, skin)
-  c.fillStyle = HAIR[(h.id * 7) % 5]
-  c.beginPath()
-  c.arc(z * 0.01, -z * 0.665, z * 0.16, Math.PI, 0)
-  c.fill()
-  c.restore()
-}
-const HAIR = ['#2d2323', '#5a3a28', '#8c5a34', '#1f1c22', '#b9b2ac'],
-  _mx = {},
+export const _mx = {},
   mixh = (a, b, u) =>
     (_mx[a + b + u] ||=
       '#' +
@@ -218,10 +200,10 @@ const HAIR = ['#2d2323', '#5a3a28', '#8c5a34', '#1f1c22', '#b9b2ac'],
         .map((n) => (+n).toString(16).padStart(2, '0'))
         .join(''))
 
-const moodWord = (v) => (v >= 60 ? 'High' : v >= 40 ? 'Fair' : v >= 12 ? 'Low' : 'Very low'),
+export const moodWord = (v) => (v >= 60 ? 'High' : v >= 40 ? 'Fair' : v >= 12 ? 'Low' : 'Very low'),
   coinWord = (v) => money(v)
-let upd = null // refreshes the open card without rebuilding it, so a drag on the strip never breaks
-const story = (h, id, t) => {
+export let upd = null // refreshes the open card without rebuilding it, so a drag on the strip never breaks
+export const story = (h, id, t) => {
   const k = stepOf(t),
     R_ = life(h),
     i = R_.findIndex((r) => k >= r.a && k < r.b),
@@ -253,7 +235,7 @@ const story = (h, id, t) => {
 const trail = []
 let ran = false
 const card = () => sel && Cards.open(sel)
-function dig(z) {
+export function dig(z) {
   if (sel) trail.push({ sel, ...(app.was?.() || {}) })
   else {
     trail.length = 0
@@ -274,7 +256,7 @@ function stepBack() {
 }
 
 // A decision as people read it: the rule, what it was, what it is now. Two changes make two rows.
-const Decide = {
+export const Decide = {
   rows: (d, id, t) =>
     d.kept
       ? '<p class="act">No rule changed</p>'
@@ -290,14 +272,12 @@ const Decide = {
       })
   },
   slide(host) {
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => $$('.lev i', host).forEach((i) => (i.style.width = i.dataset.to + '%'))),
-    )
+    frame(() => frame(() => $$('.lev i', host).forEach((i) => (i.style.width = i.dataset.to + '%'))))
   },
 }
 
 // The AI leader: a small robot with a mayor's chain, and its words in a bubble that fills in as it writes. Nobody should mistake them for ours.
-const HEARD = ['The AI leader, in short', 'The AI leader wrote'],
+export const HEARD = ['The AI leader, in short', 'The AI leader wrote'],
   Bot = {
     draw(c, x, y, z, talk = 0, blink = 0) {
       c.save()
@@ -344,7 +324,7 @@ const HEARD = ['The AI leader, in short', 'The AI leader wrote'],
       if (!box) return
       const p = $('.why', box),
         all = box.getAttribute('aria-expanded') === 'true',
-        s = all ? d.why : d.brief,
+        s = plain(all ? d.why : d.brief),
         t0 = performance.now(),
         run = (p.run_ = {}),
         g = (box.g_ ||= fit($('.bot', box)))
@@ -374,9 +354,9 @@ const HEARD = ['The AI leader, in short', 'The AI leader wrote'],
         const u = clamp((t - t0) / ms, 0, 1)
         at(Math.round(s.length * u))
         face(u < 1 ? (t - t0) / 1000 + 0.01 : 0, 0)
-        if (u < 1) requestAnimationFrame(step)
+        if (u < 1) frame(step)
       }
-      requestAnimationFrame(step)
+      frame(step)
     },
   }
 
@@ -469,7 +449,7 @@ const Lead = {
   },
 }
 
-function drawAsk() {
+export function drawAsk() {
   const Q = app.asks?.[route.v === 'leaders' && route.a ? 'leader' : route.v]
   ask.hidden = !Q
   if (!Q) return
@@ -495,7 +475,7 @@ function drawAsk() {
   )
 }
 // Labels are placed by the page: { x, y, w, html, go, cls, hit, aria }.
-function relabel() {
+export function relabel() {
   labels.innerHTML = ''
   for (const l of app.labels(stage()) || []) {
     const n = el(l.go ? 'button' : 'div', l.cls || '', l.html)
@@ -521,7 +501,7 @@ const VERB = {
 const one = (s) =>
   (s || '').replace(/(<b[^>]*>1<\/b>)((?:more |fewer )?)people (\w+)/, (m, b, a, v) => `${b}${a}person ${VERB[v] || v}`)
 let _w = null
-function words(force) {
+export function words(force) {
   const key = Math.floor(clock.t) + '|' + (app.beat?.() ?? '')
   if (!force && key === _w) return
   _w = key
@@ -547,7 +527,7 @@ function words(force) {
     say.onclick = mo[1]
   } else say.onclick = null
 }
-const swap = (i) => ({
+export const swap = (i) => ({
   go: () =>
     choosePlace($('#pick'), pair[i], pair[1 - i], (p) => {
       pair[i] = p
@@ -560,9 +540,6 @@ const swap = (i) => ({
 function view() {
   const v = route.v
   settle(labels)
-  if (v === 'compare' && route.a)
-    pair = [route.a, route.b && route.b !== route.a ? route.b : PLACES.find((p) => p.id !== route.a).id]
-  if (v === 'leaders' && route.a && !P(route.a)) return go('leaders')
   sel = null
   upd = null
   trail.length = 0
@@ -573,9 +550,9 @@ function view() {
   clock.speed = v === 'place' ? 3 : v === 'leaders' && route.a ? 5 : 3
   $('#back').hidden = !(v === 'place' || (v === 'leaders' && route.a))
   const h = app.title(v, route.a)
-  $('#h1').innerHTML = h ? `${h[0]}${h[1] ? `<small>${h[1]}</small>` : ''}` : ''
+  $('#h1').innerHTML = h ? `${esc(h[0])}${h[1] ? `<small>${esc(h[1])}</small>` : ''}` : ''
   $('header').style.visibility = h ? '' : 'hidden'
-  document.body.dataset.v = v + (route.a && v === 'leaders' ? '1' : '')
+  root.dataset.v = v + (route.a && v === 'leaders' ? '1' : '')
   drawAsk()
   if (v === 'leaders' && route.a) Lead.open()
   app.view?.()
@@ -586,7 +563,7 @@ function view() {
   )
 }
 
-let grab = null
+export let grab = null
 const same = (a, b) => ['h', 'f', 'id', 'hall', 'beach', 'care', 'tents', 'home', 'town'].every((k) => a[k] === b[k])
 function pointers() {
   cv.addEventListener('pointerdown', (e) => {
@@ -625,7 +602,7 @@ function pointers() {
   }
   cv.addEventListener('pointerup', up)
   cv.addEventListener('pointercancel', up)
-  addEventListener('keydown', (e) => {
+  on(window, 'keydown', (e) => {
     if (e.key !== 'Escape') return
     if ($('#pick').classList.contains('on')) $('#pick').classList.remove('on')
     else if (trail.length) stepBack()
@@ -633,21 +610,80 @@ function pointers() {
     else if (!$('#back').hidden) $('#back').click()
   })
 }
-function start(a) {
+// Which towns an address shows.
+export const shows = (r) =>
+  r.v === 'place'
+    ? [r.a]
+    : r.v === 'compare'
+      ? pairOf(r)
+      : r.v === 'leaders'
+        ? r.a
+          ? [...new Set([r.a, 'L_fixed'])]
+          : LEADERS.map((p) => p.id)
+        : PLACES.map((p) => p.id)
+const pairOf = (r) => (r.a ? [r.a, r.b && r.b !== r.a ? r.b : PLACES.find((p) => p.id !== r.a).id] : pair)
+let going = 0, // counts the addresses asked for, so a slow town never takes over from a later choice
+  seen_ = false
+// Goes to the address: at once when its towns are here, or as soon as they are.
+function arrive(then) {
+  const n = { a: null, b: null, ...parse() }
+  if (n.v === 'leaders' && n.a && !P(n.a)) return go('leaders')
+  const turn = ++going,
+    { signal } = lease,
+    ids = shows(n),
+    open = () => {
+      Object.assign(route, n)
+      if (n.v === 'compare') pair = ids
+      clock.watch(ids)
+      seen_ = true
+      view()
+      then?.()
+    }
+  navNow(n.v)
+  if (ids.every((id) => T(id))) return open()
+  return Promise.all(ids.map(need)).then(
+    () => !signal.aborted && turn === going && open(),
+    (e) => {
+      if (signal.aborted || turn !== going) return
+      console.error(e)
+      lost(() => arrive(then))
+    },
+  )
+}
+// A town that could not be fetched: say so, and offer to try again.
+function lost(again) {
+  const n = el('div', 'lost', '<p>This island could not be loaded.</p><button class="go">Try again</button>')
+  $('.lost')?.remove()
+  $('button', n).onclick = () => {
+    n.remove()
+    again()
+  }
+  root.append(n)
+}
+export function start(ready, a) {
   app = a
   tb = timebar($('#tb'))
   $('#back').onclick = () => go(route.v === 'leaders' ? 'leaders' : 'places')
   clock.t = clock.live
   pointers()
-  onRoute(view)
-  if (!RM && route.v === 'places') clock.on = true
-  addEventListener('resize', () => {
+  const first = () => {
+    if (!RM && route.v === 'places') clock.on = true
+    run()
+    ready?.()
+  }
+  on(window, 'hashchange', () => arrive())
+  on(window, 'resize', () => {
     G = fit(cv)
     wide = innerWidth >= 900
     app.resize?.()
-    view()
+    if (seen_) view()
   })
-  document.fonts?.ready.then(() => relabel())
+  const { signal } = lease
+  document.fonts?.ready.then(() => !signal.aborted && seen_ && relabel())
+  arrive(first)
+}
+// Draws the first frame and every one after it, until the view closes.
+function run() {
   let sk = '',
     cw = -1,
     cw_ = null,
@@ -676,29 +712,62 @@ function start(a) {
       tn = lead ? Math.round(warm(lead, clock.t) * 14) : -1
     if (tn !== tone_) {
       tone_ = tn
-      const rs = document.documentElement.style
+      const rs = root.style
       for (const [n, v] of Object.entries(app.tones || {}))
         lead ? rs.setProperty(n, ramp(v, tn / 14)) : rs.removeProperty(n)
     }
   })
-  window.__eco = {
-    clock,
-    go,
-    stage,
-    get hits() {
-      return app.hits ? app.hits() : hits
-    },
-    dig,
-    get trail() {
-      return trail
-    },
-    get sel() {
-      return sel
-    },
-  }
+}
+// What the checks may look at and press.
+export const eco = {
+  clock,
+  go,
+  stage,
+  get hits() {
+    return app.hits ? app.hits() : hits
+  },
+  dig,
+  get trail() {
+    return trail
+  },
+  get sel() {
+    return sel
+  },
+}
+// Lets the other files change what is kept here. Reading it needs no detour.
+export const page = {
+  set sel(v) {
+    sel = v
+  },
+  set upd(v) {
+    upd = v
+  },
+  set q(v) {
+    q = v
+  },
+}
+// Puts the page in place and starts from nothing.
+export function bootKit() {
+  root.insertAdjacentHTML('afterbegin', page_())
+  cv = $('#cv')
+  labels = $('#labels')
+  dock = $('#dock')
+  sheet = $('#sheet')
+  say = $('#say p')
+  ask = $('#ask')
+  G = fit(cv)
+  wide = innerWidth >= 900
+  app = sel = upd = tb = grab = _w = null
+  pair = ['halden', 'verity']
+  q = ''
+  hits = []
+  now = going = 0
+  ran = seen_ = false
+  trail.length = 0
+  Object.assign(Lead, { i: 0, stop: null, key: '', seen: 0 })
 }
 // Small shared drawing helpers.
-const rr = (c, x, y, w, h, r, col) => {
+export const rr = (c, x, y, w, h, r, col) => {
   c.beginPath()
   c.roundRect(x, y, w, h, r.map ? r : Math.min(r, Math.abs(w) / 2, Math.abs(h) / 2))
   if (col) {
@@ -706,7 +775,7 @@ const rr = (c, x, y, w, h, r, col) => {
     c.fill()
   }
 }
-const disc = (c, x, y, r, col) => {
+export const disc = (c, x, y, r, col) => {
   c.beginPath()
   c.arc(x, y, Math.max(0, r), 0, 7)
   if (col) {
@@ -714,4 +783,4 @@ const disc = (c, x, y, r, col) => {
     c.fill()
   }
 }
-const near = (a, b, dt, k = 6) => (RM ? b : a + (b - a) * (1 - Math.exp(-dt * k)))
+export const near = (a, b, dt, k = 6) => (RM ? b : a + (b - a) * (1 - Math.exp(-dt * k)))

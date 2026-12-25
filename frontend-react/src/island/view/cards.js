@@ -1,5 +1,56 @@
 // What opens when you touch something. Each thing answers for itself: a shop, a shop that closed, a person, a home, the beach, the care garden, the tents, the town hall.
-const Cards = (() => {
+import {
+  $,
+  $$,
+  P,
+  avg,
+  busiest,
+  clock,
+  doing,
+  el,
+  fit,
+  folkOf,
+  grow,
+  hv,
+  money,
+  route,
+  stepOf,
+  when,
+  yearWeek,
+} from './core.js'
+import { FID, T } from './towns.js'
+import { Folk } from './folk.js'
+import { GONE, LOOKING, NOT_WORKING, UNABLE } from '../codes.js'
+import { Graph } from './graph.js'
+import {
+  HEALTH,
+  SICK,
+  TRADES,
+  alive,
+  app,
+  dig,
+  head,
+  hp,
+  moodWord,
+  page,
+  saved,
+  sel,
+  sells,
+  sheet,
+  show,
+  spent,
+  staff,
+  story,
+  upd,
+  wide,
+} from './kit.js'
+import { Hall } from './hall.js'
+import { Isle } from './isle.js'
+import { PLACES } from './recorded.js'
+
+export let Cards = null
+export const bootCards = () => (Cards = build())
+const build = () => {
   const N = (id) => T(id).hh.length,
     all_ = (id) => Math.round(folkOf(id).length * grow(id)).toLocaleString('en-US'),
     many_ = (id, n) => Math.round(n * grow(id)),
@@ -97,7 +148,7 @@ const Cards = (() => {
       tick = reel(),
       bi = $('.in', sheet)
     Graph.hands(cv_, g, `${h.name}, week by week`)
-    upd = () => {
+    page.upd = () => {
       const t = clock.t,
         k = stepOf(t),
         f = FID[id][h.j[k]],
@@ -107,7 +158,7 @@ const Cards = (() => {
       tick()
       const text = `${Math.floor(h.age + k / 13)}, ${v && f ? `works at ${f.n}` : doing(h, t)}${h.noHome(k) ? ', no home' : ''}`
       if (sub.textContent !== text) sub.textContent = text
-      const paid = h.J[k] < 250,
+      const paid = h.J[k] < NOT_WORKING,
         W = [money(sv), v ? HEALTH[v] : 'Too ill', moodWord(m), paid ? money(h.pay[k]) : 'No job']
       if (S4.hidden === paid) S4.hidden = !paid
       W.forEach((w, i) => {
@@ -135,7 +186,7 @@ const Cards = (() => {
     $('.nx', sheet).onclick = () => {
       const L = busiest(id),
         i = L.indexOf(h.i)
-      sel = { h: T(id).hh[L[(i + 1) % L.length]], id }
+      page.sel = { h: T(id).hh[L[(i + 1) % L.length]], id }
       app.select?.()
       person()
     }
@@ -145,7 +196,7 @@ const Cards = (() => {
   // What the simulator reports for every shop, every week: its share of sales, its price, its cash and profit, its staff. One graph, and words to switch it.
   let view_ = 'sales'
   const val = (f, key, k) => (alive(f, k) ? f[key][k - f.from_] : 0),
-    series_ = (fn) => Array.from({ length: STEPS }, (_, k) => fn(k)),
+    series_ = (id, fn) => Array.from({ length: T(id).steps }, (_, k) => fn(k)),
     cents = (v) => '$' + (v >= 100 ? Math.round(v) : v.toFixed(2)),
     count_ = (v) => Math.round(v).toLocaleString('en-US'),
     kinds = (f) => (f.k === 'Food' ? 'food shop' : 'service shop')
@@ -155,7 +206,7 @@ const Cards = (() => {
       near_ = T(id).firms.filter((z) => z !== f && z.k === f.k),
       old =
         S &&
-        series_((k) => {
+        series_(id, (k) => {
           let a = 0,
             b = 0
           for (const z of near_)
@@ -177,7 +228,7 @@ const Cards = (() => {
     if (f.k !== 'PublicWorks')
       V.price = {
         n: f.k === 'Housing' ? 'Rent' : 'Price',
-        s: series_((k) => val(f, 'pr', k)),
+        s: series_(id, (k) => val(f, 'pr', k)),
         unit: cents,
         others: old || null,
         big: (k) => cents(val(f, 'pr', k)),
@@ -192,7 +243,7 @@ const Cards = (() => {
       }
     V.cash = {
       n: 'Cash',
-      s: series_((k) => val(f, 'cash', k) * m_),
+      s: series_(id, (k) => val(f, 'cash', k) * m_),
       unit: money,
       big: (k) => money(val(f, 'cash', k) * m_),
       say: (k) => {
@@ -202,7 +253,7 @@ const Cards = (() => {
     }
     V.staff = {
       n: 'Staff',
-      s: series_((k) => many_(id, staff(f, k))),
+      s: series_(id, (k) => many_(id, staff(f, k))),
       unit: count_,
       big: (k) => count_(many_(id, staff(f, k))),
       say: (k) =>
@@ -313,7 +364,7 @@ const Cards = (() => {
         g = fit(cv_),
         tick = reel(),
         line_ = Graph.bright(col),
-        last = Math.min(end, STEPS - 1),
+        last = Math.min(end, T(id).steps - 1),
         parts = S ? split100(f, id) : null,
         fl = $('.flow', sheet),
         tall_ = cv_.offsetHeight,
@@ -330,7 +381,7 @@ const Cards = (() => {
           from: f.from_,
           to: last,
           start: f.from_ > 3 ? f.from_ : null,
-          end: end < STEPS - 1 ? end : null,
+          end: end < T(id).steps - 1 ? end : null,
         }
       g.canPeek = true
       Graph.hands(cv_, g, `${f.n}, week by week`)
@@ -338,7 +389,7 @@ const Cards = (() => {
       const put = (n, s) => {
         if (n.innerHTML !== s) n.innerHTML = s
       }
-      upd = () => {
+      page.upd = () => {
         const t = clock.t,
           k = stepOf(t),
           on = alive(f, k)
@@ -350,7 +401,7 @@ const Cards = (() => {
         Graph.line(g, v.s, t, { ...base, ...v, key })
         Graph.spoken(cv_, t, on ? `${v.n} ${v.unit(v.s[k])}` : 'Not open')
         if (key === 'sales') parts?.(t)
-        const team = T(id).hh.filter((h) => h.J[k] < 250 && h.P.firms[h.J[k]] === f)
+        const team = T(id).hh.filter((h) => h.J[k] < NOT_WORKING && h.P.firms[h.J[k]] === f)
         if (on) {
           const j = k - f.from_,
             text = `${TRADES[f.k] || 'shop'}${{ s: ', struggling', g: ', hiring' }[f.z[j]] || ''}${S ? `. Sold ${money(val(f, 'rv', k) * grow(id))} last week` : ''}`
@@ -376,14 +427,16 @@ const Cards = (() => {
         } else {
           put(sub, `Closed ${dated(end + 1)}`)
           let a = end
-          const at = (z) => T(id).hh.filter((h) => h.J[z] < 250 && h.P.firms[h.J[z]] === f)
+          const at = (z) => T(id).hh.filter((h) => h.J[z] < NOT_WORKING && h.P.firms[h.J[z]] === f)
           let men = at(a)
           while (!men.length && a > f.from_) men = at(--a)
           put(B, S ? '$' + Math.round(Math.max(...f.sh) * 100) : '')
           put(X, `of every $100 spent ${spent(f)}, at its best`)
           const G_ = { work: [], beach: [], ill: [], gone: [] }
           men.forEach((h) =>
-            G_[h.J[k] < 250 ? 'work' : h.J[k] === 255 ? 'beach' : h.J[k] === 254 ? 'ill' : 'gone'].push(h),
+            G_[h.J[k] < NOT_WORKING ? 'work' : h.J[k] === LOOKING ? 'beach' : h.J[k] === UNABLE ? 'ill' : 'gone'].push(
+              h,
+            ),
           )
           const n = men.length,
             bits = [
@@ -397,11 +450,11 @@ const Cards = (() => {
             : ''
           put(cap, '')
           faces(crew, men, id, (h, k) =>
-            h.J[k] < 250
+            h.J[k] < NOT_WORKING
               ? h.P.firms[h.J[k]].n.split(' ')[0]
-              : h.J[k] === 255
+              : h.J[k] === LOOKING
                 ? 'no job'
-                : h.J[k] === 254
+                : h.J[k] === UNABLE
                   ? 'ill'
                   : 'left',
           )
@@ -414,7 +467,7 @@ const Cards = (() => {
 
   // the whole town, one thing at a time, with the same week in the other places under it
   let town_ = 'jobs'
-  const month = (id, key) => ((month.c ||= {})[id + key] ||= series_((k) => avg(id, key, weekOf(k))))
+  const month = (id, key) => ((month.c ||= {})[id + key] ||= series_(id, (k) => avg(id, key, weekOf(k))))
   const TOWN = {
     jobs: {
       n: 'Jobs',
@@ -468,7 +521,7 @@ const Cards = (() => {
       rows = $$('.cmp div', sheet)
     g.canPeek = true
     Graph.hands(cv_, g, `${P(id).name}, week by week`)
-    upd = () => {
+    page.upd = () => {
       const t = clock.t,
         o = TOWN[town_],
         s = month(id, o.w),
@@ -509,7 +562,7 @@ const Cards = (() => {
       cv_ = $('.his', sheet),
       g = fit(cv_),
       tick = reel(),
-      series = Array.from({ length: STEPS }, (_, k) =>
+      series = Array.from({ length: T(id).steps }, (_, k) =>
         many_(
           id,
           folkOf(id).reduce((n, h) => n + (o.in(h, k) ? 1 : 0), 0),
@@ -519,7 +572,7 @@ const Cards = (() => {
     g.canPeek = true
     Graph.hands(cv_, g, `${o.title}, week by week`)
     let was = -1
-    upd = () => {
+    page.upd = () => {
       const t = clock.t,
         k = stepOf(t)
       tick()
@@ -543,7 +596,7 @@ const Cards = (() => {
     group({
       title: 'Waiting for work',
       col: '#fdf0cf',
-      in: (h, k) => h.J[k] === 255,
+      in: (h, k) => h.J[k] === LOOKING,
       text: (L) => `of ${all_(id)} want a job`,
       sub: () => 'On the beach',
       cap: (L, k, W) =>
@@ -555,7 +608,7 @@ const Cards = (() => {
     group({
       title: 'Care garden',
       col: SICK,
-      in: (h, k) => h.J[k] === 254,
+      in: (h, k) => h.J[k] === UNABLE,
       text: (L) => `of ${all_(id)} too ill to work`,
       sub: (k) => {
         const F = T(id).firms.filter((f) => f.k === 'Healthcare' && alive(f, k)),
@@ -569,7 +622,7 @@ const Cards = (() => {
         const n = many_(
           id,
           folkOf(id)
-            .filter((h) => h.J[k] < 254 || h.J[k] === 255)
+            .filter((h) => h.J[k] < NOT_WORKING || h.J[k] === LOOKING)
             .filter((h) => h.he[k] < 50).length,
         )
         return `${count_(n)} more ${n === 1 ? 'is' : 'are'} poorly but up`
@@ -583,8 +636,8 @@ const Cards = (() => {
       text: () => `of ${all_(id)} have no home`,
       sub: () => 'Tents by the river',
       cap: (L, k) => {
-        const n = many_(id, L.filter((h) => h.J[k] < 250).length),
-          z = many_(id, L.filter((h) => h.J[k] === 254).length)
+        const n = many_(id, L.filter((h) => h.J[k] < NOT_WORKING).length),
+          z = many_(id, L.filter((h) => h.J[k] === UNABLE).length)
         return [
           n ? `${count_(n)} ${n === 1 ? 'has' : 'have'} a job` : L.length ? 'Nobody has a job' : '',
           z ? `${count_(z)} too ill to work` : '',
@@ -595,7 +648,7 @@ const Cards = (() => {
     })
   function home() {
     const { home: i, id } = sel,
-      I = __i.isl[id],
+      I = Isle.isl[id],
       all = () =>
         I.folk
           .filter(
@@ -603,14 +656,14 @@ const Cards = (() => {
               p.home === i &&
               p.i < Math.max(I.n, N(id)) &&
               !p.h.noHome(stepOf(clock.t)) &&
-              p.h.J[stepOf(clock.t)] !== 253,
+              p.h.J[stepOf(clock.t)] !== GONE,
           )
           .map((p) => p.h)
     frame_('A home', `<p class="cut"><b></b><span></span></p><p class="cap"></p><div class="crew"></div>`)
     const B = $('.cut b', sheet),
       X = $('.cut span', sheet),
       crew = $('.crew', sheet)
-    upd = () => {
+    page.upd = () => {
       const L = all(),
         k = stepOf(clock.t),
         rent = mid_(L.map((h) => h.rent).sort((a, b) => a - b))
@@ -619,7 +672,9 @@ const Cards = (() => {
       X.textContent = L.length === 1 ? 'household here' : 'households here'
       const l = L.filter((h) => h.late(k)).length
       $('.cap', sheet).textContent = l ? `${l} behind on rent` : L.length ? 'Nobody is behind on rent' : ''
-      faces(crew, [...new Set(L)], id, (h, k) => (h.J[k] < 250 ? 'in work' : h.J[k] === 255 ? 'no job' : 'ill'))
+      faces(crew, [...new Set(L)], id, (h, k) =>
+        h.J[k] < NOT_WORKING ? 'in work' : h.J[k] === LOOKING ? 'no job' : 'ill',
+      )
     }
     upd()
   }
@@ -641,4 +696,4 @@ const Cards = (() => {
                     ? home()
                     : Hall.open(),
   }
-})()
+}

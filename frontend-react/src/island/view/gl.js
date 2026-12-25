@@ -1,9 +1,19 @@
 // One small 3D painter shared by Small worlds and Whose land. No library: WebGL2, a handful of unit shapes, soft sun shadows.
-const GX = (() => {
+import { RM, root } from './core.js'
+import { cv, now } from './kit.js'
+import { onClose } from './lease.js'
+
+export let GX = null
+export const bootGX = () => (GX = build())
+const build = () => {
   const canvas = document.createElement('canvas')
   canvas.id = 'gl'
   canvas.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none'
   cv.before(canvas)
+  onClose(() => {
+    gl?.getExtension('WEBGL_lose_context')?.loseContext()
+    canvas.remove()
+  })
   const gl = canvas.getContext('webgl2', {
     alpha: true,
     antialias: true,
@@ -11,7 +21,7 @@ const GX = (() => {
     powerPreference: 'high-performance',
   })
   if (!gl) {
-    document.body.insertAdjacentHTML(
+    root.insertAdjacentHTML(
       'beforeend',
       '<p style="position:fixed;inset:0;margin:0;padding:24px;display:grid;place-content:center;text-align:center;font-size:19px;line-height:1.4;z-index:9;background:var(--bg)">This one is drawn in 3D, and 3D is turned off in this browser. Another browser should show it.</p>',
     )
@@ -1012,4 +1022,4 @@ precision highp float;layout(location=0)in vec3 aP;out vec2 vQ;void main(){vQ=ve
     slerp,
     tf,
   }
-})()
+}

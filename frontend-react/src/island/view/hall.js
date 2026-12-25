@@ -1,6 +1,60 @@
 // The town hall. One building that answers five questions: its money, its leader, who holds the savings, who is losing their home, and what happened this week.
 // Each question has its own picture in the card and its own place on the island: the strongroom, the notice board, the gold over the roofs, the red notices on the doors, the whole island.
-const Hall = (() => {
+import {
+  $,
+  $$,
+  FIRST,
+  ICON,
+  RM,
+  clamp,
+  clock,
+  decisionsOf,
+  el,
+  fit,
+  grow,
+  lerp,
+  money,
+  rulesOf,
+  stepF,
+  stepOf,
+  when,
+  wk,
+} from './core.js'
+import {
+  Bot,
+  Decide,
+  SICK,
+  alive,
+  app,
+  dig,
+  disc,
+  head,
+  hp,
+  mixh,
+  near,
+  now,
+  page,
+  rnd,
+  rr,
+  sel,
+  sells,
+  sheet,
+  show,
+  staff,
+  upd,
+  wide,
+} from './kit.js'
+import { FID, T } from './towns.js'
+import { Folk } from './folk.js'
+import { GX } from './gl.js'
+import { Geo } from '../land/geo.js'
+import { Graph } from './graph.js'
+import { Land } from './land.js'
+import { Record } from './record.js'
+
+export let Hall = null
+export const bootHall = () => (Hall = build())
+const build = () => {
   const { U, HALL, lands } = Land,
     { midY } = Geo,
     { add, mul } = GX,
@@ -24,7 +78,7 @@ const Hall = (() => {
     keep = false // Leader shows the whole list, or one decision out of it
   const N = (id) => T(id).hh.length,
     num = (v) => Math.round(v).toLocaleString('en-US'),
-    wkOf = (t) => clamp(Math.floor(t), 0, LAST),
+    wkOf = (t) => clamp(Math.floor(t), 0, clock.last),
     put_ = (n, s) => {
       if (n.innerHTML !== s) n.innerHTML = s
     }
@@ -153,7 +207,7 @@ const Hall = (() => {
     c.fillStyle = '#4a2c22'
     c.fill()
   }
-  const words = (c, s, x, y, col = INK, font = '600 15px Figtree', al = 'left') => {
+  const words = (c, s, x, y, col = INK, font = '600 15px "Figtree Variable"', al = 'left') => {
     c.font = font
     c.textAlign = al
     c.textBaseline = 'alphabetic'
@@ -206,7 +260,7 @@ const Hall = (() => {
   const listing = (id) => tab === 'leader' && list && decisionsOf(id).some((d) => d.t <= clock.live)
   function fill() {
     sheet.toggleAttribute('data-list', listing(sel.id))
-    upd = CARD[tab](sel.id, $('#ask5'))
+    page.upd = CARD[tab](sel.id, $('#ask5'))
     upd()
   }
   const PLAY = `<button class="pl" aria-label="Play their years"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path d=""/></svg></button>`,
@@ -229,7 +283,7 @@ const Hall = (() => {
       }
     }
   }
-  const months = (fn) => Array.from({ length: STEPS }, (_, k) => fn(Math.max(0, k * 4 - 1), k))
+  const months = (id, fn) => Array.from({ length: T(id).steps }, (_, k) => fn(Math.max(0, k * 4 - 1), k))
   const line_ = (cv_, label) => {
     const g = fit(cv_)
     g.canPeek = true
@@ -241,7 +295,7 @@ const Hall = (() => {
     // Money: how much there is, how long it lasts, and a coin for every so many dollars in and out. The two rows share one scale, so the longer row is the answer.
     money(id, host) {
       const H = T(id).w.hall,
-        S = months((w) => H[w] * grow(id)),
+        S = months(id, (w) => H[w] * grow(id)),
         top = Math.max(
           ...[...Array(15)].map((_, i) => budget(id, FIRST + 14 + i * 8)).map((b) => Math.max(b.in, b.out)),
         ),
@@ -308,7 +362,7 @@ const Hall = (() => {
         const L = D.filter((d) => d.t <= clock.live || d.i === pick),
           i = pick ?? D.filter((d) => d.t <= clock.t).length - 1,
           d = L[i],
-          end = Math.min(clock.live, L[i + 1]?.t ?? LAST),
+          end = Math.min(clock.live, L[i + 1]?.t ?? clock.last),
           t = !d ? 0 : Math.max(d.t, pick != null && L[i + 1] ? end : clock.t),
           k_ = [i, L.length, Math.floor(t)].join()
         if (k_ === key) return
@@ -388,7 +442,7 @@ const Hall = (() => {
 
     // Savings: ten people, $100 between them
     savings(id, host) {
-      const S = months((w, k) => T(id).w.top[w] / 100)
+      const S = months(id, (w, k) => T(id).w.top[w] / 100)
       host.innerHTML = `${lead('$100 saved, among ten people')}<canvas class="heap"></canvas><div class="tri"><p><b></b>5 people</p><p><b></b>4 people</p><p class="top"><b></b>1 person</p></div><div class="real"><p>What each really has</p><div><b></b><b></b><b></b></div></div>${plot('The richest one’s part')}`
       const C = fit($('.heap', host)),
         V = $$('.tri b', host),
@@ -447,7 +501,7 @@ const Hall = (() => {
     // Rent: the way down, one step at a time
     rent(id, host) {
       const M_ = grow(id),
-        S = months((w) => Math.round(sum(id, 'out', w) * M_))
+        S = months(id, (w) => Math.round(sum(id, 'out', w) * M_))
       host.innerHTML = `${lead('How a home is lost')}<div class="down"><canvas></canvas><div>${['paid up', 'behind', 'lost this month', 'no home'].map((w) => `<p><b></b>${w}</p>`).join('')}</div></div>${plot('Homes lost each month')}`
       const C = fit($('.down canvas', host)),
         V = $$('.down b', host),
@@ -508,7 +562,7 @@ const Hall = (() => {
           c.strokeStyle = INK
           c.lineWidth = 2
           c.lineCap = c.lineJoin = 'round'
-          words(c, s, (a + b) / 2 + 3, y - 6, INK, '600 16px Figtree', 'center')
+          words(c, s, (a + b) / 2 + 3, y - 6, INK, '600 16px "Figtree Variable"', 'center')
           c.beginPath()
           c.moveTo(a + 8, y + 5)
           c.quadraticCurveTo((a + b) / 2, y - 3, b, y + 7)
@@ -612,8 +666,8 @@ const Hall = (() => {
     })
     c.fillStyle = 'rgba(207,227,223,.7)'
     c.fillRect(0, mid - 0.75, C.w, 1.5)
-    if (S[0]) words(c, `${n} weeks ago`, 0, C.h - 4, SOFT, '500 16px Figtree')
-    words(c, 'this week', C.w, C.h - 4, INK, '600 16px Figtree', 'right')
+    if (S[0]) words(c, `${n} weeks ago`, 0, C.h - 4, SOFT, '500 16px "Figtree Variable"')
+    words(c, 'this week', C.w, C.h - 4, INK, '600 16px "Figtree Variable"', 'right')
   }
   function news(id, w) {
     const E = [],
@@ -890,7 +944,7 @@ const Hall = (() => {
         m = goldTop(I)
       byHome(I).forEach((H, i) => {
         let s = 0
-        for (const h of H) s += lerp(h.c[a], h.c[Math.min(STEPS - 1, a + 1)], u)
+        for (const h of H) s += lerp(h.c[a], h.c[Math.min(h.P.k, a + 1)], u)
         const h = I.homes[i],
           D = Land.F0(I, h.x, h.y, 0),
           y = Math.min(1.35, s / m) * (I.city ? lerp(3.4, 2, I.city) : 3.4) * g_
@@ -987,7 +1041,7 @@ const Hall = (() => {
         W = s.split(' '),
         L = ['']
       c.clearRect(0, 0, 512, 400)
-      c.font = "600 78px 'Bricolage Grotesque'"
+      c.font = "600 78px 'Bricolage Grotesque Variable'"
       for (const w of W) {
         const t = L.at(-1) ? L.at(-1) + ' ' + w : w
         if (c.measureText(t).width > 470 && L.at(-1)) L.push(w)
@@ -1003,17 +1057,17 @@ const Hall = (() => {
       if (T(I.id).ai) {
         Bot.draw(c, 146, 82, 72)
         c.fillStyle = '#12303a'
-        c.font = '600 46px Figtree'
+        c.font = '600 46px "Figtree Variable"'
         c.textAlign = 'left'
         c.fillText('AI leader', 192, 54)
         c.fillStyle = 'rgba(18,48,58,.35)'
         c.fillRect(40, 92, 432, 4)
         c.fillStyle = '#12303a'
         c.textAlign = 'center'
-        c.font = "600 78px 'Bricolage Grotesque'"
+        c.font = "600 78px 'Bricolage Grotesque Variable'"
       }
       const two = L.length > 1 && !!val_
-      if (two) c.font = "600 66px 'Bricolage Grotesque'"
+      if (two) c.font = "600 66px 'Bricolage Grotesque Variable'"
       L.slice(0, 2).forEach((t, i) =>
         c.fillText(t, 256, y0 + (two ? 20 : 0) + (i - (Math.min(2, L.length) - 1) / 2) * (two ? 68 : 78)),
       )
@@ -1022,7 +1076,7 @@ const Hall = (() => {
         const t = val_,
           flat = d.list[0].plain || d.list[0].flip,
           gap_ = flat ? 0 : 86
-        do c.font = `600 ${z}px 'Bricolage Grotesque'`
+        do c.font = `600 ${z}px 'Bricolage Grotesque Variable'`
         while (c.measureText(t).width + gap_ > 450 && (z -= 3) > 40)
         const w = c.measureText(t).width,
           x0 = 256 - (w + gap_) / 2
@@ -1030,6 +1084,7 @@ const Hall = (() => {
         c.beginPath()
         const yy = 322
         if (flat) {
+          // nothing changed, so no arrow
         } else if (up) {
           c.moveTo(x0 + 33, yy - 42)
           c.lineTo(x0 + 68, yy + 28)
@@ -1141,11 +1196,11 @@ const Hall = (() => {
             c.font = f
             return c.measureText(z).width
           },
-          w2 = W(r, '600 16px Figtree') + 20,
-          w1 = W('AI leader', '600 16px Figtree') + W(r.toLowerCase(), '500 15px Figtree') + 27,
+          w2 = W(r, '600 16px "Figtree Variable"') + 20,
+          w1 = W('AI leader', '600 16px "Figtree Variable"') + W(r.toLowerCase(), '500 15px "Figtree Variable"') + 27,
           one = w1 < hi - lo - 12,
           t = w2 < hi - lo - 12 ? r : r.split(':')[0],
-          w = one ? w1 : W(t, '600 16px Figtree') + 20
+          w = one ? w1 : W(t, '600 16px "Figtree Variable"') + 20
         plate(
           c,
           clamp(q[0], lo + w / 2 + 6, hi - w / 2 - 6),
@@ -1216,4 +1271,4 @@ const Hall = (() => {
       return pick
     },
   }
-})()
+}

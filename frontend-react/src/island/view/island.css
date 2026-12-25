@@ -1,6 +1,6 @@
-:root {
-  --f: Figtree;
-  --tf: 'Bricolage Grotesque';
+.island {
+  --f: 'Figtree Variable';
+  --tf: 'Bricolage Grotesque Variable';
   --bg: #123f4c;
   --dock: #0c2f3a;
   --ink: #fdf8ea;
@@ -16,47 +16,47 @@
   --nw: 500;
   --r: 8px;
 }
-header {
+.island header {
   z-index: 3;
 }
-#labels em {
+.island #labels em {
   font-style: normal;
 }
-#labels .isl b {
+.island #labels .isl b {
   font-size: 19px;
 }
-#labels .isl span {
+.island #labels .isl span {
   color: var(--ink);
   font-size: 15px;
 }
-#labels .isl u {
+.island #labels .isl u {
   font-size: 19px;
   margin-right: 4px;
 }
-#labels .key {
+.island #labels .key {
   display: block;
   font-size: 15px;
   line-height: 1.15;
   margin-bottom: 5px;
   color: var(--ink);
 }
-.key i {
+.island .key i {
   font-style: normal;
   font-weight: 600;
   margin-right: 6px;
 }
-#say {
+.island #say {
   text-wrap: pretty;
 }
-#labels b,
-#labels span,
-h1 {
+.island #labels b,
+.island #labels span,
+.island h1 {
   text-shadow: 0 1px 9px rgba(5, 28, 36, 0.7);
 }
-.shead .b {
+.island .shead .b {
   margin: -10px 0 0 -14px !important;
 }
-.pl {
+.island .pl {
   width: 46px;
   height: 46px;
   flex: none;
@@ -66,81 +66,81 @@ h1 {
   display: grid;
   place-items: center;
 }
-.cut .pl {
+.island .cut .pl {
   margin-left: auto;
 }
-.cut span {
+.island .cut span {
   text-wrap: balance;
 }
-.life {
+.island .life {
   display: grid;
   grid-template-columns: 93px 1fr;
   margin-bottom: 6px;
 }
-.life .his {
+.island .life .his {
   margin: 0;
   border-radius: 0;
 }
-.who div {
+.island .who div {
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
   margin-bottom: 7px;
 }
-.who b {
+.island .who b {
   font: var(--nw) 21px/1 var(--tf);
   letter-spacing: -0.02em;
   color: var(--ink);
   white-space: nowrap;
 }
-.who span {
+.island .who span {
   font-size: 15px;
   line-height: 1.1;
   color: var(--soft);
 }
-.who div:last-child {
+.island .who div:last-child {
   margin: 0;
 }
-canvas.his:focus-visible {
+.island canvas.his:focus-visible {
   outline: 2px solid var(--acc);
   outline-offset: 3px;
 }
-.duo {
+.island .duo {
   display: grid;
   grid-template-columns: 46px 1fr 1fr;
   gap: 10px;
 }
-.duo .nx {
+.island .duo .nx {
   background: var(--fill);
   color: var(--ink);
 }
-.go:disabled {
+.island .go:disabled {
   opacity: 0.4;
 }
-.crew button {
+.island .crew button {
   width: 76px;
   margin-top: 2px;
 }
-.crew canvas {
+.island .crew canvas {
   width: 76px;
   height: 56px;
 }
-.crew span,
-.crew em {
+.island .crew span,
+.island .crew em {
   display: block;
   font-style: normal;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.crew em {
+.island .crew em {
   color: var(--soft);
 }
-.tabs {
+.island .tabs {
   display: flex;
   margin: -6px -11px 4px;
 }
-.tabs button {
+.island .tabs button {
   height: 44px;
   min-width: 44px;
   padding: 0 11px;
@@ -148,11 +148,11 @@ canvas.his:focus-visible {
   color: var(--soft);
   position: relative;
 }
-.tabs button[aria-selected='true'] {
+.island .tabs button[aria-selected='true'] {
   color: var(--ink);
   font-weight: 600;
 }
-.tabs button[aria-selected='true']::after {
+.island .tabs button[aria-selected='true']::after {
   content: '';
   position: absolute;
   left: 11px;
@@ -162,14 +162,14 @@ canvas.his:focus-visible {
   border-radius: 2px;
   background: var(--acc);
 }
-#sheet .cut {
+.island #sheet .cut {
   min-height: 46px;
   font-size: 18px;
 }
-#sheet .cut b {
+.island #sheet .cut b {
   font-size: 46px;
 }
-.cut .ln {
+.island .cut .ln {
   margin-left: 8px;
   display: inline-block;
   width: 18px;
@@ -179,32 +179,32 @@ canvas.his:focus-visible {
   vertical-align: 4px;
   margin-right: 6px;
 }
-.flow {
+.island .flow {
   margin: 2px 0 10px;
 }
-.flow p,
-.fate p {
+.island .flow p,
+.island .fate p {
   margin: 0 0 6px;
   font-size: 15px;
   color: var(--soft);
 }
-.flow > div {
+.island .flow > div {
   display: grid;
   grid-template-columns: 40% 1fr;
   position: relative;
 }
-.flow canvas {
+.island .flow canvas {
   width: 100%;
   height: 162px;
   display: block;
 }
-.flow > div > div {
+.island .flow > div > div {
   height: 140px;
   display: grid;
   grid-auto-rows: 1fr;
   min-width: 0;
 }
-.flow time {
+.island .flow time {
   position: absolute;
   left: calc(40% + 5px);
   bottom: 0;
@@ -212,8 +212,8 @@ canvas.his:focus-visible {
   line-height: 20px;
   color: var(--soft);
 }
-.flow span,
-.flow button {
+.island .flow span,
+.island .flow button {
   display: flex;
   gap: 5px;
   align-items: center;
@@ -224,66 +224,66 @@ canvas.his:focus-visible {
   white-space: nowrap;
   min-width: 0;
 }
-.flow b {
+.island .flow b {
   font-weight: 600;
   min-width: 28px;
   flex: none;
 }
-.flow em {
+.island .flow em {
   font-style: normal;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.flow .me em {
+.island .flow .me em {
   font-weight: 600;
   letter-spacing: -0.012em;
 }
 @media (max-width: 374px) {
-  .flow .me em {
+  .island .flow .me em {
     letter-spacing: -0.032em;
   }
 }
-.flow button em {
+.island .flow button em {
   text-decoration: underline;
   text-decoration-color: var(--line);
   text-decoration-thickness: 1.5px;
   text-underline-offset: 4px;
 }
 @media (hover: hover) {
-  .flow button:hover em {
+  .island .flow button:hover em {
     text-decoration-color: var(--ink);
   }
 }
-.cmp {
+.island .cmp {
   display: grid;
   gap: 7px;
   margin-bottom: 4px;
 }
-.cmp div {
+.island .cmp div {
   display: grid;
   grid-template-columns: 98px 1fr 58px;
   gap: 10px;
   align-items: center;
 }
-.cmp i {
+.island .cmp i {
   height: 11px;
 }
-.cmp s {
+.island .cmp s {
   display: block;
   height: 100%;
   border-radius: 3px;
   background: #55808a;
 }
-.cmp b {
+.island .cmp b {
   font-weight: 500;
 }
-.cmp .me {
+.island .cmp .me {
   font-weight: 600;
 }
-.cmp .me b {
+.island .cmp .me b {
   font-weight: 600;
 }
-#more {
+.island #more {
   width: 44px;
   height: 44px;
   margin: 0 -10px 0 auto;
@@ -292,7 +292,7 @@ canvas.his:focus-visible {
   place-items: center;
   color: var(--acc);
 }
-#key {
+.island #key {
   display: flex;
   gap: 4px 16px;
   flex-wrap: wrap;
@@ -301,82 +301,82 @@ canvas.his:focus-visible {
   margin: 3px 0 7px;
   color: var(--ink);
 }
-#key span {
+.island #key span {
   display: flex;
   align-items: center;
   gap: 7px;
   white-space: nowrap;
 }
-#key i {
+.island #key i {
   width: 15px;
   height: 15px;
   border-radius: 50%;
   flex: none;
 }
-#key .pk {
+.island #key .pk {
   background: radial-gradient(#f58fb3 35%, #f58fb300 72%);
   transform: scale(1.35);
 }
-#key .bd {
+.island #key .bd {
   border-radius: 4px;
   height: 10px;
   width: 19px;
   background: linear-gradient(90deg, #fff6ea 34%, #f58fb3 34%);
 }
-#key .sn {
+.island #key .sn {
   background: #eef4fb;
 }
-#key .wn {
+.island #key .wn {
   border-radius: 3px;
   background: #ffcc66;
   border: 3px solid #26333f;
   box-shadow: 0 0 0 1px #5f7886;
 }
-#key .go {
+.island #key .go {
   background: radial-gradient(#ffd678 35%, #ffb44600 72%);
   transform: scale(1.35);
 }
-#key .bl {
+.island #key .bl {
   background: radial-gradient(#78b0ff 35%, #4678e600 72%);
   transform: scale(1.35);
 }
-#key .gd {
+.island #key .gd {
   border-radius: 4px;
   background: #ffd778;
 }
-#key .up,
-#key .dn {
+.island #key .up,
+.island #key .dn {
   border-radius: 0;
   height: 12px;
 }
-#key .up {
+.island #key .up {
   background: #7fe39a;
   clip-path: polygon(50% 0, 100% 100%, 0 100%);
 }
-#key .dn {
+.island #key .dn {
   background: #ff7d66;
   clip-path: polygon(0 0, 100% 0, 50% 100%);
 }
-#key .ct {
+.island #key .ct {
   border-radius: 4px 4px 2px 2px;
   width: 12px;
   background: #f3b4c6;
 }
-#key .fd {
+.island #key .fd {
   border-radius: 3px;
   background: repeating-linear-gradient(90deg, #d9b152 0 3px, #b58a35 3px 5px);
 }
-#labels .bank .sh {
+.island #labels .bank .sh {
   color: var(--ink);
   line-height: 1.1;
   display: block;
   padding: 2px 0;
 }
-#labels .bank .sh.on b {
+.island #labels .bank .sh.on b {
   display: inline;
   font-size: 21px;
 }
-#labels .bank .sh.on {
+.island #labels .bank .sh.on {
   display: inline-block;
   white-space: nowrap;
   padding: 10px 13px 11px;
@@ -384,20 +384,20 @@ canvas.his:focus-visible {
   background: var(--panel);
   font-size: 16px;
 }
-#labels .bank .sh b {
+.island #labels .bank .sh b {
   font: var(--nw) 23px/1 var(--tf);
   letter-spacing: -0.02em;
   color: var(--acc);
 }
-.tb {
+.island .tb {
   gap: 9px;
 }
-.rail {
+.island .rail {
   background: none;
   border-top: 4px dotted var(--line);
   height: 0;
 }
-.lived {
+.island .lived {
   position: absolute;
   top: 16px;
   left: 0;
@@ -405,13 +405,13 @@ canvas.his:focus-visible {
   border-radius: 2px;
   background: #8fb0b3;
 }
-.trk span {
+.island .trk span {
   transition: opacity 0.15s;
 }
-.trk .off {
+.island .trk .off {
   opacity: 0;
 }
-.trk .at {
+.island .trk .at {
   position: absolute;
   top: 27px;
   transform: translateX(-50%);
@@ -423,7 +423,7 @@ canvas.his:focus-visible {
   padding: 0 5px;
   white-space: nowrap;
 }
-#live {
+.island #live {
   height: 44px;
   min-width: 66px;
   font-size: 15px;
@@ -433,69 +433,69 @@ canvas.his:focus-visible {
   gap: 6px;
   flex: none;
 }
-#live b {
+.island #live b {
   font-weight: 600;
 }
-#live i {
+.island #live i {
   width: 9px;
   height: 9px;
   border-radius: 50%;
   background: #ff6b57;
 }
-#live.on i {
-  animation: beat 1.6s infinite;
+.island #live.on i {
+  animation: island-beat 1.6s infinite;
 }
-#live.wait i,
-#live.done i {
+.island #live.wait i,
+.island #live.done i {
   background: var(--line);
 }
-#live.back {
+.island #live.back {
   justify-content: center;
   background: var(--acc);
   color: var(--on);
   border-radius: var(--r);
   padding: 0 9px;
 }
-#live.back i {
+.island #live.back i {
   display: none;
 }
-@keyframes beat {
+@keyframes island-beat {
   50% {
     opacity: 0.3;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  #live.on i {
+  .island #live.on i {
     animation: none;
   }
 }
-.fate {
+.island .fate {
   margin-bottom: 11px;
 }
-.fate div {
+.island .fate div {
   display: flex;
   gap: 3px;
 }
-.fate span {
+.island .fate span {
   font-size: 15px;
   line-height: 1.2;
   color: var(--soft);
 }
-.fate i {
+.island .fate i {
   display: block;
   height: 12px;
   border-radius: 3px;
   margin-bottom: 5px;
 }
-.fate b {
+.island .fate b {
   color: var(--ink);
   font-size: 18px;
   font-weight: 600;
 }
-#corner {
+.island #corner {
   position: relative;
 }
-#many {
+.island #many {
   height: 44px;
   margin: -6px -8px 0 0;
   padding: 0 8px;
@@ -504,13 +504,13 @@ canvas.his:focus-visible {
   align-items: center;
   font-size: 17px;
 }
-#many svg {
+.island #many svg {
   color: var(--acc);
 }
-#many b {
+.island #many b {
   font-weight: 600;
 }
-#sizes {
+.island #sizes {
   position: absolute;
   right: -6px;
   top: 44px;
@@ -520,301 +520,301 @@ canvas.his:focus-visible {
   padding: 6px;
   box-shadow: 0 10px 30px rgba(3, 20, 26, 0.5);
 }
-#sizes button {
+.island #sizes button {
   display: block;
   width: 100%;
   text-align: left;
   padding: 8px 12px 9px;
   border-radius: 7px;
 }
-header:has(#sizes:not([hidden])) {
+.island header:has(#sizes:not([hidden])) {
   z-index: 12;
 }
-#sizes button {
+.island #sizes button {
   position: relative;
 }
 @media (max-height: 600px) {
-  #sizes button {
+  .island #sizes button {
     padding: 3px 12px 5px;
   }
-  #sizes svg {
+  .island #sizes svg {
     top: 3px !important;
   }
 }
-#sizes svg {
+.island #sizes svg {
   position: absolute;
   right: 12px;
   top: 8px;
 }
-#sizes button[aria-pressed='true'] {
+.island #sizes button[aria-pressed='true'] {
   background: var(--fill);
 }
-#sizes b {
+.island #sizes b {
   display: block;
   font: var(--nw) 25px/1.05 var(--tf);
   letter-spacing: -0.02em;
   color: var(--acc);
 }
-#sizes span {
+.island #sizes span {
   font-size: 15px;
 }
 @media (min-width: 900px) {
-  #more {
+  .island #more {
     margin: 0 0 0 2px;
   }
-  #labels .isl b {
+  .island #labels .isl b {
     font-size: 25px;
   }
-  #labels .isl span {
+  .island #labels .isl span {
     font-size: 17px;
   }
-  #labels .isl u {
+  .island #labels .isl u {
     font-size: 25px;
   }
-  #labels .key {
+  .island #labels .key {
     font-size: 16px;
   }
 }
-#ask button {
+.island #ask button {
   font-size: 15px;
 }
-.five {
+.island .five {
   margin: -6px -9px 6px;
   justify-content: space-between;
 }
-.five button {
+.island .five button {
   padding: 0 9px;
   font-size: 17px;
 }
-.five button[aria-selected='true']::after {
+.island .five button[aria-selected='true']::after {
   left: 9px;
   right: 9px;
 }
-#ask5 h3 {
+.island #ask5 h3 {
   margin: 12px 0 8px;
   font: var(--tw) 20px/1.1 var(--tf);
   letter-spacing: -0.01em;
 }
-#ask5 .rules {
+.island #ask5 .rules {
   margin-bottom: 8px;
 }
-#ask5 .rules div {
+.island #ask5 .rules div {
   grid-template-columns: minmax(0, 1fr) 74px 68px;
 }
-#ask5 .note {
+.island #ask5 .note {
   margin: 10px 0 0;
 }
-#sheet .cap,
-#sheet .note,
-.flow p,
-.fate p,
-.fate span,
-.flow span,
-.flow button,
-.flow time,
-.cmp,
-.st div,
-.saw div,
-.gap .hd,
-.gap .two,
-.crew button {
+.island #sheet .cap,
+.island #sheet .note,
+.island .flow p,
+.island .fate p,
+.island .fate span,
+.island .flow span,
+.island .flow button,
+.island .flow time,
+.island .cmp,
+.island .st div,
+.island .saw div,
+.island .gap .hd,
+.island .gap .two,
+.island .crew button {
   font-size: 16px;
 }
-#sheet .shead h2 small {
+.island #sheet .shead h2 small {
   font-size: 17px;
 }
-.who span {
+.island .who span {
   font-size: 16px;
 }
-#ask5 h4,
-.lead span {
+.island #ask5 h4,
+.island .lead span {
   font: var(--tw) 20px/1.15 var(--tf);
   letter-spacing: -0.01em;
 }
-#ask5 h4 {
+.island #ask5 h4 {
   margin: 12px 0 2px;
   font-size: 18px;
 }
-.lead {
+.island .lead {
   display: flex;
   align-items: center;
   gap: 12px;
   margin: 0 0 4px;
   min-height: 46px;
 }
-.lead .pl {
+.island .lead .pl {
   margin-left: auto;
 }
-.pair {
+.island .pair {
   display: grid;
   grid-template-columns: auto auto 1fr;
   gap: 0 22px;
   align-items: start;
   margin: 0 0 10px;
 }
-.pair p {
+.island .pair p {
   margin: 0;
   font-size: 17px;
   line-height: 1.2;
 }
-.pair b {
+.island .pair b {
   display: block;
   font: var(--nw) 40px/1.02 var(--tf);
   letter-spacing: -0.03em;
   white-space: nowrap;
 }
-.pair p + p b {
+.island .pair p + p b {
   letter-spacing: -0.035em;
 }
-.pair .pl {
+.island .pair .pl {
   justify-self: end;
 }
-.pair.now p {
+.island .pair.now p {
   display: flex;
   align-items: baseline;
   gap: 8px;
 }
-.pair.now b {
+.island .pair.now b {
   font-size: 46px;
 }
-.pair.now {
+.island .pair.now {
   align-items: center;
   margin-bottom: 2px;
 }
-.purse {
+.island .purse {
   display: grid;
   gap: 9px;
   margin: 0 0 6px;
 }
-.purse > div {
+.island .purse > div {
   display: grid;
   grid-template-columns: 86px 1fr;
   gap: 8px;
   align-items: center;
 }
-.purse p {
+.island .purse p {
   margin: 0;
   font-size: 17px;
   font-weight: 600;
   line-height: 1;
 }
-.purse b {
+.island .purse b {
   display: block;
   font: var(--nw) 23px/1 var(--tf);
   letter-spacing: -0.03em;
 }
-.purse canvas {
+.island .purse canvas {
   width: 100%;
   height: 38px;
   display: block;
 }
-.ck {
+.island .ck {
   display: flex;
   flex-wrap: wrap;
   gap: 2px 13px;
   font-size: 16px;
   line-height: 1.3;
 }
-.ck span {
+.island .ck span {
   display: flex;
   gap: 6px;
   align-items: center;
   white-space: nowrap;
 }
-.ck span:last-child {
+.island .ck span:last-child {
   margin-left: auto;
 }
-.ck i {
+.island .ck i {
   width: 15px;
   height: 15px;
   border-radius: 50%;
   box-sizing: border-box;
 }
-.ck .co {
+.island .ck .co {
   background: #f3c04f;
   border: 2px solid #b67a1b;
 }
-.ck .pa {
+.island .ck .pa {
   background: #e8dcc0;
   border: 2px solid #a99c80;
 }
-.ck .ho {
+.island .ck .ho {
   border: 2px dashed #ff7d66;
 }
-.heap {
+.island .heap {
   width: 100%;
   height: 138px;
   display: block;
 }
-.tri {
+.island .tri {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   margin: 3px 0 9px;
   text-align: center;
 }
-.tri p {
+.island .tri p {
   margin: 0;
   font-size: 17px;
   line-height: 1.15;
 }
-.tri b {
+.island .tri b {
   display: block;
   font: var(--nw) 30px/1.05 var(--tf);
   letter-spacing: -0.03em;
 }
-.tri .top b {
+.island .tri .top b {
   color: var(--acc);
 }
-.real {
+.island .real {
   background: var(--deep);
   margin: 0 calc(var(--pad) * -1);
   padding: 7px var(--pad) 8px;
   text-align: center;
 }
-.real p {
+.island .real p {
   margin: 0 0 1px;
   font-size: 16px;
 }
-.real div {
+.island .real div {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
 }
-.real b {
+.island .real b {
   font-weight: 600;
   font-size: 19px;
 }
-.down canvas {
+.island .down canvas {
   width: 100%;
   height: 114px;
   display: block;
 }
-.down > div {
+.island .down > div {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
 }
-.down p {
+.island .down p {
   margin: 0;
   padding: 6px 5px 0 1px;
   font-size: 16px;
   line-height: 1.1;
 }
-.down b {
+.island .down b {
   display: block;
   font: var(--nw) 30px/1 var(--tf);
   letter-spacing: -0.03em;
 }
-.down p:nth-child(3) b {
+.island .down p:nth-child(3) b {
   color: #ff9d8a;
 }
-.bars {
+.island .bars {
   width: 100%;
   height: 146px;
   display: block;
 }
-.news {
+.island .news {
   display: grid;
 }
-.news > * {
+.island .news > * {
   display: grid;
   grid-template-columns: 36px 1fr auto;
   gap: 11px;
@@ -824,35 +824,35 @@ header:has(#sizes:not([hidden])) {
   padding: 4px 0;
   border-top: 1.5px solid var(--line);
 }
-.news canvas {
+.island .news canvas {
   width: 36px;
   height: 34px;
 }
-.news p {
+.island .news p {
   margin: 0;
   font-size: 17px;
   line-height: 1.18;
 }
-.news b {
+.island .news b {
   font-weight: 600;
 }
-.news small {
+.island .news small {
   font-size: 16px;
   color: var(--soft);
   white-space: nowrap;
 }
-.news button b {
+.island .news button b {
   text-decoration: underline;
   text-decoration-color: var(--line);
   text-decoration-thickness: 1.5px;
   text-underline-offset: 4px;
 }
-.chg {
+.island .chg {
   display: grid;
   gap: 9px;
   margin: 0 0 13px;
 }
-.chg .act {
+.island .chg .act {
   display: flex;
   flex-wrap: wrap;
   gap: 0 10px;
@@ -861,31 +861,31 @@ header:has(#sizes:not([hidden])) {
   font-size: 21px;
   line-height: 1.2;
 }
-.chg em {
+.island .chg em {
   font: 400 17px/1.2 var(--f);
   letter-spacing: 0;
   margin-left: auto;
   white-space: nowrap;
 }
-.chg em b {
+.island .chg em b {
   font-weight: 600;
   color: var(--acc);
 }
-.chg em svg {
+.island .chg em svg {
   vertical-align: -2px;
   margin: 0 2px;
   color: var(--acc);
 }
-.chg .lev {
+.island .chg .lev {
   display: block;
   margin: 7px 0 0;
 }
-.chg .does {
+.island .chg .does {
   margin: 3px 0 0;
   font-size: 17px;
   line-height: 1.3;
 }
-.says {
+.island .says {
   display: grid;
   grid-template-columns: 46px 1fr;
   gap: 12px;
@@ -894,22 +894,22 @@ header:has(#sizes:not([hidden])) {
   width: 100%;
   text-align: left;
 }
-.says:active {
+.island .says:active {
   scale: 0.99;
 }
-.says canvas {
+.island .says canvas {
   width: 46px;
   height: 56px;
   display: block;
 }
-.bub {
+.island .bub {
   display: block;
   position: relative;
   background: #1b5160;
   border-radius: 14px 14px 14px 3px;
   padding: 9px 14px 12px;
 }
-.bub::before {
+.island .bub::before {
   content: '';
   position: absolute;
   left: -8px;
@@ -918,7 +918,7 @@ header:has(#sizes:not([hidden])) {
   border-width: 0 0 13px 9px;
   border-bottom-color: #1b5160;
 }
-.says b {
+.island .says b {
   display: flex;
   gap: 10px;
   font-size: 16px;
@@ -926,10 +926,10 @@ header:has(#sizes:not([hidden])) {
   color: #7ff0d8;
   margin-bottom: 3px;
 }
-.says i {
+.island .says i {
   font-style: normal;
 }
-.says u {
+.island .says u {
   margin-left: auto;
   font-weight: 500;
   color: var(--ink);
@@ -937,17 +937,17 @@ header:has(#sizes:not([hidden])) {
   text-decoration-color: #6fb3b0;
   white-space: nowrap;
 }
-.says .why {
+.island .says .why {
   display: block;
   margin: 0;
   font-style: normal;
   font-size: 18px;
   line-height: 1.28;
 }
-.says .off {
+.island .says .off {
   color: transparent;
 }
-.odd {
+.island .odd {
   margin: -4px 0 14px 58px;
   padding-left: 12px;
   border-left: 3px solid #ffb35c;
@@ -955,125 +955,125 @@ header:has(#sizes:not([hidden])) {
   line-height: 1.25;
   color: #ffd9a8;
 }
-.then {
+.island .then {
   background: var(--deep);
   margin: 0 calc(var(--pad) * -1);
   padding: 9px var(--pad) 10px;
   display: grid;
   gap: 3px;
 }
-.then > p {
+.island .then > p {
   margin: 0;
   font-size: 17px;
   font-weight: 600;
 }
-.then > div {
+.island .then > div {
   display: grid;
   grid-template-columns: 84px 1fr auto 68px;
   gap: 9px;
   align-items: center;
   font-size: 16px;
 }
-.then canvas {
+.island .then canvas {
   width: 100%;
   height: 34px;
   display: block;
 }
-.then b {
+.island .then b {
   font-weight: 600;
   font-size: 17px;
   white-space: nowrap;
 }
-.then em {
+.island .then em {
   font-style: normal;
   font-weight: 600;
   white-space: nowrap;
 }
 @media (max-width: 899px) {
-  #sheet[data-k='hall'] {
+  .island #sheet[data-k='hall'] {
     height: min(516px, 74%);
   }
 }
 @media (max-width: 899px) and (max-height: 739px) {
-  #sheet[data-k='hall'] {
+  .island #sheet[data-k='hall'] {
     height: 68%;
   }
 }
 @media (max-width: 374px) {
-  #sheet .flow span,
-  #sheet .flow button {
+  .island #sheet .flow span,
+  .island #sheet .flow button {
     font-size: 15px;
   }
-  .pair {
+  .island .pair {
     gap: 0 12px;
   }
-  .pair b {
+  .island .pair b {
     font-size: 32px;
   }
-  .ck {
+  .island .ck {
     gap: 2px 10px;
   }
-  .ck span:last-child {
+  .island .ck span:last-child {
     margin-left: 0;
   }
-  .chg .act {
+  .island .chg .act {
     font-size: 19px;
   }
-  .chg em {
+  .island .chg em {
     font-size: 17px;
   }
-  .then > div {
+  .island .then > div {
     grid-template-columns: 80px 1fr auto 66px;
     gap: 7px;
   }
 }
-#sheet .st ol {
+.island #sheet .st ol {
   max-width: 230px;
   margin-inline: auto;
 }
-#sheet .st li {
+.island #sheet .st li {
   flex: 1;
   max-width: 26px;
   width: auto;
 }
 /* the leader's rules as a road through its years */
-#sheet[data-k='hall'][data-list] {
+.island #sheet[data-k='hall'][data-list] {
   display: flex;
   flex-direction: column;
   overflow: hidden;
   padding-bottom: 0;
 }
-#sheet[data-list] #ask5 {
+.island #sheet[data-list] #ask5 {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
 }
-.hd5 {
+.island .hd5 {
   display: flex;
   align-items: center;
   gap: 8px;
   margin: 0 0 6px;
   flex: none;
 }
-.hd5 p {
+.island .hd5 p {
   width: 110px;
   margin: 0;
   font-size: 16px;
   line-height: 1.15;
 }
-.hd5 p b {
+.island .hd5 p b {
   display: block;
   font-weight: 600;
   font-size: 17px;
 }
-.hd5 time {
+.island .hd5 time {
   flex: 1;
   font: var(--tw) 21px/1 var(--tf);
   letter-spacing: -0.015em;
   white-space: nowrap;
 }
-.road {
+.island .road {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -1085,51 +1085,51 @@ header:has(#sizes:not([hidden])) {
   scrollbar-width: none;
   touch-action: pan-y;
 }
-.road::-webkit-scrollbar {
+.island .road::-webkit-scrollbar {
   display: none;
 }
-.road > div {
+.island .road > div {
   position: relative;
   overflow-y: clip;
 }
-.cr {
+.island .cr {
   position: absolute;
   left: calc(var(--pad) * -1);
   width: calc(var(--pad) + 94px);
   pointer-events: none;
 }
-.rul {
+.island .rul {
   position: absolute;
   left: 0;
   right: 0;
   display: block;
   text-align: left;
 }
-.rul:active {
+.island .rul:active {
   scale: none;
 }
-.rul:active .did {
+.island .rul:active .did {
   translate: 3px 0;
 }
-.did {
+.island .did {
   transition: translate 0.15s var(--ease);
 }
-.rul::before {
+.island .rul::before {
   content: '';
   position: absolute;
   inset: 0 calc(var(--pad) * -1);
   border-top: 2px solid #2d5b66;
 }
-.rul:first-of-type::before {
+.island .rul:first-of-type::before {
   border-top: 0;
 }
-.rul::before {
+.island .rul::before {
   transition: background 0.3s;
 }
-.rul.now::before {
+.island .rul.now::before {
   background: #164a58;
 }
-.n5 {
+.island .n5 {
   position: absolute;
   left: 84px;
   width: 30px;
@@ -1138,10 +1138,10 @@ header:has(#sizes:not([hidden])) {
   font: var(--nw) 22px/1 var(--tf);
   letter-spacing: -0.04em;
 }
-.now .n5 {
+.island .now .n5 {
   color: var(--acc);
 }
-.cau {
+.island .cau {
   position: absolute;
   left: 123px;
   top: 6px;
@@ -1153,15 +1153,15 @@ header:has(#sizes:not([hidden])) {
   line-height: 1;
   white-space: nowrap;
 }
-.cau canvas {
+.island .cau canvas {
   width: 20px;
   height: 20px;
   flex: none;
 }
-.cau canvas ~ canvas {
+.island .cau canvas ~ canvas {
   margin-left: 7px;
 }
-.did {
+.island .did {
   position: absolute;
   left: 119px;
   right: -8px;
@@ -1169,7 +1169,7 @@ header:has(#sizes:not([hidden])) {
   display: grid;
   gap: 0;
 }
-.did span {
+.island .did span {
   position: relative;
   display: flex;
   align-items: center;
@@ -1179,16 +1179,16 @@ header:has(#sizes:not([hidden])) {
   white-space: nowrap;
 }
 @media (min-width: 900px) {
-  .did span {
+  .island .did span {
     font-size: 18px;
   }
 }
-.did canvas {
+.island .did canvas {
   width: 28px;
   height: 28px;
   flex: none;
 }
-.did b {
+.island .did b {
   flex: none;
   font-weight: 600;
   text-decoration: underline;
@@ -1196,7 +1196,7 @@ header:has(#sizes:not([hidden])) {
   text-decoration-thickness: 1.5px;
   text-underline-offset: 4px;
 }
-.did em {
+.island .did em {
   flex: none;
   font-style: normal;
   font-weight: 600;
@@ -1205,21 +1205,21 @@ header:has(#sizes:not([hidden])) {
   align-items: center;
   gap: 5px;
 }
-.did em::before {
+.island .did em::before {
   display: inline-block;
   width: 11px;
   height: 9px;
   background: currentColor;
 }
-.did .u::before {
+.island .did .u::before {
   content: '';
   clip-path: polygon(50% 0, 100% 100%, 0 100%);
 }
-.did .d::before {
+.island .did .d::before {
   content: '';
   clip-path: polygon(0 0, 100% 0, 50% 100%);
 }
-.od {
+.island .od {
   position: absolute;
   left: -7px;
   bottom: -1px;
@@ -1235,10 +1235,10 @@ header:has(#sizes:not([hidden])) {
   text-align: center;
   text-decoration: none;
 }
-.pop .did canvas {
-  animation: hop 0.5s var(--ease);
+.island .pop .did canvas {
+  animation: island-hop 0.5s var(--ease);
 }
-@keyframes hop {
+@keyframes island-hop {
   0% {
     scale: 0.4;
     rotate: -14deg;
@@ -1249,15 +1249,15 @@ header:has(#sizes:not([hidden])) {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .pop .did canvas {
+  .island .pop .did canvas {
     animation: none;
   }
 }
-#ask5 .st.al {
+.island #ask5 .st.al {
   grid-template-columns: auto 44px 1fr 44px;
   margin-left: 0;
 }
-.st .all {
+.island .st .all {
   display: flex;
   align-items: center;
   gap: 7px;
@@ -1267,48 +1267,65 @@ header:has(#sizes:not([hidden])) {
   padding-right: 6px;
 }
 @media (max-width: 389px) {
-  .did span {
+  .island .did span {
     font-size: 16px;
     gap: 5px;
   }
-  .did em {
+  .island .did em {
     gap: 4px;
   }
-  .did canvas {
+  .island .did canvas {
     width: 23px;
     height: 23px;
   }
-  .did {
+  .island .did {
     left: 117px;
   }
-  .cau {
+  .island .cau {
     left: 119px;
     font-size: 15px;
     gap: 4px;
   }
-  .cau canvas {
+  .island .cau canvas {
     width: 18px;
     height: 18px;
   }
-  .cau canvas ~ canvas {
+  .island .cau canvas ~ canvas {
     margin-left: 4px;
   }
-  .n5 {
+  .island .n5 {
     left: 82px;
   }
-  .hd5 time {
+  .island .hd5 time {
     font-size: 19px;
   }
 }
 @media (max-width: 374px) {
-  .did span {
+  .island .did span {
     font-size: 15.5px;
   }
-  #ask5 .rules div {
+  .island #ask5 .rules div {
     grid-template-columns: minmax(0, 1fr) 54px 64px;
     gap: 8px;
   }
-  #ask5 .rules span {
+  .island #ask5 .rules span {
     gap: 2px;
   }
+}
+.island .lost {
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  display: grid;
+  place-content: center;
+  gap: 14px;
+  text-align: center;
+  font-size: 19px;
+  pointer-events: none;
+}
+.island .lost p {
+  margin: 0;
+}
+.island .lost .go {
+  pointer-events: auto;
 }

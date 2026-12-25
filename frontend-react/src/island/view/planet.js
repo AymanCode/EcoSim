@@ -1,6 +1,13 @@
 // The five little worlds: ground, streets, homes, shops and landmarks. One high street runs right round each world.
 // North side of the street: food. South side: services. A shop's frontage is its share of its trade, so a giant wraps over the horizon.
-const Planet = (() => {
+import { GX } from './gl.js'
+import { RM, clamp, easeOut, lerp } from './core.js'
+import { SICK, mixh, rnd } from './kit.js'
+import { T } from './towns.js'
+
+export let Planet = null
+export const bootPlanet = () => (Planet = build())
+const build = () => {
   const R = 10,
     TAU = Math.PI * 2,
     { add, mul, norm, cross, rgb } = GX,
@@ -1564,4 +1571,4 @@ void main(){vec3 up=normalize(vP),n=normalize(vN);float h=vA.x,n1=vn(vL*.9+3.),n
     tree,
     G_,
   }
-})()
+}

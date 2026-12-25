@@ -1,4 +1,90 @@
-{
+import {
+  $,
+  $$,
+  ICON,
+  P,
+  RM,
+  avg,
+  clamp,
+  clock,
+  count,
+  decisionsOf,
+  easeOut,
+  esc,
+  folkOf,
+  go,
+  grow,
+  hv,
+  lerp,
+  low_,
+  money,
+  ramp,
+  route,
+  setSize,
+  size,
+  stepOf,
+  wk,
+} from './core.js'
+import { City } from './city.js'
+import { Crowd } from './crowd.js'
+import { FID, T } from './towns.js'
+import {
+  G,
+  GIANT,
+  LENS,
+  SICK,
+  SNOW,
+  alive,
+  cv,
+  dig,
+  disc,
+  drawAsk,
+  giant,
+  grab,
+  headline,
+  hp,
+  labels,
+  lensSay,
+  low,
+  mHi,
+  mLo,
+  mixh,
+  mood01,
+  near,
+  now,
+  page,
+  pair,
+  q,
+  relabel,
+  rnd,
+  rr,
+  saved,
+  sel,
+  sells,
+  shows,
+  shut,
+  sickN,
+  spent,
+  stage,
+  start,
+  swap,
+  wide,
+  words,
+} from './kit.js'
+import { GX } from './gl.js'
+import { Geo } from '../land/geo.js'
+import { Hall } from './hall.js'
+import { LEADERS, PLACES } from './recorded.js'
+import { LOOKING, NOT_WORKING, UNABLE } from '../codes.js'
+import { Land } from './land.js'
+import { People } from './people.js'
+import { Planet } from './planet.js'
+import { Record } from './record.js'
+import { Solid } from './solid.js'
+import { on } from './lease.js'
+
+export let Isle = null
+export function bootIsle(onReady) {
   // Each place is an island, cut in two by a river. The north bank is every dollar spent on food, the south bank every dollar spent on services. A shop's land is its share of its bank.
   // Everyone in the recording is here: one small person for each. Touch a shop and its roof lifts off, touch a person and you walk with them.
   const { U, lands, HALL, CARE, CR, PIER } = Land,
@@ -8,7 +94,8 @@
     { smooth } = P_,
     { BIT } = People,
     isl = {}
-  for (const { id } of ALL) isl[id] = Land.make(id)
+  // an island is made the first time its town is shown
+  const isle = (id) => (isl[id] ||= Land.make(id))
   const EAST = [1, 0, 0],
     NORTH_ = [0, 0, 1],
     SKY = [0, 1, 0],
@@ -20,8 +107,7 @@
     flat3 = (o) => ({ o, x: EAST, y: [0, 0, -1], z: SKY }),
     ONE = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1])
   // ---- what the visitor is doing
-  let size = 0,
-    view_ = { turn: 0, tilt: 1, zoom: 1, pan: [0, 0] },
+  let view_ = { turn: 0, tilt: 1, zoom: 1, pan: [0, 0] },
     hero = { turn: 0, tilt: 0, zoom: 1 },
     tv = 0,
     oldA = 0,
@@ -38,14 +124,11 @@
     many = (id) => (route.v === 'place' && size) || T(id).hh.length,
     onIsle = (id) => sel && (split() ? id === route.a || id === 'L_fixed' : sel.id === id),
     twin = (h, id) => T(id).hh[T(sel.id).hh.indexOf(h)]
-  // a bigger town is the recorded one several times over, a smaller one is a part of it
-  globalThis.grow = (id) => (route.v === 'place' && size > T(id).hh.length ? size / T(id).hh.length : 1)
-  globalThis.folkOf = (id) =>
-    route.v === 'place' && size && size < T(id).hh.length ? T(id).hh.slice(0, size) : T(id).hh
   const cityNow = () => (route.v === 'place' && size ? City.of(route.a, size) : 0),
     rest = () => City.rest(cityNow()),
     rel = () => view_.zoom / rest().zoom
-  let fly = null,
+  let fingers = () => 0,
+    fly = null,
     shy = 0
   const deep = () => sel && !sel.town,
     times = (id, n) => Math.round(n * grow(id)).toLocaleString('en-US'),
@@ -1888,9 +1971,9 @@
   // ---- flat on top: falling snow, the names that matter now, the seam between a leader and fixed rules
   function plate(c, x, y, txt, bg, ink, a = 1, sub = '', side = 0) {
     c.globalAlpha = a
-    c.font = '600 16px Figtree'
+    c.font = '600 16px "Figtree Variable"'
     const w1 = c.measureText(txt).width
-    c.font = '500 15px Figtree'
+    c.font = '500 15px "Figtree Variable"'
     const w2 = sub ? c.measureText(sub).width + 7 : 0,
       w = w1 + w2 + 20
     if (side) x += side * (w / 2 + 8)
@@ -1912,10 +1995,10 @@
     c.fillStyle = ink
     c.textBaseline = 'middle'
     c.textAlign = 'left'
-    c.font = '600 16px Figtree'
+    c.font = '600 16px "Figtree Variable"'
     c.fillText(txt, x - w / 2 + 10, y + 1)
     if (sub) {
-      c.font = '500 15px Figtree'
+      c.font = '500 15px "Figtree Variable"'
       c.fillText(sub, x - w / 2 + 17 + w1, y + 1)
     }
     c.globalAlpha = 1
@@ -1962,7 +2045,9 @@
             const side = b.tp && p[1] - 22 < lo - 8 ? (p[0] > (x0 + x1) * 0.62 ? -1 : 1) : 0,
               x = p[0] + side * cam.s * b.m * 1.26,
               y = Math.max(p[1] - 22, lo)
-            seen = !I.city ? 1 : P_.smooth(lo - 40, lo, cam.px([b.bx * U, Land.height(I, b.bx, b.by), b.by * U])[1])
+            const seen = !I.city
+              ? 1
+              : P_.smooth(lo - 40, lo, cam.px([b.bx * U, Land.height(I, b.bx, b.by), b.by * U])[1])
             name_ = () => seen > 0.02 && plate(c, x, y, b.f.n, '#ffd778', '#33240a', show_ * seen, '', side)
             if (seen > 0.3) used.push([x + side * 60, y])
           }
@@ -2423,7 +2508,7 @@
     ],
     KEY = KEYS.map(([a, b, c]) => `<span class="key"><i style="color:${c}">${a}</i>${b}</span>`).join(''),
     per = (id, n) => Math.round((n / T(id).hh.length) * 100)
-  start({
+  start(onReady, {
     loose: 1,
     tells: 1,
     tones: {
@@ -2553,7 +2638,7 @@
               cls: 'isl',
               hit: v === 'places' ? 'place' : 'leader',
               css: 'text-align:left;display:flex;flex-direction:column;justify-content:flex-start',
-              html: `<b>${l.name}</b><span><u data-n="n:${l.id}"></u><em data-n="x:${l.id}"></em></span>`,
+              html: `<b>${esc(l.name)}</b><span><u data-n="n:${l.id}"></u><em data-n="x:${l.id}"></em></span>`,
               go: () => go(v === 'places' ? l.id : 'leaders-' + l.id.slice(2)),
             }
           })
@@ -2574,7 +2659,7 @@
               w: wide ? 320 : 210,
               ...swap(i),
               css: 'text-align:left',
-              html: `<b class="ch" style="font-size:${wide ? 32 : 23}px">${P(id).name}${ICON.down}</b><span style="color:var(--ink)"><u data-n="n:${id}"></u><em data-n="x:${id}"></em></span>`,
+              html: `<b class="ch" style="font-size:${wide ? 32 : 23}px">${esc(P(id).name)}${ICON.down}</b><span style="color:var(--ink)"><u data-n="n:${id}"></u><em data-n="x:${id}"></em></span>`,
             }))
       if (split()) {
         const X = s.x0 + w * seam,
@@ -2637,9 +2722,9 @@
     beat: () => q + (rel() > 2),
     num: (k, id, t) =>
       k === 'l'
-        ? times(id, onShore(id, t, 255))
+        ? times(id, onShore(id, t, LOOKING))
         : k === 'o'
-          ? times(id, onShore(id, t, 254))
+          ? times(id, onShore(id, t, UNABLE))
           : k === 'z'
             ? ''
             : k === 'h'
@@ -2701,10 +2786,10 @@
         return !d
           ? 'The same on both, this week'
           : q === 'health'
-            ? `<b>${Math.abs(d)}</b>more of 100 in poor health in ${n}`
+            ? `<b>${Math.abs(d)}</b>more of 100 in poor health in ${esc(n)}`
             : q === 'mood'
-              ? `<b>${Math.abs(d)}</b>points warmer in ${n}`
-              : `<b>$${Math.abs(d)}</b>more of every $100 goes to one shop in ${n}`
+              ? `<b>${Math.abs(d)}</b>points warmer in ${esc(n)}`
+              : `<b>$${Math.abs(d)}</b>more of every $100 goes to one shop in ${esc(n)}`
       }
       if (!route.a) {
         if (t < 16) return 'Four copies of one island. Nobody has decided anything yet.'
@@ -2757,7 +2842,7 @@
     },
     more: () => (route.v === 'place' && !sel ? ['How the town is doing', () => dig({ town: 1, id: route.a })] : null),
     view() {
-      q = 'all'
+      page.q = 'all'
       drawAsk()
       tv = 0
       view_ = { turn: 0, tilt: 1, zoom: 1, pan: [0, 0] }
@@ -2765,7 +2850,8 @@
       seam = 0.5
       held = false
       inside_ = false
-      size = 0
+      setSize(0)
+      shows(route).forEach(isle)
       crowdBtn()
     },
     at: find,
@@ -2795,7 +2881,7 @@
         relabel()
         return
       }
-      if (window.__fingers() > 1 || route.v === 'places' || (route.v === 'leaders' && !route.a)) return
+      if (fingers() > 1 || route.v === 'places' || (route.v === 'leaders' && !route.a)) return
       const V = deep() ? hero : view_,
         w = Math.min(G.w, 900)
       if (!deep() && V.zoom > (wide && cityNow() ? City.least(cityNow()) * 1.05 : 1.15)) {
@@ -2829,7 +2915,7 @@
     held: () => held,
     select() {
       if (q !== 'all') {
-        q = 'all'
+        page.q = 'all'
         drawAsk()
       }
       inside_ = false
@@ -2844,7 +2930,7 @@
     was: () => ({ q, hero: { ...hero } }),
     again(z) {
       if (z.q !== q) {
-        q = z.q
+        page.q = z.q
         drawAsk()
       }
       hero = { ...z.hero }
@@ -2861,8 +2947,8 @@
       A.forEach((h, i) => {
         if (!hp(h, k)) bed[0]++
         if (!hp(B[i], k)) bed[1]++
-        const a = h.J[k] < 250,
-          b = B[i].J[k] < 250
+        const a = h.J[k] < NOT_WORKING,
+          b = B[i].J[k] < NOT_WORKING
         if (a && !b) up++
         if (b && !a) dn++
       })
@@ -2956,7 +3042,8 @@
       },
       true,
     )
-    addEventListener(
+    on(
+      window,
       'pointermove',
       (e) => {
         if (!pts.has(e.pointerId)) return
@@ -2973,7 +3060,7 @@
       },
       true,
     )
-    for (const n of ['pointerup', 'pointercancel']) addEventListener(n, (e) => pts.delete(e.pointerId), true)
+    for (const n of ['pointerup', 'pointercancel']) on(window, n, (e) => pts.delete(e.pointerId), true)
     cv.addEventListener(
       'wheel',
       (e) => {
@@ -2982,7 +3069,7 @@
       },
       { passive: false },
     )
-    window.__fingers = () => pts.size
+    fingers = () => pts.size
   }
   // how many people to draw: everyone recorded, or a preview of a bigger island
   // what each size looks like, as a row of roofs: from one house to towers
@@ -3063,7 +3150,7 @@
     $$('button', S).forEach(
       (x) =>
         (x.onclick = () => {
-          size = +x.dataset.n === N ? 0 : +x.dataset.n
+          setSize(+x.dataset.n === N ? 0 : +x.dataset.n)
           if (sel) shut()
           S.hidden = true
           b.setAttribute('aria-expanded', false)
@@ -3072,7 +3159,8 @@
         }),
     )
   }
-  addEventListener(
+  on(
+    window,
     'pointerdown',
     (e) => {
       const S = $('#sizes')
@@ -3083,7 +3171,7 @@
     },
     true,
   )
-  window.__i = {
+  Isle = {
     isl,
     camp,
     get rest() {
@@ -3117,7 +3205,7 @@
       return size
     },
     set size(v) {
-      size = v
+      setSize(v)
       crowdBtn()
     },
     find,

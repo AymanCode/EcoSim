@@ -1,6 +1,17 @@
 // The land: one island per place, its borders for any week, the crops, fences, shops and homes that stand on it.
 // Nothing here is rebuilt when a border moves. The graphics card paints the ground from the shops' positions, and every plant looks up whose ground it is on and grows or shrinks.
-const Land = (() => {
+import { City } from './city.js'
+import { GX } from './gl.js'
+import { Geo } from '../land/geo.js'
+import { Planet } from './planet.js'
+import { Solid } from './solid.js'
+import { T } from './towns.js'
+import { alive, mixh, mood01, near, now, rnd, sells, weak } from './kit.js'
+import { clamp, easeOut, lerp, stepF, stepOf } from './core.js'
+
+export let Land = null
+export const bootLand = () => (Land = build())
+const build = () => {
   const P_ = Planet,
     { add, mul, norm, mixv, rgb, gl } = GX,
     { TAU, RIVER, NORTH, GREEN, SLOPE, outR, midY, wig, area, mid, cut, inside } = Geo,
@@ -734,7 +745,7 @@ precision highp float;void main(){}`,
       for (const s of L) {
         s.w = [...s.w]
         const todo = []
-        for (let k = 0; k < STEPS - 1; k++)
+        for (let k = 0; k < s.share.length - 1; k++)
           if (s.share[k] > 0 !== s.share[k + 1] > 0) todo.push(s.share[k] > 0 ? [k + 1, k] : [k, k + 1])
         for (const [j, from] of todo) {
           const O = L.filter((o) => o !== s && o.share[j] > 0).map((o) => [o.x, o.y, o.w[j]]),
@@ -761,12 +772,12 @@ precision highp float;void main(){}`,
     const st = P_.styleOf(id),
       F = T(id)
         .firms.filter(sells)
-        .filter((f) => SITES[id][f.id]),
+        .filter((f) => T(id).sites[f.id]),
       Fo = F.filter((f) => f.k === 'Food'),
       Se = F.filter((f) => f.k !== 'Food')
     ;[...Fo, ...Se].forEach((f) => (f._id = id))
     const shops = [...Fo, ...Se].map((f, slot) => {
-      const s = SITES[id][f.id]
+      const s = T(id).sites[f.id]
       return {
         f,
         slot,
@@ -846,7 +857,7 @@ precision highp float;void main(){}`,
   // Borders for a week, including the ones between two readings.
   function borders(I, t) {
     const f = stepF(t),
-      k = Math.min(STEPS - 2, Math.floor(f)),
+      k = Math.min(T(I.id).steps - 2, Math.floor(f)),
       u = f - k
     for (const kind of ['Food', 'Services']) {
       const L = I.shops.filter((s) => s.f.k === kind),
@@ -1586,4 +1597,4 @@ precision highp float;void main(){}`,
     rise,
     height: (I, x, y) => Math.max(0, lands[I.st].height(x, y)),
   }
-})()
+}

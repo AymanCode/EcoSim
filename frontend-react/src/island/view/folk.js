@@ -1,5 +1,10 @@
 // People. Each of the hundred keeps the same build, hair, coat and favourite colour for five years. The job adds work clothes on top; age, health and mood change how they carry themselves.
-const Folk = (() => {
+import { SICK, disc, hp, mixh, rnd, rr } from './kit.js'
+import { clamp } from './core.js'
+
+export let Folk = null
+export const bootFolk = () => (Folk = build())
+const build = () => {
   const SK = ['#f2cba8', '#e0ac82', '#b97f57', '#8a5a3c', '#6a4330'],
     HA = ['#2b2022', '#4d3226', '#7c4a2a', '#b8793f', '#1d1b20', '#93432c'],
     CO = [
@@ -342,8 +347,8 @@ const Folk = (() => {
       c.restore()
     },
   }
-})()
+}
 // Every small picture of a person on these two pages comes from here.
-mini = function (c, x, y, z, h, k, step) {
+export function mini(c, x, y, z, h, k, step) {
   hp(h, k) ? Folk.draw(c, x, y, z, h, k, step, !step, z > 60) : Folk.draw(c, x, y, z * 0.82, h, k)
 }
