@@ -1275,13 +1275,17 @@ precision highp float;void main(){}`,
       I.restless = false
     }
     let busy = false
+    const turns = snap || I.workedV === I.landV ? 1 : turnsOf(I)
+    I.workedV = I.landV
+    I.worked = (I.worked || 0) + 1
+    if (turns > 1) I.restless = true // the others get their turn, also when the land stops here
     const shutAt = I.shops.filter((s) => s.shut > 0.3 && !s.live && s.bays.size),
       near_ = (a, b, k) => {
         if (snap || Math.abs(a - b) < 0.004) return b
         busy = true
         return near(a, b, dt, k)
       }
-    for (const s of I.shops) {
+    for (const [n_, s] of I.shops.entries()) {
       const m = I.hs * lerp(1, 1.3, s.g) * (s.fit || 1),
         floor = s.area * U * U * 0.15,
         want = s.live ? clamp(floor / (1.2 * 1.5 * m * m), 1, I.city ? 24 + 24 * s.g : 70) : 1
@@ -1295,37 +1299,42 @@ precision highp float;void main(){}`,
       let n = 0
       const cw = (1.2 * s.m) / U,
         rh = (1.56 * s.m) / U
-      const D = new Set()
-      for (const [c, r] of I.city ? SQUARE : ORDER) {
-        if (n >= s.target) break
-        const x = s.bx + c * cw,
-          y = s.by - r * rh
-        const o_ = s.bays.has(c + ',' + r) ? 0.95 : 1.35,
-          e = cw * 0.5 + o_,
-          f = rh * 0.8 + o_,
-          g = rh * 0.22 + o_
-        if (
-          n &&
-          (!(
-            inside(s.P, x - e, y - f) &&
-            inside(s.P, x + e, y - f) &&
-            inside(s.P, x - e, y + g) &&
-            inside(s.P, x + e, y + g)
-          ) ||
-            shutAt.some(
-              (o) =>
-                Math.abs(o.bx - x) < cw * 0.5 + (1.4 * I.hs) / U &&
-                y + g > o.by - (1.3 * I.hs) / U - 0.3 &&
-                y - f < o.by + 0.5,
-            ))
-        )
-          continue
-        D.add(c + ',' + r)
-        n++
+      const mine = up + ',' + was
+      let D = s.halls
+      if (!D || s.hallsFor !== mine || (n_ + I.worked) % turns === 0) {
+        D = s.halls = new Set()
+        s.hallsFor = mine
+        for (const [c, r] of I.city ? SQUARE : ORDER) {
+          if (n >= s.target) break
+          const x = s.bx + c * cw,
+            y = s.by - r * rh
+          const o_ = s.bays.has(c + ',' + r) ? 0.95 : 1.35,
+            e = cw * 0.5 + o_,
+            f = rh * 0.8 + o_,
+            g = rh * 0.22 + o_
+          if (
+            n &&
+            (!(
+              inside(s.P, x - e, y - f) &&
+              inside(s.P, x + e, y - f) &&
+              inside(s.P, x - e, y + g) &&
+              inside(s.P, x + e, y + g)
+            ) ||
+              shutAt.some(
+                (o) =>
+                  Math.abs(o.bx - x) < cw * 0.5 + (1.4 * I.hs) / U &&
+                  y + g > o.by - (1.3 * I.hs) / U - 0.3 &&
+                  y - f < o.by + 0.5,
+              ))
+          )
+            continue
+          D.add(c + ',' + r)
+          n++
+        }
+        if (up) D.add('0,0')
+        else D.clear()
+        if (was && I.shops.some((o) => o.live && under(o, s.bx, s.by - rh * 0.4, cw * 0.42))) D.clear()
       }
-      if (up) D.add('0,0')
-      else D.clear()
-      if (was && I.shops.some((o) => o.live && under(o, s.bx, s.by - rh * 0.4, cw * 0.42))) D.clear()
       for (const k of D) if (!s.bays.has(k)) s.bays.set(k, snap ? 1 : 0)
       let x0 = 9e9,
         x1 = -9e9,
@@ -1434,9 +1443,9 @@ precision highp float;void main(){}`,
       l = b[0] - b[2]
     return [(l + r) / 2, b[1], (r - l) / 2, b[3]]
   }
-  const stallAt = (I, x, y) => {
+  const stallAt = (I, x, y, finger) => {
     for (const m of I.fair || []) {
-      const f = m.pick(x, y, { cam: I.cam, f: I.f })
+      const f = m.pick(x, y, { cam: I.cam, f: I.f, finger })
       if (f) return f
     }
     return null
@@ -1544,6 +1553,9 @@ precision highp float;void main(){}`,
     for (let i = 0; i < 5; i++)
       P('ico', -0.6 + i * 0.3, -0.02, 0.22 + (i % 2) * 0.12, 0.2, 0.16, 0.2, snow > 0.45 ? '#eef4fb' : '#7d8a52', i)
   }
+  // A big town that grows has its shops looked over in turns while the weeks run, a third in each picture: they move so
+  // little from one to the next that nobody sees it. Once it stands still all of them are done.
+  const turnsOf = (I) => (!T(I.id).recorded && I.shops.length > 24 ? 3 : 1)
   // Hedges, walls and rails along each border, sliding with it. They lean with the ground, and stop for the gate, for any building in the way and for anything that stands there for good. A plot too thin to walk in has none.
   function fences(I, Q, o) {
     const { snow, far, lens } = o,
@@ -1557,122 +1569,131 @@ precision highp float;void main(){}`,
       B = I.shops.filter((s) => s.bays.size)
     I.rails = []
     I.railMap = null
-    for (const s of I.shops) {
+    const turns = turnsOf(I)
+    I.fenceV = (I.fenceV || 0) + 1
+    I.stale = false
+    for (const [n_, s] of I.shops.entries()) {
       if (s.P.length < 3) continue
       const sty = s.g > 0.5 ? 3 : s.f.id % 3,
         IN = Geo.inset(s.P, 0.8),
         k = { keep: lens === 'biz' && s === I.boss ? 1 : 0 },
         step = (sty === 3 ? 2.6 : 1.9) * lerp(1, z, 0.5) * (far ? 1.9 : 1),
-        near_ = B.filter(
+        key = [far, sty, I.hs, s.live].join()
+      const lay = () => {
+        const near_ = B.filter(
           (o) => Math.abs(o.box[0] - s.box[0]) < 60 && (o === s || inside(s.P, o.bx, o.by) || !o.live || o.fit < 1),
         )
-      let all = 0,
-        got = 0
-      let L_ = []
-      const N_ = IN.length,
-        sharp = IN.filter((p, i) => {
-          const a = IN[(i + N_ - 1) % N_],
-            b = IN[(i + 1) % N_],
-            ux = a[0] - p[0],
-            uy = a[1] - p[1],
-            vx = b[0] - p[0],
-            vy = b[1] - p[1]
-          return (ux * vx + uy * vy) / (Math.hypot(ux, uy) * Math.hypot(vx, vy) || 1) > 0.8
-        })
-      for (let i = 0; i < IN.length; i++) {
-        const p = IN[i],
-          q = IN[(i + 1) % IN.length],
-          len = Math.hypot(q[0] - p[0], q[1] - p[1])
-        if (len < 0.35) continue
-        const sx = (q[0] - p[0]) / len,
-          sy = (q[1] - p[1]) / len
-        all += len
-        let parts = [[0, len]]
-        if (Math.abs(sx) > 0.04) {
-          const tg = (s.bx - p[0]) / sx,
-            gw = Math.min(1.05 / Math.abs(sx), 1.9)
-          if (p[1] + sy * tg > s.by - 0.3 && tg > -gw && tg < len + gw) {
-            parts = [
-              [0, tg - gw],
-              [tg + gw, len],
-            ]
-            got += Math.min(len, tg + gw) - Math.max(0, tg - gw)
-          }
-        }
-        let j_ = 0
-        for (const [t0, t1] of parts)
-          for (let j = 0, n = Math.ceil((t1 - t0) / step); t1 - t0 > 0.3 && j < n; j++, j_++) {
-            const a = t0 + j * step,
-              l = Math.min(step, t1 - a),
-              x = p[0] + sx * (a + l / 2),
-              y = p[1] + sy * (a + l / 2)
-            if (Geo.depth(s.P, x, y) < 0.55) continue
-            got += l
-            if (sharp.some((p) => Math.hypot(x - p[0], y - p[1]) < 1.7)) continue
-            if (
-              near_.some(
-                (o) =>
-                  under(o, x, y, 0.4) ||
-                  under(o, x - sx * l * 0.45, y - sy * l * 0.45, 0.4) ||
-                  under(o, x + sx * l * 0.45, y + sy * l * 0.45, 0.4),
-              ) ||
-              marks.some((m) => Math.hypot(m.x - x, m.y - y) < m.r)
-            )
-              continue
-            L_.push([x, y, sx, sy, l, j_])
-          }
-      }
-      if (got < all * 0.62 || s.area < 24 || s.fit < 0.74) continue
-      // where a plot ends in a narrow tip its two sides would run through each other: stop short of that
-      {
-        const X = new Set()
-        for (let i = 0; i < L_.length; i++)
-          for (let j = 0; j < i; j++) {
-            const [ax, ay, au, av, al] = L_[i],
-              [bx, by, bu, bv, bl] = L_[j],
-              d = au * bv - av * bu
-            if (
-              au * bu + av * bv < -0.8 &&
-              Math.abs((bx - ax) * av - (by - ay) * au) < 1.7 &&
-              Math.abs((bx - ax) * au + (by - ay) * av) < (al + bl) * 0.5
-            ) {
-              X.add(i)
-              X.add(j)
-              continue
-            }
-            if (Math.abs(d) < 0.05 || Math.hypot(ax - bx, ay - by) > 3) continue
-            const t = ((bx - ax) * bv - (by - ay) * bu) / d,
-              v = ((bx - ax) * av - (by - ay) * au) / d
-            if (Math.abs(t) < al * 0.46 && Math.abs(v) < bl * 0.46) {
-              X.add(i)
-              X.add(j)
+        let all = 0,
+          got = 0
+        let L_ = []
+        const N_ = IN.length,
+          sharp = IN.filter((p, i) => {
+            const a = IN[(i + N_ - 1) % N_],
+              b = IN[(i + 1) % N_],
+              ux = a[0] - p[0],
+              uy = a[1] - p[1],
+              vx = b[0] - p[0],
+              vy = b[1] - p[1]
+            return (ux * vx + uy * vy) / (Math.hypot(ux, uy) * Math.hypot(vx, vy) || 1) > 0.8
+          })
+        for (let i = 0; i < IN.length; i++) {
+          const p = IN[i],
+            q = IN[(i + 1) % IN.length],
+            len = Math.hypot(q[0] - p[0], q[1] - p[1])
+          if (len < 0.35) continue
+          const sx = (q[0] - p[0]) / len,
+            sy = (q[1] - p[1]) / len
+          all += len
+          let parts = [[0, len]]
+          if (Math.abs(sx) > 0.04) {
+            const tg = (s.bx - p[0]) / sx,
+              gw = Math.min(1.05 / Math.abs(sx), 1.9)
+            if (p[1] + sy * tg > s.by - 0.3 && tg > -gw && tg < len + gw) {
+              parts = [
+                [0, tg - gw],
+                [tg + gw, len],
+              ]
+              got += Math.min(len, tg + gw) - Math.max(0, tg - gw)
             }
           }
-        if (X.size) L_ = L_.filter((_, i) => !X.has(i))
-      }
-      {
-        const R = [],
-          ends = ([x, y, sx, sy, l]) => [x - (sx * l) / 2, y - (sy * l) / 2, x + (sx * l) / 2, y + (sy * l) / 2]
-        for (const p of L_) {
-          const r = R[R.length - 1],
-            e = ends(p),
-            o = r && ends(r[r.length - 1])
-          if (o && Math.hypot(e[0] - o[2], e[1] - o[3]) < 1) r.push(p)
-          else R.push([p])
+          let j_ = 0
+          for (const [t0, t1] of parts)
+            for (let j = 0, n = Math.ceil((t1 - t0) / step); t1 - t0 > 0.3 && j < n; j++, j_++) {
+              const a = t0 + j * step,
+                l = Math.min(step, t1 - a),
+                x = p[0] + sx * (a + l / 2),
+                y = p[1] + sy * (a + l / 2)
+              if (Geo.depth(s.P, x, y) < 0.55) continue
+              got += l
+              if (sharp.some((p) => Math.hypot(x - p[0], y - p[1]) < 1.7)) continue
+              if (
+                near_.some(
+                  (o) =>
+                    under(o, x, y, 0.4) ||
+                    under(o, x - sx * l * 0.45, y - sy * l * 0.45, 0.4) ||
+                    under(o, x + sx * l * 0.45, y + sy * l * 0.45, 0.4),
+                ) ||
+                marks.some((m) => Math.hypot(m.x - x, m.y - y) < m.r)
+              )
+                continue
+              L_.push([x, y, sx, sy, l, j_])
+            }
         }
-        if (R.length > 1) {
-          const a = ends(R[0][0]),
-            z_ = R[R.length - 1],
-            b = ends(z_[z_.length - 1])
-          if (Math.hypot(a[0] - b[2], a[1] - b[3]) < 1) {
-            R[0] = [...z_, ...R[0]]
-            R.pop()
+        if (got < all * 0.62 || s.area < 24 || s.fit < 0.74) return []
+        // where a plot ends in a narrow tip its two sides would run through each other: stop short of that
+        {
+          const X = new Set()
+          for (let i = 0; i < L_.length; i++)
+            for (let j = 0; j < i; j++) {
+              const [ax, ay, au, av, al] = L_[i],
+                [bx, by, bu, bv, bl] = L_[j],
+                d = au * bv - av * bu
+              if (
+                au * bu + av * bv < -0.8 &&
+                Math.abs((bx - ax) * av - (by - ay) * au) < 1.7 &&
+                Math.abs((bx - ax) * au + (by - ay) * av) < (al + bl) * 0.5
+              ) {
+                X.add(i)
+                X.add(j)
+                continue
+              }
+              if (Math.abs(d) < 0.05 || Math.hypot(ax - bx, ay - by) > 3) continue
+              const t = ((bx - ax) * bv - (by - ay) * bu) / d,
+                v = ((bx - ax) * av - (by - ay) * au) / d
+              if (Math.abs(t) < al * 0.46 && Math.abs(v) < bl * 0.46) {
+                X.add(i)
+                X.add(j)
+              }
+            }
+          if (X.size) L_ = L_.filter((_, i) => !X.has(i))
+        }
+        {
+          const R = [],
+            ends = ([x, y, sx, sy, l]) => [x - (sx * l) / 2, y - (sy * l) / 2, x + (sx * l) / 2, y + (sy * l) / 2]
+          for (const p of L_) {
+            const r = R[R.length - 1],
+              e = ends(p),
+              o = r && ends(r[r.length - 1])
+            if (o && Math.hypot(e[0] - o[2], e[1] - o[3]) < 1) r.push(p)
+            else R.push([p])
           }
+          if (R.length > 1) {
+            const a = ends(R[0][0]),
+              z_ = R[R.length - 1],
+              b = ends(z_[z_.length - 1])
+            if (Math.hypot(a[0] - b[2], a[1] - b[3]) < 1) {
+              R[0] = [...z_, ...R[0]]
+              R.pop()
+            }
+          }
+          L_ = R.filter((r) => r.reduce((t, p) => t + p[4], 0) > (far ? 5 : 4.2)).flat()
+          if (L_.reduce((t, p) => t + p[4], 0) < all * 0.64) return []
         }
-        L_ = R.filter((r) => r.reduce((t, p) => t + p[4], 0) > (far ? 5 : 4.2)).flat()
-        if (L_.reduce((t, p) => t + p[4], 0) < all * 0.64) continue
+        return L_
       }
-      for (const [x, y, sx, sy, l, j] of L_) {
+      if (o.moved && s.fence?.key === key && (n_ + I.fenceV) % turns) I.stale = true
+      else s.fence = { key, L: lay() }
+      for (const [x, y, sx, sy, l, j] of s.fence.L) {
         const ha = Math.max(0, hgt(x - (sx * l) / 2, y - (sy * l) / 2)),
           hb = Math.max(0, hgt(x + (sx * l) / 2, y + (sy * l) / 2)),
           w = Math.hypot(l * U, hb - ha),
