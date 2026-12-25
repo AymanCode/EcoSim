@@ -59,6 +59,7 @@ from agents import (
     LoanContract,
     ServiceSpaceObservation,
     build_awareness_market_views,
+    market_shops,
 )
 from utils.category_utils import build_good_category_lookup
 from food_credit import WEEKLY_GRANT, eligible_count, fund_basket, goods_quotes, select_recipients
@@ -1648,18 +1649,13 @@ class Economy:
             qualities = np.array([opt["quality"] for opt in options], dtype=np.float64)
             if firm_ids.size == 0:
                 continue
-            index_lists_by_firm_id: Dict[int, List[int]] = {}
-            for position, firm_id in enumerate(firm_ids.tolist()):
-                index_lists_by_firm_id.setdefault(int(firm_id), []).append(position)
             category_array_cache[category] = {
                 "firm_ids": firm_ids,
                 "prices": prices,
                 "qualities": qualities,
-                "indices_by_firm_id": {
-                    firm_id: tuple(positions)
-                    for firm_id, positions in index_lists_by_firm_id.items()
-                },
+                "mean_price": float(prices.mean()),
             }
+            category_array_cache[category]["shops"] = market_shops(category_array_cache[category])
 
         precomputed_fractions = static_traits[
             "cushion_fractions" if self._cushion_shopping(settled_income) else "precomputed_fractions"
@@ -2324,6 +2320,11 @@ class Economy:
         # allows several firms per good, and then one purchase has no single seller.
         firm_by_good = {f.good_name: f for f in self.firms}
 
+        subsidy_target = self.government.sector_subsidy_target
+        subsidy_rate = self.government._sector_subsidy_rate
+        subsidized = not payment_receipt_only and subsidy_rate > 0.0 and subsidy_target != "none"
+        food_target = hc.food_health_high_threshold  # 5.0
+
         # Single pass through all households
         for household in self.households:
             hid = household.household_id
@@ -2340,8 +2341,7 @@ class Economy:
             # Apply purchases (with sector subsidy if active)
             purchases = per_household_purchases.get(hid, {})
             total_spending = 0.0
-            subsidy_target = self.government.sector_subsidy_target
-            subsidy_rate = self.government._sector_subsidy_rate
+            paid_by_good = self.payment_book.household_purchase_cost[hid] if payment_receipt_only and purchases else None
             # Reset per-category receipt fields each tick
             household.last_food_units = 0.0
             household.last_food_spend = 0.0
@@ -2369,7 +2369,7 @@ class Economy:
                 if category is None:
                     category = good.lower()
                 # Sector subsidy: government pays subsidy_rate of cost
-                if not payment_receipt_only and subsidy_rate > 0.0 and subsidy_target != "none" and category == subsidy_target:
+                if subsidized and category == subsidy_target:
                     household_cost, _govt_share, affordability_scale = (
                         self.settle_capped_subsidized_goods_purchase(
                             household,
@@ -2399,8 +2399,7 @@ class Economy:
                             sales["units_sold"] -= unsold
                     quantity *= affordability_scale
                 else:
-                    household_cost = (self.payment_book.household_purchase_cost[hid].get(good, 0.0)
-                                      if payment_receipt_only else total_cost)
+                    household_cost = paid_by_good.get(good, 0.0) if payment_receipt_only else total_cost
                 if quantity <= 0.0:
                     continue
                 total_spending += household_cost
@@ -2454,37 +2453,36 @@ class Economy:
             # Other goods decay at a slower rate.
             housing_usage = 1.0
             food_consumed = 0.0
-            for good in list(household.goods_inventory.keys()):
-                if household.goods_inventory[good] > 0:
+            pantry = household.goods_inventory
+            for good, current_qty in list(pantry.items()):
+                if current_qty > 0:
                     category = cat_lookup.get(good)
                     if category is None:
                         category = good.lower()
-                    current_qty = household.goods_inventory[good]
                     if category == "housing":
                         household.met_housing_need = household.met_housing_need or current_qty >= housing_usage
-                        household.goods_inventory[good] = max(0.0, current_qty - housing_usage)
-                        if household.goods_inventory[good] < 0.001 and household.owns_housing:
+                        left = max(0.0, current_qty - housing_usage)
+                        if left < 0.001 and household.owns_housing:
                             household.owns_housing = False
                     elif category == "food":
                         # Food is perishable: consume up to the health threshold,
                         # spoil 50% of the remainder (can't hoard indefinitely).
-                        target = hc.food_health_high_threshold  # 5.0
-                        eat = min(current_qty, target)
+                        eat = min(current_qty, food_target)
                         leftover = current_qty - eat
                         spoiled = leftover * 0.5
-                        household.goods_inventory[good] = max(0.0, leftover - spoiled)
+                        left = max(0.0, leftover - spoiled)
                         food_consumed += eat
                     elif category == "services":
                         # Legacy cleanup: service purchases no longer enter inventory.
-                        consumed = current_qty
-                        household.goods_inventory[good] = 0.0
-                        services_consumed += consumed
+                        left = 0.0
+                        services_consumed += current_qty
                     else:
-                        consumed = current_qty * 0.1
-                        household.goods_inventory[good] = max(0.0, current_qty - consumed)
+                        left = max(0.0, current_qty - current_qty * 0.1)
 
-                    if household.goods_inventory[good] < 0.001:
-                        del household.goods_inventory[good]
+                    if left < 0.001:
+                        del pantry[good]
+                    else:
+                        pantry[good] = left
 
             # A household with an active rental contract has their housing need met,
             # even if they bought no housing goods this tick (rental IS their shelter).

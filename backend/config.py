@@ -1374,13 +1374,16 @@ class _ContextLocalConfig:
     correct session without sharing mutable settings across clients.
     """
 
-    def __getattribute__(self, name: str):
-        if name == "__dict__":
-            return get_config().__dict__
-        return object.__getattribute__(self, name)
+    # No instance state of its own: every setting misses the normal lookup and
+    # lands in __getattr__, without a Python-level __getattribute__ in the way.
+    __slots__ = ()
+
+    @property
+    def __dict__(self):
+        return get_config().__dict__
 
     def __getattr__(self, name: str):
-        return getattr(get_config(), name)
+        return getattr(_ACTIVE_CONFIG.get() or _DEFAULT_CONFIG, name)
 
     def __setattr__(self, name: str, value) -> None:
         setattr(get_config(), name, value)

@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 import zlib
 
-from agents import HouseholdAgent, build_awareness_market_views
+from agents import HouseholdAgent, build_awareness_market_views, market_shops
 from config import CONFIG
 from tests_contracts.factories import (
     make_economy,
@@ -281,13 +281,11 @@ def test_batch_consumption_precomputes_awareness_array_indices(monkeypatch):
         unemployment_benefit=0.0,
     )
 
-    indices_by_firm_id = captured_cache["food"]["indices_by_firm_id"]
+    shops = captured_cache["food"]["shops"]
 
-    assert indices_by_firm_id == {
-        11: (0,),
-        12: (1,),
-        13: (2,),
-        14: (3,),
+    assert shops == {
+        firm.firm_id: (position, firm.firm_id, firm.price, economy._effective_firm_quality(firm))
+        for position, firm in enumerate(firms)
     }
 
 
@@ -297,33 +295,28 @@ def test_awareness_array_index_filter_preserves_market_order_and_empty_result():
         "firm_ids": np.array([5, 2, 7, 3], dtype=np.int32),
         "prices": np.array([50.0, 20.0, 70.0, 30.0], dtype=np.float64),
         "qualities": np.array([5.0, 2.0, 7.0, 3.0], dtype=np.float64),
-        "indices_by_firm_id": {
-            5: (0,),
-            2: (1,),
-            7: (2,),
-            3: (3,),
-        },
     }
+    arrays["shops"] = market_shops(arrays)
     household.awareness_pool["food"] = [3, 5]
     household._cache_awareness_pool_set("food", household.awareness_pool["food"])
 
-    firm_ids, prices, qualities = household._filter_category_arrays_to_awareness_pool("food", arrays)
+    firm_ids, prices, qualities = household._known_shops("food", arrays)
 
-    assert firm_ids.tolist() == [5, 3]
-    assert prices.tolist() == [50.0, 30.0]
-    assert qualities.tolist() == [5.0, 3.0]
+    assert list(firm_ids) == [5, 3]
+    assert list(prices) == [50.0, 30.0]
+    assert list(qualities) == [5.0, 3.0]
 
     household.awareness_pool["services"] = [99]
     household._cache_awareness_pool_set("services", household.awareness_pool["services"])
 
-    empty_ids, empty_prices, empty_qualities = household._filter_category_arrays_to_awareness_pool(
+    empty_ids, empty_prices, empty_qualities = household._known_shops(
         "services",
         arrays,
     )
 
-    assert empty_ids.size == 0
-    assert empty_prices.size == 0
-    assert empty_qualities.size == 0
+    assert empty_ids == ()
+    assert empty_prices == ()
+    assert empty_qualities == ()
 
 
 def test_indexed_awareness_filter_preserves_purchase_plan_vs_legacy_mask():
@@ -353,10 +346,7 @@ def test_indexed_awareness_filter_preserves_purchase_plan_vs_legacy_mask():
     indexed_arrays = {}
     for category, arrays in category_arrays.items():
         indexed_arrays[category] = dict(arrays)
-        indexed_arrays[category]["indices_by_firm_id"] = {
-            int(fid): (idx,)
-            for idx, fid in enumerate(arrays["firm_ids"].tolist())
-        }
+        indexed_arrays[category]["shops"] = market_shops(arrays)
     price_cache = {
         "food": (10.0, 12.0, 14.0),
         "services": (8.0, 10.0, 12.0),

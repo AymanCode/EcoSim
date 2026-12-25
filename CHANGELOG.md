@@ -4,6 +4,25 @@ Notable changes and decisions for EcoSim, newest first. The project does not use
 
 ## Unreleased
 
+### 2026-12-24: Weeks simulate about 1.5 times faster
+
+The same town, bit for bit, in about two thirds of the time. Planning each household's shopping and settling each order took most of a week, so those loops changed.
+
+- A household knows about ten shops, too few for NumPy to pay off, so the seller choice now runs on plain numbers. The exponential and the sums stay in NumPy, because their last bit differs from Python's.
+- Stockout rerouting only looks at Services shops that still have stock, and each shop's price, stock and receipts are read once per order.
+- Reading a setting through `CONFIG` skips one Python call.
+
+Seconds for one town (1,000 households, seed 42, dashboard metrics read every week, median of 3 alternating runs on an M-series Mac):
+
+| Weeks | `income_first` before | after | `legacy` before | after |
+|---|---|---|---|---|
+| 52 | 6.1 | 3.8 | 4.3 | 2.5 |
+| 104 | 14.8 | 9.6 | 9.3 | 5.8 |
+| 208 | 31.8 | 21.1 | 19.4 | 12.6 |
+| 520 | 80.5 | 54.5 | 50.4 | 33.3 |
+
+Every weekly metric, and the full state of every household, firm, bank and government at regular checkpoints, matched the previous code exactly in 18 towns across all three payment sequences, with subsidies, grocery credit, a land tax, public works and shared spare money among them.
+
 ### 2026-12-24: The town screen can share the town hall's spare money
 
 The `surplus_distribution` lever already existed, but only the LLM government could switch it on. It is now an on/off choice under Families and work, at setup and in the Town hall panel. The rule itself is unchanged and stays off by default.

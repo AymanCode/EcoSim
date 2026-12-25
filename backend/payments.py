@@ -5,7 +5,7 @@ and market adapters own physical supply; neither is a second cash release.
 """
 
 from collections import defaultdict
-from math import fsum, isfinite
+from math import fsum, inf, isfinite
 
 MONEY_EPS = 1e-6
 
@@ -233,24 +233,30 @@ class PaymentBook:
             del self.economy.payment_state["ceo_holds"][hid]
 
     def commit_sale(self, household, firm, qty, price, *, public_amount=0.0, bank_amount=0.0, kind="goods"):
-        qty, price = _amount(qty), _amount(price)
-        public_amount, bank_amount = _amount(public_amount), _amount(bank_amount)
+        # The busiest call of a payment week: each amount and record is read once.
+        qty, price = float(qty), float(price)
+        public_amount, bank_amount = float(public_amount), float(bank_amount)
+        if not (0.0 <= qty < inf and 0.0 <= price < inf and 0.0 <= public_amount < inf and 0.0 <= bank_amount < inf):
+            raise ValueError("payment amount must be finite and nonnegative")
         total = qty * price
         private = total - public_amount - bank_amount
-        balances = self.economy.payment_state.get("food_credit", {})
+        state = self.economy.payment_state
+        balances = state.get("food_credit")
         hid = household.household_id
         credit = 0.0
         if balances and kind == "goods" and firm.good_category.lower() == "food":
             credit = min(balances.get(hid, 0.0), max(0.0, private))
             private -= credit
-        if private < -MONEY_EPS or private > max(0.0, household.cash_balance) + MONEY_EPS:
+        cash = household.cash_balance
+        if private < -MONEY_EPS or private > (cash if cash > 0.0 else 0.0) + MONEY_EPS:
             return False
         restriction = "care" if kind == "care" and public_amount > 0 else "G"
-        if public_amount > self.economy.payment_state["restrictions"].get(restriction, 0.0) + MONEY_EPS:
+        if public_amount > state["restrictions"].get(restriction, 0.0) + MONEY_EPS:
             return False
-        if bank_amount > self.medical_funding_pending[household.household_id] + MONEY_EPS:
+        if bank_amount > self.medical_funding_pending[hid] + MONEY_EPS:
             return False
-        household.cash_balance -= max(0.0, private)
+        if private > 0.0:
+            household.cash_balance = cash - private
         if credit:
             balances[hid] -= credit
             if balances[hid] == 0:
@@ -258,21 +264,29 @@ class PaymentBook:
             self.food_credit_redeemed += credit
             self.food_credit_spent_by_household[hid] += credit
         if bank_amount:
-            self.medical_funding_pending[household.household_id] = max(0.0, self.medical_funding_pending[household.household_id] - bank_amount)
+            self.medical_funding_pending[hid] = max(0.0, self.medical_funding_pending[hid] - bank_amount)
+        good = firm.good_name
         if kind != "care" and private > 0:
             household.add_ledger_flow("goods", -private)
-            self.household_purchase_cost[household.household_id][firm.good_name] += private
+            self.household_purchase_cost[hid][good] += private
         if public_amount:
             self.economy._payment_spend_restriction(restriction, public_amount)
+        fid = firm.firm_id
         self.clearing_cash += total
-        self.clearing_payables[firm.firm_id] += total
-        self.receipts[firm.firm_id]["units_sold"] += qty
-        self.receipts[firm.firm_id]["revenue"] += total
+        self.clearing_payables[fid] += total
+        receipts = self.receipts[fid]
+        receipts["units_sold"] += qty
+        receipts["revenue"] += total
         if kind != "care":
-            before_qty, before_price = self.purchases[household.household_id].get(firm.good_name, (0.0, 0.0))
+            purchases = self.purchases[hid]
+            before = purchases.get(good)
+            if before is None:
+                before_qty = before_price = 0.0
+            else:
+                before_qty, before_price = before
             merged = before_qty + qty
             if merged:
-                self.purchases[household.household_id][firm.good_name] = (merged, (before_qty * before_price + total) / merged)
+                purchases[good] = (merged, (before_qty * before_price + total) / merged)
         return True
 
     def release_firm_receipts(self, firm):

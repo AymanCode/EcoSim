@@ -100,6 +100,12 @@ def build_awareness_market_views(
     return views
 
 
+def market_shops(arrays: Dict[str, object]) -> Dict[int, tuple[int, int, float, float]]:
+    """One category's sellers by firm id: market position, firm id, price and quality as plain numbers."""
+    rows = zip(arrays["firm_ids"].tolist(), arrays["prices"].tolist(), arrays["qualities"].tolist())
+    return {row[0]: (position, *row) for position, row in enumerate(rows)}
+
+
 class AgentMixin:
     """Shared behaviour for all agent types."""
 
@@ -686,7 +692,7 @@ class HouseholdAgent(AgentMixin):
 
         return {category: weight / total for category, weight in normalized.items()}
 
-    def _get_affordability_score(self) -> float:
+    def _get_affordability_score(self, money: Optional[float] = None) -> float:
         """
         Calculate a normalized affordability score based on skills, cash, and wages.
 
@@ -695,7 +701,9 @@ class HouseholdAgent(AgentMixin):
         """
         wage_basis = self.wage if self.wage > 0 else self.expected_wage
         skill_component = self.skills_level * 1.5
-        cash_component = min(3.0, money_in_reach(self) / 400.0)
+        if money is None:
+            money = money_in_reach(self)
+        cash_component = min(3.0, money / 400.0)
         wage_component = min(3.0, wage_basis / 40.0)
 
         score = 0.3 * skill_component + 0.35 * cash_component + 0.35 * wage_component
@@ -722,10 +730,18 @@ class HouseholdAgent(AgentMixin):
             max_price = prices[-1]
             median_price = prices[len(prices) // 2]
 
-        affordability = self._get_affordability_score()
-        wage_basis = self.wage if self.wage > 0 else self.expected_wage
-        liquid_cash = max(25.0, money_in_reach(self) * 0.2 + wage_basis)
+        return self._price_cap_from(min_price, median_price, max_price, *self._price_cap_terms())
 
+    def _price_cap_terms(self) -> tuple[float, float]:
+        """The two household terms of every category's price cap: affordability and liquid cash."""
+        money = money_in_reach(self)
+        wage_basis = self.wage if self.wage > 0 else self.expected_wage
+        return self._get_affordability_score(money), max(25.0, money * 0.2 + wage_basis)
+
+    def _price_cap_from(
+        self, min_price: float, median_price: float, max_price: float, affordability: float, liquid_cash: float,
+    ) -> float:
+        """Price cap for one category from its price range and ``_price_cap_terms``."""
         base_cap = min_price * (1.2 + 2.5 * affordability)
         median_cap = median_price * (0.8 + affordability)
         premium_cap = max_price * min(affordability, 2.5)
@@ -739,6 +755,15 @@ class HouseholdAgent(AgentMixin):
         price_cap *= self.quality_lavishness
 
         return max(min_price * 1.1, price_cap)
+
+    def _awareness_rng(self, category_key: str, current_tick: int) -> random.Random:
+        """This household's own generator for one category and week; seeding is slow, so make it only to draw."""
+        return random.Random((
+            int(CONFIG.random_seed)
+            ^ ((self.household_id + 1) * 2_654_435_761)
+            ^ ((current_tick + 1) * 2_246_822_519)
+            ^ zlib.crc32(category_key.encode("utf-8"))
+        ) & 0xFFFFFFFF)
 
     def refresh_awareness_pool(
         self,
@@ -796,18 +821,11 @@ class HouseholdAgent(AgentMixin):
 
             # Remove stale firm IDs no longer in the market
             current_pool = [fid for fid in current_pool if fid in valid_firm_set]
-            rng_seed = (
-                int(CONFIG.random_seed)
-                ^ ((self.household_id + 1) * 2_654_435_761)
-                ^ ((current_tick + 1) * 2_246_822_519)
-                ^ zlib.crc32(category_key.encode("utf-8"))
-            ) & 0xFFFFFFFF
-            rng = random.Random(rng_seed)
 
             if not current_pool:
                 # Initialize: sample up to max_pool firms from the market
                 sample_size = min(initial_pool, len(all_firm_ids))
-                current_pool = rng.sample(all_firm_ids, sample_size)
+                current_pool = self._awareness_rng(category_key, current_tick).sample(all_firm_ids, sample_size)
             elif refresh_due and len(current_pool) < max_pool:
                 # Pool is below capacity — fill up before doing drop/add rotation.
                 # This ensures the pool grows when new firms enter the market.
@@ -815,7 +833,9 @@ class HouseholdAgent(AgentMixin):
                 candidates = [fid for fid in all_firm_ids if fid not in pool_set]
                 fill_count = min(refresh_count, max_pool - len(current_pool), len(candidates))
                 if fill_count > 0 and candidates:
-                    current_pool.extend(rng.sample(candidates, fill_count))
+                    current_pool.extend(
+                        self._awareness_rng(category_key, current_tick).sample(candidates, fill_count)
+                    )
                 refresh_attempted = True
             elif refresh_due:
                 # Periodic refresh: drop lowest-utility firms, add new random ones
@@ -839,6 +859,7 @@ class HouseholdAgent(AgentMixin):
                         pool_utilities.append((fid, -float("inf")))
 
                 if pool_utilities:
+                    rng = self._awareness_rng(category_key, current_tick)
                     pool_utilities.sort(key=lambda x: x[1])
                     drop_window_size = max(1, len(pool_utilities) // 2)
                     drop_pool = [fid for fid, _utility in pool_utilities[:drop_window_size]]
@@ -868,13 +889,12 @@ class HouseholdAgent(AgentMixin):
     def _get_switching_friction(self, category: str) -> float:
         """Return the switching friction threshold for a given category."""
         config = CONFIG.households
-        frictions = {
-            "housing": config.switching_friction_housing,
-            "food": config.switching_friction_food,
-            "services": config.switching_friction_services,
-            "healthcare": config.switching_friction_services,
-        }
-        return frictions.get(category.lower(), config.switching_friction_food)
+        category_key = category.lower()
+        if category_key == "housing":
+            return config.switching_friction_housing
+        if category_key in ("services", "healthcare"):
+            return config.switching_friction_services
+        return config.switching_friction_food
 
     def _cache_awareness_pool_set(self, category: str, pool: List[int]) -> set[int]:
         category_key = category.lower()
@@ -976,39 +996,29 @@ class HouseholdAgent(AgentMixin):
             return best_utility > current_utility + friction * max(abs(current_utility), 1e-9)
         return best_utility > current_utility * (1.0 + friction)
 
-    def _filter_category_arrays_to_awareness_pool(
+    def _known_shops(
         self,
         category: str,
         arrays: Dict[str, object],
-    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        firm_ids = arrays["firm_ids"]
-        prices = arrays["prices"]
-        qualities = arrays["qualities"]
+    ) -> tuple[tuple[int, ...], tuple[float, ...], tuple[float, ...]]:
+        """Firm ids, prices and qualities of the shops this household knows, in market order.
+
+        A household with no pool for the category sees the whole market. Pools
+        hold about ten shops, a size where plain tuples are much faster than arrays.
+        """
+        shops = arrays.get("shops")
+        if shops is None:
+            shops = market_shops(arrays)
         pool_set = self._get_awareness_pool_set(category)
-        if not pool_set:
-            return firm_ids, prices, qualities
-
-        indices_by_firm_id = arrays.get("indices_by_firm_id")
-        if indices_by_firm_id:
-            selected_indices = []
-            for fid in pool_set:
-                positions = indices_by_firm_id.get(int(fid))
-                if positions:
-                    selected_indices.extend(positions)
-            if selected_indices:
-                selected_indices.sort()
-                index_array = np.fromiter(
-                    selected_indices,
-                    dtype=np.intp,
-                    count=len(selected_indices),
-                )
-                return firm_ids[index_array], prices[index_array], qualities[index_array]
-            return firm_ids[:0], prices[:0], qualities[:0]
-
-        mask = np.array([int(fid) in pool_set for fid in firm_ids], dtype=bool)
-        if mask.any():
-            return firm_ids[mask], prices[mask], qualities[mask]
-        return firm_ids[:0], prices[:0], qualities[:0]
+        if pool_set:
+            known = [shops[fid] for fid in pool_set if fid in shops]
+            known.sort()  # by market position, the first field
+        else:
+            known = shops.values()
+        if not known:
+            return (), (), ()
+        _, firm_ids, prices, qualities = zip(*known)
+        return firm_ids, prices, qualities
 
     def _apply_switching_friction(
         self,
@@ -1068,6 +1078,7 @@ class HouseholdAgent(AgentMixin):
         Services sellers toward cheaper ones; the category budgets stay the same.
         """
         planned: Dict[int, float] = {}
+        budget = float(budget)  # a NumPy scalar would slow every operation below
 
         lavishness = self.quality_lavishness
         sensitivity = self.price_sensitivity
@@ -1076,7 +1087,7 @@ class HouseholdAgent(AgentMixin):
         allowed_categories = {"food", "housing", "services"}
         if category_fraction_override is not None:
             fractions = {
-                k.lower(): v
+                k.lower(): float(v)
                 for k, v in category_fraction_override.items()
                 if v > 0 and k.lower() in allowed_categories
             }
@@ -1127,7 +1138,7 @@ class HouseholdAgent(AgentMixin):
             fractions["housing"] = housing_share - shift
             fractions["services"] = fractions.get("services", 0.0) + shift
 
-        total_fraction = sum(max(v, 0.0) for v in fractions.values())
+        total_fraction = sum([max(v, 0.0) for v in fractions.values()])
         if total_fraction <= 0:
             return planned
         fractions = {cat: max(0.0, share) / total_fraction for cat, share in fractions.items() if share > 0}
@@ -1139,7 +1150,9 @@ class HouseholdAgent(AgentMixin):
         food_avg_price = 0.0
         food_max_budget_cap = float('inf')
         if category_array_cache and "food" in category_array_cache:
-            food_avg_price = float(category_array_cache["food"]["prices"].mean())
+            food_avg_price = category_array_cache["food"].get("mean_price")
+            if food_avg_price is None:
+                food_avg_price = float(category_array_cache["food"]["prices"].mean())
             if food_avg_price > 0:
                 food_max_budget_cap = household_cfg.food_health_high_threshold * food_avg_price
 
@@ -1150,60 +1163,50 @@ class HouseholdAgent(AgentMixin):
         housing_share = fractions.pop("housing", 0.0)
         housing_budget_cap = max(0.0, (budget - food_floor) * housing_share)
         remaining_budget = budget - food_floor
-        housing_qty_remaining = 1.0
+        # The same two terms cap every category's price; nothing below changes them.
+        cap_terms = self._price_cap_terms()
 
+        # Per-shop arithmetic below runs on plain floats, one operation at a time
+        # in the order the array version used, so results are bit-identical. The
+        # exponential and the sums stay in NumPy: its exp kernel and pairwise
+        # summation do not match ``math.exp`` and ``sum`` in the last bit.
         if housing_budget_cap > 0 and remaining_budget > 0:
             h_arrays = category_array_cache.get("housing") if category_array_cache else None
             if h_arrays is not None:
-                h_firm_ids, h_prices, h_qualities = self._filter_category_arrays_to_awareness_pool(
-                    "housing",
-                    h_arrays,
-                )
+                h_firm_ids, h_prices, h_qualities = self._known_shops("housing", h_arrays)
 
-                if h_firm_ids.size > 0:
-                    precomputed = price_cache.get("housing") if price_cache else None
-                    price_cap = self._get_category_price_cap(
-                        "housing", None,
-                        precomputed_prices=precomputed,
-                    )
+                if h_firm_ids:
+                    price_cap = self._price_cap_from(*price_cache["housing"], *cap_terms)
                     if price_cap > 0:
-                        value_ratios = h_qualities / np.maximum(h_prices, 1e-9)
                         style = self.purchase_styles.get("housing", self.default_purchase_style)
                         if style == "cheap":
-                            chosen_idx = int(h_prices.argmin())
+                            chosen_idx = h_prices.index(min(h_prices))
                         elif style == "quality":
-                            chosen_idx = int(h_qualities.argmax())
+                            chosen_idx = h_qualities.index(max(h_qualities))
                         else:  # "value" or default
-                            chosen_idx = int(value_ratios.argmax())
+                            value_ratios = [q / max(p, 1e-9) for q, p in zip(h_qualities, h_prices)]
+                            chosen_idx = value_ratios.index(max(value_ratios))
 
-                        chosen_price = float(h_prices[chosen_idx])
+                        chosen_price = h_prices[chosen_idx]
                         if chosen_price > 0:
-                            # Switching friction using arrays
+                            # Switching friction
                             inv_price_cap = 1.0 / max(price_cap, 1e-6)
-                            h_utils = lavishness * h_qualities - sensitivity * (h_prices * inv_price_cap)
-                            chosen_fid = int(h_firm_ids[chosen_idx])
-                            chosen_util = float(h_utils[chosen_idx])
-                            h_util_map = dict(zip(h_firm_ids.tolist(), h_utils.tolist()))
+                            h_utils = [
+                                lavishness * q - sensitivity * (p * inv_price_cap)
+                                for q, p in zip(h_qualities, h_prices)
+                            ]
                             target_id = self._apply_switching_friction(
-                                "housing", chosen_fid, chosen_util, h_util_map
+                                "housing", h_firm_ids[chosen_idx], h_utils[chosen_idx],
+                                dict(zip(h_firm_ids, h_utils)),
                             )
-                            target_idx_arr = np.where(h_firm_ids == target_id)[0]
-                            if target_idx_arr.size > 0:
-                                t_idx = int(target_idx_arr[0])
-                                price = float(h_prices[t_idx])
-                            else:
-                                price = chosen_price
-                                target_id = chosen_fid
+                            price = h_prices[h_firm_ids.index(target_id)]
                             allowed_budget = min(remaining_budget, housing_budget_cap)
-                            qty = min(housing_qty_remaining, allowed_budget / price)
+                            qty = min(1.0, allowed_budget / price)
                             if qty > 0:
-                                cost = qty * price
-                                remaining_budget = max(0.0, remaining_budget - cost)
-                                housing_qty_remaining -= qty
+                                remaining_budget = max(0.0, remaining_budget - qty * price)
                                 planned[target_id] = planned.get(target_id, 0.0) + qty
 
-        total_other_share = sum(fractions.values())
-        weights_remaining = total_other_share
+        weights_remaining = sum(fractions.values())
 
         for category, share in fractions.items():
             floor = food_floor if category == "food" else 0.0
@@ -1220,20 +1223,14 @@ class HouseholdAgent(AgentMixin):
                 weights_remaining -= share
                 continue
 
-            firm_ids, prices, qualities = self._filter_category_arrays_to_awareness_pool(
-                category,
-                arrays,
-            )
+            firm_ids, prices, qualities = self._known_shops(category, arrays)
 
-            if firm_ids.size == 0:
+            if not firm_ids:
                 weights_remaining -= share
                 continue
 
-            precomputed = price_cache.get(category) if price_cache else None
-            price_cap = self._get_category_price_cap(
-                category, None,
-                precomputed_prices=precomputed,
-            )
+            precomputed = price_cache[category]
+            price_cap = self._price_cap_from(*precomputed, *cap_terms)
             if price_cap <= 0:
                 weights_remaining -= share
                 continue
@@ -1247,77 +1244,70 @@ class HouseholdAgent(AgentMixin):
             if category == "food" and food_avg_price > 0:
                 category_budget = min(category_budget, food_max_budget_cap)
 
-            # Utilities and softmax weights (only on awareness pool)
-            inv_price_cap = 1.0 / max(price_cap, 1e-6)
-            utilities = lavishness * qualities - sensitivity * (prices * inv_price_cap)
-            if cushion_gap > 0.0:
-                usual_price = max(precomputed[1] if precomputed else float(np.median(prices)), 1e-6)
-                utilities -= cushion_gap * (
-                    household_cfg.trade_down_quality_drop * lavishness * qualities
-                    + household_cfg.trade_down_price_weight * sensitivity * (prices / usual_price)
-                )
-            # Add deterministic seeded noise to break ties in purchasing decisions.
+            # Utilities and softmax weights (only on awareness pool), with
+            # deterministic seeded noise to break ties in purchasing decisions.
             if household_cfg.fix_seller_choice_noise:
-                utilities += self._firm_tie_break_noise(category, firm_ids)
+                noise = self._firm_tie_break_noise(category, np.array(firm_ids, dtype=np.int32)).tolist()
             else:
-                utilities += self._get_purchase_tie_break_noise(category, len(utilities))
+                noise = self._get_purchase_tie_break_noise(category, len(firm_ids)).tolist()
+            inv_price_cap = 1.0 / max(price_cap, 1e-6)
+            if cushion_gap > 0.0:
+                usual_price = max(precomputed[1], 1e-6)
+                quality_drop = household_cfg.trade_down_quality_drop * lavishness
+                price_weight = household_cfg.trade_down_price_weight * sensitivity
+                utilities = [
+                    lavishness * q - sensitivity * (p * inv_price_cap)
+                    - cushion_gap * (quality_drop * q + price_weight * (p / usual_price))
+                    + extra
+                    for q, p, extra in zip(qualities, prices, noise)
+                ]
+            else:
+                utilities = [
+                    lavishness * q - sensitivity * (p * inv_price_cap) + extra
+                    for q, p, extra in zip(qualities, prices, noise)
+                ]
 
             # Switching friction - determine primary firm
-            best_idx = int(utilities.argmax())
-            best_fid = int(firm_ids[best_idx])
-            best_util = float(utilities[best_idx])
-            # Build utility map only for switching friction check
+            best_util = max(utilities)
+            primary_idx = utilities.index(best_util)
             primary = self.current_primary_firm.get(category)
-            if primary is not None:
-                primary_arr = np.where(firm_ids == primary)[0]
-                if primary_arr.size > 0:
-                    current_util = float(utilities[int(primary_arr[0])])
-                    friction = self._get_switching_friction(category)
-                    if self._beats_primary(best_util, current_util, friction):
-                        self.current_primary_firm[category] = best_fid
-                        primary_fid = best_fid
-                    else:
-                        primary_fid = primary
+            if primary is not None and primary in firm_ids:
+                current_idx = firm_ids.index(primary)
+                friction = self._get_switching_friction(category)
+                if self._beats_primary(best_util, utilities[current_idx], friction):
+                    self.current_primary_firm[category] = firm_ids[primary_idx]
                 else:
-                    self.current_primary_firm[category] = best_fid
-                    primary_fid = best_fid
+                    primary_idx = current_idx
             else:
-                self.current_primary_firm[category] = best_fid
-                primary_fid = best_fid
+                self.current_primary_firm[category] = firm_ids[primary_idx]
 
             # Boost the primary firm's weight in the softmax distribution
-            primary_mask = firm_ids == primary_fid
-            utilities[primary_mask] += 0.5  # Loyalty bonus for primary firm
+            utilities[primary_idx] += 0.5  # Loyalty bonus for primary firm
 
-            max_u = utilities.max()
-            weights = np.exp(utilities - max_u)
-            weight_sum = weights.sum()
+            max_u = max(utilities)
+            weights = np.exp(np.array([u - max_u for u in utilities]))
+            weight_sum = float(np.add.reduce(weights))
             if weight_sum <= 0:
                 continue
-            shares = weights / weight_sum
 
-            firm_budgets = category_budget * shares
-            quantities = firm_budgets / prices
-            cap_ratio = prices / price_cap
             clamped_sensitivity = max(0.2, min(1.5, sensitivity))
-            adjustments = np.where(
-                cap_ratio > 0.85,
-                np.maximum(0.15, 1.0 - clamped_sensitivity * (cap_ratio - 0.85) * 3.0),
-                1.0
-            )
-            quantities *= adjustments
-            # Filter to positive quantities and accumulate into planned dict
-            pos_mask = quantities > 0
-            prices_pos = prices[pos_mask]
-            spent = float((quantities[pos_mask] * prices_pos).sum())
+            quantities = []
+            for weight, price in zip(weights.tolist(), prices):
+                qty = category_budget * (weight / weight_sum) / price
+                cap_ratio = price / price_cap
+                if cap_ratio > 0.85:
+                    qty *= max(0.15, 1.0 - clamped_sensitivity * (cap_ratio - 0.85) * 3.0)
+                quantities.append(qty)
+            # Accumulate the positive quantities into the planned dict
+            orders = [(fid, qty, price) for fid, qty, price in zip(firm_ids, quantities, prices) if qty > 0]
+            spent = float(np.add.reduce(np.array([qty * price for _, qty, price in orders])))
             if 0.0 < spent < floor:
                 # The minimum-food money is spent on food, not returned by the
                 # expensive-seller adjustment.
-                quantities = quantities * (floor / spent)
-                spent = float((quantities[pos_mask] * prices_pos).sum())
-            fids_pos = firm_ids[pos_mask].tolist()
-            qtys_pos = quantities[pos_mask].tolist()
-            for fid, qty in zip(fids_pos, qtys_pos):
+                scale = floor / spent
+                orders = [(fid, qty * scale, price) for fid, qty, price in orders]
+                spent = float(np.add.reduce(np.array([qty * price for _, qty, price in orders])))
+            for fid, qty, _ in orders:
                 planned[fid] = planned.get(fid, 0.0) + qty
             remaining_budget = max(0.0, remaining_budget - min(spent, remaining_budget))
 
@@ -1342,10 +1332,10 @@ class HouseholdAgent(AgentMixin):
         food = category_array_cache.get("food")
         if food is None:
             return planned
-        shop_ids, shop_prices, _ = self._filter_category_arrays_to_awareness_pool("food", food)
-        if shop_ids.size == 0:
+        shop_ids, shop_prices, _ = self._known_shops("food", food)
+        if not shop_ids:
             return planned
-        price_of = dict(zip(shop_ids.tolist(), shop_prices.tolist()))
+        price_of = dict(zip(shop_ids, shop_prices))
         chosen = {firm_id: qty for firm_id, qty in planned.items() if firm_id in price_of and qty > 0.0}
         food_units = sum(chosen.values())
         missing = self.min_food_per_tick - food_units
@@ -1356,12 +1346,12 @@ class HouseholdAgent(AgentMixin):
         other_costs = {}
         for category in ("housing", "services"):
             arrays = category_array_cache.get(category)
-            prices = dict(zip(arrays["firm_ids"].tolist(), arrays["prices"].tolist())) if arrays else {}
+            shops = (arrays.get("shops") or market_shops(arrays)) if arrays else {}
             other_costs[category] = {
-                firm_id: qty * prices[firm_id] for firm_id, qty in planned.items() if firm_id in prices
+                firm_id: qty * shops[firm_id][2] for firm_id, qty in planned.items() if firm_id in shops
             }
         if food_units <= 0.0:
-            chosen, food_units = {int(shop_ids[int(shop_prices.argmin())]): 1.0}, 1.0
+            chosen, food_units = {shop_ids[shop_prices.index(min(shop_prices))]: 1.0}, 1.0
         price = sum(qty * price_of[firm_id] for firm_id, qty in chosen.items()) / food_units
         extra = min(missing * price, max(0.0, budget - food_cost))
         if extra <= 0.0:

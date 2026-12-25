@@ -70,12 +70,18 @@ class PaymentGoodsMarket:
         self.firms = [f for f in firms if _category(f) not in {"housing", "healthcare"}]
         self.by_id = {f.firm_id: f for f in self.firms}
         self.by_good = defaultdict(list)
+        self.food_goods = {}  # good name -> whether it feeds a household
         self.categories = {f.firm_id: _category(f) for f in self.firms}
         subsidy_target = str(economy.government.sector_subsidy_target or "").lower()
         subsidy_rate = float(economy.government._sector_subsidy_rate or 0.0)
         self.subsidy_shares = {f.firm_id: subsidy_rate if subsidy_target == self.categories[f.firm_id] else 0.0
                                for f in self.firms}
         self.target_cache = {}
+        # Ids of Services sellers with stock left, in seller order. Built at the
+        # first stockout and emptied as they sell out, so late buyers skip the
+        # closed ones. Their qualities are read once per pass.
+        self.open_services = None
+        self.service_qualities = None
         self.remaining = {}
         self.prices = {}
         self.desired = {hid: dict(plan.get("planned_purchases", {})) for hid, plan in plans.items()}
@@ -118,7 +124,9 @@ class PaymentGoodsMarket:
     def _buy(self, household, target, wanted):
         bought = 0.0
         hid = household.household_id
-        targets = self._targets(target)
+        targets = self.target_cache.get(target)
+        if targets is None:
+            targets = self._targets(target)
         for firm in targets:
             if bought >= wanted - EPS:
                 break
@@ -126,13 +134,17 @@ class PaymentGoodsMarket:
             price = self.prices[fid]
             stock = self.remaining[fid]
             share = self.subsidy_shares[fid]
-            funds = _spendable(household)
-            if self.categories[fid] == "food":
+            cash = household.cash_balance
+            funds = cash if cash > 0.0 else 0.0
+            if self.food_credit and self.categories[fid] == "food":
                 funds += self.food_credit.get(hid, 0.0)
             # Affordability bounds the attempted order BEFORE the stock test,
             # so an empty seller sees only quantities this buyer could fund.
             if share == 0.0:
-                fundable = _private_quantity(price, wanted - bought, funds)
+                # ``_private_quantity``, inline: this runs for every order.
+                fundable = wanted - bought
+                if fundable > EPS and price > EPS and funds / price < fundable:
+                    fundable = funds / price
                 free_subsidy = 0.0
             else:
                 free_subsidy = _goods_subsidy_available(self.economy)
@@ -140,84 +152,91 @@ class PaymentGoodsMarket:
                                           funds, share, free_subsidy)
             if fundable <= EPS:
                 continue
-            qty = min(stock, fundable)
+            qty = stock if stock < fundable else fundable
             if qty <= EPS or qty < fundable:
-                self.considered[hid][target] = max(
-                    self.considered[hid][target], self.accepted[hid][target] + bought + fundable,
-                )
+                self._note_considered(hid, target, bought + fundable)
             if qty <= EPS:
                 continue
-            if not self._commit_goods_sale(household, firm, qty, free_subsidy):
-                self.considered[hid][target] = max(
-                    self.considered[hid][target], self.accepted[hid][target] + bought + fundable,
-                )
+            if not self._commit_goods_sale(household, firm, qty, price, share, free_subsidy):
+                self._note_considered(hid, target, bought + fundable)
                 continue
             bought += qty
-        self.accepted[hid][target] += bought
+        accepted = self.accepted[hid]
+        accepted[target] += bought
         if (
             len(targets) == 1 and target == targets[0].firm_id
-            and self.categories[target] == "services" and self.prices[target] > EPS
             and self.remaining[target] <= EPS
+            and self.categories[target] == "services" and self.prices[target] > EPS
             and getattr(self.economy, "payment_sequence", None) == "income_first"
             and not getattr(self.economy, "in_warmup", True)
         ):
             order = (hid, target)
-            shortage = self.considered.get(hid, {}).get(target, 0.0) - self.accepted[hid][target]
+            shortage = self.considered.get(hid, {}).get(target, 0.0) - accepted[target]
             if shortage > EPS and order not in self.substituted_source_units:
                 matched, delivered = self._reroute_service_stockout(household, targets[0], shortage)
                 self.substituted_source_units[order] = matched
-                self.accepted[hid][target] += matched
+                accepted[target] += matched
                 bought += delivered
         return bought
 
-    def _commit_goods_sale(self, household, firm, qty, subsidy):
+    def _note_considered(self, hid, target, attempted):
+        considered = self.considered[hid]
+        considered[target] = max(considered[target], self.accepted[hid][target] + attempted)
+
+    def _commit_goods_sale(self, household, firm, qty, price, share, subsidy):
         fid = firm.firm_id
-        price = self.prices[fid]
-        share = self.subsidy_shares[fid]
         public = min(max(0.0, share) * price * qty, subsidy) if share else 0.0
         if not self.economy.payment_book.commit_sale(household, firm, qty, price, public_amount=public):
             return False
-        self.remaining[fid] -= qty
+        left = self.remaining[fid] = self.remaining[fid] - qty
+        if left <= EPS and self.open_services is not None:
+            self.open_services.pop(fid, None)
         if self.categories[fid] == "services":
             household.services_consumed_this_tick += qty
             self.combined_services_units[fid] += qty
         else:
             firm.inventory_units = max(0.0, firm.inventory_units - qty)
-            household.goods_inventory[firm.good_name] = household.goods_inventory.get(firm.good_name, 0.0) + qty
+            pantry, good = household.goods_inventory, firm.good_name
+            pantry[good] = pantry.get(good, 0.0) + qty
         return True
 
     def _reroute_service_stockout(self, household, origin, shortage):
         """Fill the original order elsewhere, measuring its match in source-price units."""
+        if self.open_services is None:
+            self.open_services = {fid: None for fid, category in self.categories.items()
+                                  if category == "services" and self.remaining[fid] > EPS}
+        if self.service_qualities is None:
+            self.service_qualities = {fid: self.economy._effective_firm_quality(self.by_id[fid])
+                                      for fid in self.open_services}
+        if not self.open_services:
+            return 0.0, 0.0
         origin_price = self.prices[origin.firm_id]
         remaining_budget = SERVICE_STOCKOUT_SUBSTITUTION_SHARE * shortage * origin_price
-        pool = set(household.awareness_pool.get("services") or ())
-        alternatives = [
-            firm for firm in self.firms
-            if firm.firm_id != origin.firm_id and self.categories[firm.firm_id] == "services"
-            and self.remaining[firm.firm_id] > EPS and (not pool or firm.firm_id in pool)
-        ]
+        pool = household.awareness_pool.get("services")
+        prices, qualities = self.prices, self.service_qualities
         if pool:
-            alternatives.sort(key=lambda firm: (
-                household.price_sensitivity * self.prices[firm.firm_id] / origin_price
-                - household.quality_lavishness * self.economy._effective_firm_quality(firm),
-                firm.firm_id,
-            ))
+            sensitivity, lavishness = household.price_sensitivity, household.quality_lavishness
+            alternatives = [
+                (sensitivity * prices[fid] / origin_price - lavishness * qualities[fid], fid)
+                for fid in self.open_services if fid != origin.firm_id and fid in pool
+            ]
         else:
-            alternatives.sort(key=lambda firm: (self.prices[firm.firm_id], firm.firm_id))
+            alternatives = [(prices[fid], fid) for fid in self.open_services if fid != origin.firm_id]
+        alternatives.sort()
 
         matched = delivered = 0.0
-        for firm in alternatives:
+        for _, fid in alternatives:
             still_needed = shortage - matched
             if still_needed <= EPS:
                 break
-            fid = firm.firm_id
-            price = self.prices[fid]
+            firm = self.by_id[fid]
+            price = prices[fid]
             quote = min(remaining_budget, still_needed * origin_price)
             wanted = quote / price if price > 0.0 else still_needed
             share = self.subsidy_shares[fid]
             subsidy = _goods_subsidy_available(self.economy) if share else 0.0
             qty = _sale_quantity(price, wanted, self.remaining[fid], _spendable(household), share, subsidy)
-            if qty <= EPS or not self._commit_goods_sale(household, firm, qty, subsidy):
+            if qty <= EPS or not self._commit_goods_sale(household, firm, qty, price, share, subsidy):
                 continue
             delivered += qty
             if price > 0.0:
@@ -229,6 +248,14 @@ class PaymentGoodsMarket:
                 matched += qty
         return matched, delivered
 
+    def _is_food(self, good):
+        known = self.food_goods.get(good)
+        if known is None:
+            known = self.food_goods[good] = (
+                get_good_category(good) == "food" or any(_category(f) == "food" for f in self.by_good.get(good, ()))
+            )
+        return known
+
     def first_pass(self):
         if self._first_done:
             raise RuntimeError("Food pass already settled")
@@ -237,15 +264,14 @@ class PaymentGoodsMarket:
             household = self.economy.household_lookup.get(hid)
             if household is None:
                 continue
-            need = max(0.0, float(household.min_food_per_tick) - sum(
-                qty for good, qty in household.goods_inventory.items()
-                if get_good_category(good) == "food" or any(_category(f) == "food" for f in self.by_good.get(good, ()))
-            ))
+            need = max(0.0, float(household.min_food_per_tick) - sum([
+                qty for good, qty in household.goods_inventory.items() if self._is_food(good)
+            ]))
             for target, wanted in targets.items():
                 if need <= EPS:
                     break
                 candidates = self._targets(target)
-                if not candidates or _category(candidates[0]) != "food":
+                if not candidates or self.categories[candidates[0].firm_id] != "food":
                     continue
                 bought = self._buy(household, target, min(max(0.0, wanted), need))
                 need -= bought
@@ -254,12 +280,14 @@ class PaymentGoodsMarket:
         if not self._first_done or self._second_done:
             raise RuntimeError("Goods passes out of order")
         self._second_done = True
+        self.service_qualities = None
         for hid, targets in self.desired.items():
             household = self.economy.household_lookup.get(hid)
             if household is None:
                 continue
+            accepted = self.accepted[hid]
             for target, wanted in targets.items():
-                remainder = max(0.0, float(wanted) - self.accepted[hid][target])
+                remainder = wanted - accepted[target]
                 if remainder > EPS:
                     self._buy(household, target, remainder)
 
@@ -282,8 +310,11 @@ class PaymentGoodsMarket:
                 continue
             cash = _spendable(household)
             credit_left = self.food_credit.get(hid, 0.0)
+            accepted = self.accepted[hid]
             for target, wanted in targets.items():
-                residual = max(0.0, min(float(wanted), considered.get(target, 0.0)) - self.accepted[hid][target])
+                if target not in considered:
+                    continue  # nothing was refused, so nothing was substituted either
+                residual = max(0.0, min(float(wanted), considered[target]) - accepted[target])
                 substituted = self.substituted_source_units.get((hid, target), 0.0)
                 if residual <= EPS and substituted <= EPS:
                     continue
@@ -299,9 +330,15 @@ class PaymentGoodsMarket:
                         continue
                     price = self.prices[fid]
                     share = self.subsidy_shares[fid]
-                    eligible = credit_left if self.categories[fid] == "food" else 0.0
+                    eligible = credit_left if credit_left and self.categories[fid] == "food" else 0.0
                     if share == 0.0:
                         qty = _private_quantity(price, residual - unmet, cash + eligible)
+                        if not eligible:
+                            cash -= price * qty
+                            if not cash > 0.0:
+                                cash = 0.0
+                            unmet += qty
+                            continue
                         public = 0.0
                     else:
                         qty = _sale_quantity(price, residual - unmet, residual - unmet, cash + eligible, share, subsidy)
@@ -314,7 +351,7 @@ class PaymentGoodsMarket:
                 lost_sales = unmet + substituted
                 if lost_sales <= EPS:
                     continue
-                category = _category(candidates[0])
+                category = self.categories[candidates[0].firm_id]
                 if category == "food":
                     self.economy.food_unmet_demand += unmet
                 elif category == "services":
@@ -345,11 +382,12 @@ def payment_deposit_quotes(economy, plans, due_by_household):
             quote = prices.get(target)
             if quote is not None:
                 price, category = quote
-                cost = max(0.0, float(qty)) * price
+                cost = (qty if qty > 0.0 else 0.0) * price
                 goods += cost
                 if category == "food":
                     food += cost
-        goods -= min(food, balances.get(hid, 0.0))
+        if balances:
+            goods -= min(food, balances.get(hid, 0.0))
         rent = max(0.0, float(household.monthly_rent)) + max(0.0, float(getattr(household, "rent_arrears", 0.0))) if household.renting_from_firm_id is not None else cheapest_vacancy
         care = 0.0
         if household.queued_healthcare_firm_id is not None and getattr(economy, "payment_care_mode", "patient_pay") == "patient_pay":

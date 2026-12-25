@@ -12,13 +12,14 @@ from __future__ import annotations
 
 from typing import Any
 
-from config import CONFIG
+from config import get_config
 from household_liquidity import accessible_liquidity, liquid_wealth
 
 
 def everyday_banking() -> bool:
     """Whether households bank everything beyond a week's money."""
-    return CONFIG.payment_sequence == "income_first" and CONFIG.households.everyday_banking
+    config = get_config()
+    return config.payment_sequence == "income_first" and config.households.everyday_banking
 
 
 def money_in_reach(household: Any) -> float:
