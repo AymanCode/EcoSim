@@ -2281,6 +2281,7 @@ class FirmAgent(AgentMixin):
     land_tax_rate: float = 0.0  # Government's land tax this week, dollars per space (land_tax_all_businesses)
     owner_picks_staff: bool = False  # Whether this shop's owner follows firms.owners_choose_staff this week
     recent_staff_targets: List[int] = field(default_factory=list)  # Staff it needed in recent weeks, newest last
+    staff_weeks: Dict[int, int] = field(default_factory=dict)  # Weeks each current worker has been here (owner_picks_staff)
     age_in_ticks: int = 0
     burn_mode: bool = False
     high_inventory_streak: int = 0
@@ -3635,6 +3636,16 @@ class FirmAgent(AgentMixin):
             "updated_expected_sales": self.expected_sales_units,
         }
 
+    def count_staff_weeks(self) -> None:
+        """Add a week at this shop to everyone who works here, and forget those who left."""
+        known = self.staff_weeks
+        self.staff_weeks = {household_id: known.get(household_id, 0) + 1 for household_id in self.employees}
+
+    def keeps_spare_staff(self) -> bool:
+        """Whether the shop is holding on to people it did not need this week (``owners_choose_staff``)."""
+        return self.owner_picks_staff and bool(self.recent_staff_targets) and (
+            self.recent_staff_targets[-1] < len(self.employees))
+
     def _steady_staff_target(self, target: int, current: int, *, hire_now: bool, cut_now: bool) -> int:
         """Smooth this week's staffing need the way an owner would (``owners_choose_staff``).
 
@@ -3909,6 +3920,7 @@ class FirmAgent(AgentMixin):
             self.survival_mode = False
 
         if self.survival_mode and not self.is_baseline and current_workers > 0:
+            self.recent_staff_targets.clear()  # What it needed before the crisis says little about what comes after
             turnaround_allowed, turnaround_payload = self._survival_turnaround_gate(
                 health_snapshot,
                 in_warmup=in_warmup,
@@ -4312,6 +4324,9 @@ class FirmAgent(AgentMixin):
 
         if self.owner_picks_staff:
             needed = target_workers
+            if self.loan_required_headcount >= target_workers:
+                # A headcount promised to a lender is not work that needs doing.
+                needed = min(needed, demand_workers)
             target_workers = self._steady_staff_target(
                 needed, current_workers,
                 hire_now=validated_lost_sales or healthy_stockout_expansion,

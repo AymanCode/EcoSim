@@ -44,8 +44,9 @@ def test_on_by_default():
 
 
 def test_food_skill_is_worth_its_pay_and_trade_years_are_worth_more():
-    beginner, skilled, experienced = value_for_pay(False, [0.0, 1.0, 0.0], [0, 0, 5], 0.5, UNITS)
+    beginner, skilled, experienced, both = value_for_pay(False, [0.0, 1.0, 0.0, 1.0], [0, 0, 5, 5], 0.5, UNITS)
     assert beginner == pytest.approx(skilled)
+    assert experienced == pytest.approx(both)
     assert experienced > beginner
 
 
@@ -113,13 +114,18 @@ def test_pick_gives_the_best_few_in_order(factory):
 
 
 def test_weakest_fit_goes_first_and_years_at_the_shop_protect(factory):
-    def person(i, skill, weeks, shop=9):
-        return factory.household(household_id=i, skills_level=skill, employer_id=9, shop_employer_id=shop, weeks_in_job=weeks)
-
-    people = {1: person(1, 0.9, 0.0), 2: person(2, 0.1, 0.0), 3: person(3, 0.1, 520.0),
-              4: person(4, 0.0, 520.0, shop=3), 5: person(5, 0.5, None)}
-    shop = _shop(factory, category="Services", employees=list(people))
+    people = {i: factory.household(household_id=i, skills_level=skill, employer_id=9)
+              for i, skill in ((1, 0.9), (2, 0.1), (3, 0.1), (4, 0.0), (5, 0.5))}
+    shop = _shop(factory, category="Services", employees=list(people), staff_weeks={1: 1, 2: 1, 3: 520, 4: 1})
     assert weakest_first(shop, people, CONFIG.firms, shop.employees) == [4, 2, 5, 1, 3]
+
+
+def test_a_shop_counts_its_own_staffs_weeks_and_forgets_those_who_left(factory):
+    shop = _shop(factory, employees=[1, 2])
+    shop.count_staff_weeks()
+    shop.employees = [2, 3]
+    shop.count_staff_weeks()
+    assert shop.staff_weeks == {2: 2, 3: 1}
 
 
 def test_payroll_shortfall_lets_the_weakest_fit_go(factory):
@@ -184,8 +190,56 @@ def test_a_healthy_overstaffed_shop_waits_and_a_loan_still_sets_the_minimum(fact
     assert _plan(borrower)["planned_hires_count"] > 0
 
 
-def _town(choose, sequence="income_first", weeks=60):
+def test_a_loan_minimum_is_not_remembered_as_staff_the_shop_needed(factory):
+    shop = _overstaffed(factory, True, loan_required_headcount=30)
+    for _ in range(CONFIG.firms.replacement_cost_weeks):
+        assert not _plan(shop)["planned_layoffs_ids"]
+        shop.cash_balance, shop.survival_mode = 500_000.0, False
+    shop.loan_required_headcount = 0
+    assert _plan(shop)["planned_layoffs_ids"]
+
+
+def test_survival_mode_starts_the_count_again(factory):
+    shop = _overstaffed(factory, True, recent_staff_targets=[40, 40])
+    shop.cash_balance = 10.0
+    _plan(shop)
+    assert shop.survival_mode and shop.recent_staff_targets == []
+
+
+def test_a_shop_keeping_spare_staff_does_not_take_on_job_changers(factory, exact):
+    exact.labor_market.fix_switcher_vacancies = True
+    mover = factory.household(household_id=1, employer_id=9, wage=20.0)
+    mate = factory.household(household_id=2, employer_id=8, wage=20.0)
+    shop, other = _shop(factory, 8, employees=[2]), _shop(factory, 9, employees=[1])
+    eco = factory.economy(households=[mover, mate], firms=[shop, other], government=factory.government())
+    for needed, hired in ((0, []), (1, [1])):
+        shop.recent_staff_targets = [needed]
+        result = _match(eco, {}, {1: {"job_switching": True}, 2: {"searching_for_job": False}})
+        assert result[8]["hired_households_ids"] == hired
+
+
+def test_a_job_changer_who_would_say_no_does_not_use_up_the_opening(factory, exact):
+    server = factory.household(household_id=1, employer_id=9, wage=60.0, category_experience={"Food": 520})
+    jobless = factory.household(household_id=2)
+    shop, old = _shop(factory, 8), _shop(factory, 9, "Services", employees=[1])
+    eco = factory.economy(households=[server, jobless], firms=[shop, old], government=factory.government())
+    eco.payment_sequence = "income_first"
+    assert server.pay_worth_moving_for("Food", "Services") > server.pay_on_offer(40.0, "Food")
+    result = _match(eco, {8: 1}, {1: {"job_switching": True}})
+    assert result[8]["hired_households_ids"] == [2]
+    server.wage = 20.0
+    assert _match(eco, {8: 1}, {1: {"job_switching": True}})[8]["hired_households_ids"] == [1]
+
+
+@pytest.mark.parametrize("own_job_worry", [True, False])
+def test_time_at_the_shop_is_known_whatever_households_worry_about(own_job_worry):
+    eco = _run_town(True, own_job_worry=own_job_worry)[0]
+    assert max(weeks for f in eco.firms if f.owner_picks_staff for weeks in f.staff_weeks.values()) > 10
+
+
+def _run_town(choose, sequence="income_first", weeks=60, own_job_worry=True):
     cfg = clone_config()
+    cfg.households.own_job_worry = own_job_worry
     cfg.firms.owners_choose_staff = choose
     setup = SimpleNamespace(num_households=200, num_firms=5, enable_llm_government=False, initial_policy={},
                             disable_stabilizers=False, disabled_agents=[], payment_sequence=sequence)
@@ -195,6 +249,11 @@ def _town(choose, sequence="income_first", weeks=60):
         for _ in range(weeks):
             eco.step()
             flagged |= {(f.good_category, f.is_baseline) for f in eco.firms if f.owner_picks_staff}
+    return eco, flagged
+
+
+def _town(choose, sequence="income_first"):
+    eco, flagged = _run_town(choose, sequence)
     return [round(h.cash_balance, 6) for h in eco.households], flagged
 
 

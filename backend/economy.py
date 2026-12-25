@@ -2664,6 +2664,8 @@ class Economy:
                 firm.land_tax_rate = self.government.land_tax
         for firm in self.firms:
             firm.owner_picks_staff = self._owner_picks_staff(firm)
+            if firm.owner_picks_staff:
+                firm.count_staff_weeks()
 
         self.last_regime_events = []
         self.last_health_diagnostics = {}
@@ -5114,6 +5116,28 @@ class Economy:
 
         return firm_labor_outcomes, household_labor_outcomes
 
+    def _applicants_for_trade(
+        self, trade: str, candidate_indices: np.ndarray, household_labor_plans: Dict[int, Dict], laid_off: set,
+    ) -> Tuple[np.ndarray, np.ndarray]:
+        """Each candidate's years in ``trade``, and the lowest offer that would move someone who has a job.
+
+        Someone in work turns down pay below what they want to move
+        (``_settle_job_changes``), so an owner goes on to the next applicant
+        instead of losing the opening for the week.
+        """
+        years = np.zeros(len(self.households))
+        lowest_offer = np.zeros(len(self.households))
+        picky = self.payment_sequence == "income_first" and CONFIG.households.know_your_worth
+        for idx in candidate_indices.tolist():
+            household = self.households[idx]
+            years[idx] = household.category_experience.get(trade, 0) / 52.0
+            employer = self.firm_lookup.get(household.employer_id) if picky and household.employer_id is not None else None
+            if (employer is not None and household.household_id not in laid_off
+                    and household_labor_plans.get(household.household_id, {}).get("job_switching")):
+                wanted = household.pay_worth_moving_for(trade, employer.good_category)
+                lowest_offer[idx] = wanted / household.pay_on_offer(1.0, trade)
+        return years, lowest_offer
+
     def _match_labor_fast(
         self,
         firm_production_plans: Dict[int, Dict],
@@ -5267,6 +5291,8 @@ class Economy:
                     # A synthetic vacancy would bypass the firm's staffing
                     # patience, space cap, or cash-distress hiring decision.
                     continue
+                if self.firm_lookup[firm_id].keeps_spare_staff():
+                    continue
                 if fix_switchers:
                     if firm_production_plans[firm_id]["planned_layoffs_ids"]:
                         continue
@@ -5324,7 +5350,7 @@ class Economy:
             ]
         if owners_pick:
             employer_id_array = np.array(employer_ids, dtype=np.int64)
-            years_in_trade: Dict[str, np.ndarray] = {}
+            applicants_by_trade: Dict[str, Tuple[np.ndarray, np.ndarray]] = {}
         if fix_switchers:
             switcher_order = sorted(
                 (int(idx) for idx in candidate_indices
@@ -5423,17 +5449,16 @@ class Economy:
             switcher_scan = iter(switcher_order) if firm_id in synthetic_vacancies else None
             if firm.owner_picks_staff:
                 trade = firm.good_category
-                if trade not in years_in_trade:
-                    years_in_trade[trade] = np.zeros(n_households)
-                    years_in_trade[trade][candidate_indices] = [
-                        self.households[idx].category_experience.get(trade, 0) / 52.0 for idx in candidate_indices.tolist()
-                    ]
+                if trade not in applicants_by_trade:
+                    applicants_by_trade[trade] = self._applicants_for_trade(
+                        trade, candidate_indices, household_labor_plans, planned_layoffs_set)
+                years_in_trade, lowest_offer = applicants_by_trade[trade]
                 pool = (np.array(switcher_order, dtype=np.int64) if switcher_scan is not None else candidate_indices)
                 pool = pool[(~assigned[pool]) & (reservation_wages[pool] <= wage_offer)
-                            & (employer_id_array[pool] != firm_id)]
+                            & (employer_id_array[pool] != firm_id) & (lowest_offer[pool] <= wage_offer)]
                 switcher_scan = iter(pool[pick_applicants(
                     firm, self.household_lookup, CONFIG.firms, int(CONFIG.random_seed),
-                    household_ids[pool], skills[pool], years_in_trade[trade][pool], vacancies,
+                    household_ids[pool], skills[pool], years_in_trade[pool], vacancies,
                 )].tolist())
             own_worker_heads: List[Tuple[int, int]] = []
             while vacancies > 0:

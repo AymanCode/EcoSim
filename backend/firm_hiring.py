@@ -1,7 +1,7 @@
 """How the owner of a private Food or Services shop picks staff (``firms.owners_choose_staff``).
 
-An owner compares what a person looks likely to add with the usual pay for them
-(the offer, 25% more at full skill, 3% more per year in the trade). It uses only
+An owner compares what a person looks likely to add with the usual pay for them,
+which is up to 25% more for skill and 3% more per year in the trade. It uses only
 what an owner could know: skill, years in the trade, years at this shop, and the
 mood and health of the shop's own staff. These are an owner's beliefs about
 people. They do not change what anyone actually produces.
@@ -20,14 +20,13 @@ _MASK = (1 << 64) - 1
 def value_for_pay(services: bool, skills: Any, years: Any, spirit: float, units_range: Sequence[float]) -> np.ndarray:
     """What each person looks likely to add, per dollar of their usual pay."""
     skills = np.clip(np.asarray(skills, dtype=np.float64), 0.0, 1.0)
-    skilled_pay = 1.0 + 0.25 * skills
     if services:
-        # Years in the trade are taken to be worth exactly what they cost, so
-        # they neither help nor hurt someone applying for Services work.
+        # Years in the trade are taken to be worth exactly what they cost.
         low, high = sorted(float(units) for units in units_range)
-        return (low + (high - low) * (0.30 * skills + 0.70 * spirit)) / skilled_pay
+        return (low + (high - low) * (0.30 * skills + 0.70 * spirit)) / (1.0 + 0.25 * skills)
+    # In Food, it is skill that is taken to be worth exactly what it costs.
     years = np.asarray(years, dtype=np.float64)
-    return (skilled_pay + np.minimum(0.05 * years, 0.50)) / (skilled_pay + np.minimum(0.03 * years, 0.30))
+    return (1.0 + np.minimum(0.05 * years, 0.50)) / (1.0 + np.minimum(0.03 * years, 0.30)) * np.ones_like(skills)
 
 
 def misjudgement(seed: int, firm_id: int, household_ids: Any, spread: float) -> np.ndarray:
@@ -90,9 +89,6 @@ def weakest_first(firm: Any, household_lookup: dict, cfg: Any, household_ids: Se
         staff_spirit(firm, household_lookup) if services else NEUTRAL_SPIRIT,
         cfg.services_units_per_worker_range,
     )
-    years_here = np.array([
-        (person.weeks_in_job or 0.0) / 52.0 if person is not None and person.shop_employer_id == firm.firm_id else 0.0
-        for person in people
-    ])
+    years_here = np.array([firm.staff_weeks.get(household_id, 0) / 52.0 for household_id in ids])
     score = score * (1.0 + np.minimum(cfg.loyalty_per_year * years_here, cfg.loyalty_max))
     return [ids[position] for position in np.argsort(score, kind="stable")]

@@ -719,8 +719,9 @@ class FirmBehaviorConfig:
     #   Hiring goes by best value for the pay, and the weakest fit goes first,
     #   with years at the shop counting in a person's favor. A Food shop keeps
     #   staff it does not need until they have cost about what replacing them
-    #   would, and hires once it has been short for a few weeks. Losing sales
-    #   means hiring at once, and money trouble means cutting at once.
+    #   would, and hires once it has been short for a few weeks. Losing sales or
+    #   selling out means hiring at once, and money trouble (a negative average
+    #   margin or little cash) means cutting at once.
     owners_choose_staff: bool = True
     applicant_misjudgement: float = 0.10  # a stranger looks up to this much better or worse than they are
     loyalty_per_year: float = 0.05  # how much better each year at the shop makes someone look
