@@ -40,7 +40,7 @@ export function startRun(plan, {
   const owner = ownerId()
   const setups = setupConfigs(full, { experimentId, owner })
   const towns = full.towns.map((town, i) => createLiveTown({
-    id: town.id ?? `live-${i + 1}`,
+    id: town.id ?? `live1x${i + 1}`,
     name: town.name ?? town.label,
     rule: town.rule ?? '',
     form: town.form ?? FORMS[i],
