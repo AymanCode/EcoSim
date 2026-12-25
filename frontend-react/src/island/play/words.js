@@ -30,6 +30,7 @@ export function wordsFor(now) {
         : `lost the connection, but you can still look back at ${it}.`,
     }
     case 'left': return { state, who: name, says: `stopped when you left the page, but you can still look back at ${it}.`, act: ['Start over', 'again'] }
+    case 'gone': return { state, who: 'That town', says: 'is gone. A town lasts as long as its page stays open.', act: ['Start a new town', 'new'] }
     case 'reloaded': return { state, who: name, says: 'ended when the page was reloaded.', act: ['Start over', 'again'] }
     case 'finished': {
       if (now.canAddYear || now.addingYear) {

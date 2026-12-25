@@ -1393,3 +1393,11 @@
     animation: none;
   }
 }
+
+/* a town the player runs */
+.island #labels .isl .own {
+  color: var(--acc);
+}
+.island #begin {
+  margin-top: -4px;
+}

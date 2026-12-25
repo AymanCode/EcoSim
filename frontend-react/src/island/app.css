@@ -1,0 +1,13 @@
+/* The start screen lies over the island, and lets it through once it has left. */
+.island.start-host {
+  z-index: 20;
+  background: none;
+}
+/* While the start screen is open it says how the run is doing. Only the question about the running town comes over it. */
+.play-host.asking .play-status {
+  z-index: 30;
+  bottom: 0;
+}
+.play-host.asking .play-status:not(:has([data-ask])) {
+  visibility: hidden;
+}

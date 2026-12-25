@@ -108,6 +108,15 @@ describe('startRun', () => {
     expect(a.commands().at(-1)).toBe('START')
   })
 
+  it('does not hold a slow town because the other one ran far ahead', () => {
+    const { run, sockets: [a, b] } = boot(2)
+    weeks(b, 1, 4)
+    weeks(a, 1, 10) // 9 ahead of the screen, while the other is 3 ahead
+    expect(run.state).toBe('running')
+    expect([a, b].map(socket => socket.commands().at(-1))).toEqual(['STOP', 'START'])
+    expect(a.commands().length + b.commands().length).toBeLessThan(12)
+  })
+
   it('sends a rule while held and lists it once it is in', () => {
     const { run, sockets: [socket] } = boot()
     weeks(socket, 1, 10)
