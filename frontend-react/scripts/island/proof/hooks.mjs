@@ -4,7 +4,7 @@
 // ---- what a person presses. A text is a CSS selector; a list is [role, name].
 export const PRESS = {
   // Places, and the screen that starts a town
-  startTown: ['button', /^new town$/i],
+  startTown: '#begin',
   startDialog: '.st[role=dialog]',
   secondTown: '.st-add',
   choosePeople: ['button', /^people$/i],
@@ -23,6 +23,7 @@ export const PRESS = {
   panel: '#sheet',
   close: '#sheet .shead .x',
   panelPlay: '#sheet .pl',
+  hallMoney: '#sheet .tabs [data-v=money]',
   place: (name) => `#labels button:has-text("${name}")`,
   nav: (view) => `nav a[href="#${view}"]`,
 }
@@ -30,8 +31,8 @@ export const PRESS = {
 // One rule to change once the town hall is open. Each step is pressed, or gets a key when there is one.
 export const RULE = {
   steps: [
-    ['the rules', '#sheet .tabs [role=tab]:text-matches("^(Rules|Leader)$")'],
-    ['the group', '#sheet .ru-tabs [role=tab]:text-matches("^Limits")'],
+    ['the rules', '#sheet .tabs [data-v=leader]'],
+    ['the group', '#sheet .ru-tabs [role=tab]:has-text("Limits")'],
     ['the highest minimum wage', '#sheet [data-rule=minimum_wage_policy] input', 'End'],
   ],
   apply: '#sheet .ru-start',
@@ -91,17 +92,24 @@ export function install() {
     state(id) {
       const Z = town(id), t = clock.t, k = reading(id, t)
       return {
-        t, week: Math.floor(t), live: Z.live ?? clock.live, seen: clock.live, on: clock.on, done: !!Z.done, horizon: Z.horizon ?? 260,
+        t, week: Math.floor(t), has: Z.live ?? clock.live, seen: clock.live, on: clock.on, done: !!Z.done, horizon: Z.horizon ?? 260,
         n: Z.hh.length, open: Z.firms.filter((f) => isOpen(f, k)).length, k, pol: Z.pol,
         mine: (Z.ai ?? []).filter((d) => d.mine).length, rules: Z.pt?.length ?? 0,
+        ruleWeek: (Z.pt?.at(-1)?.[0] ?? 1) - 1, name: Z.name,
       }
     },
     // The insides are allowed to be hurried, so that two years do not take two minutes.
-    // A live town replays the weeks it already has at `speed`; a recorded one moves its newest week at `pace`.
+    // A live town moves two weeks a second, whatever the server could do. So its clock gets more steps in each frame;
+    // the prototype has no such step and moves its newest week at `pace`.
     hurry(times) {
-      proof.usual ??= [clock.speed, clock.pace]
-      clock.speed = proof.usual[0] * times
-      clock.pace = proof.usual[1] * times
+      if (!clock.step) { clock.pace = times; return }
+      const mine = (proof.hurrying = {})
+      const frame = () => {
+        if (proof.hurrying !== mine) return
+        for (let i = 1; i < times; i++) if (clock.on) clock.step(1 / 60)
+        requestAnimationFrame(frame)
+      }
+      if (times > 1) requestAnimationFrame(frame)
     },
     goTo(t) { clock.set(t, true) },
 
@@ -209,7 +217,7 @@ export function install() {
         value = money(Math.max(0, lerp(c[i], c[Math.min(i + 1, last(id))], f - i)))
         need('the name', z.h.name)
         const got = text('#sheet .who b'), ends = [c[i], c[Math.min(i + 1, last(id))]].map(money)
-        if (got !== value && !ends.includes(got)) wrong.push(`savings say "${got}", the town says "${value}"`)
+        if (!/Left town/.test(says) && got !== value && !ends.includes(got)) wrong.push(`savings say "${got}", the town says "${value}"`)
         const boss = Z.firms[z.h.J[k]]
         if (boss && !/too ill/i.test(says)) need('the job', boss.n)
       } else if (z.f) {
