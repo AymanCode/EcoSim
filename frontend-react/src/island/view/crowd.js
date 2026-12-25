@@ -2226,12 +2226,16 @@ const build = () => {
       live(I, S[i], dt * z)
     }
   }
-  // What the first picture with people needs, a part at a time: where the bridges are, the way about and who is where.
-  function* prepare(I, k) {
-    k = Math.min(k, T(I.id).k)
+  // the parts that never change: where the bridges are and how steep the island is
+  function* ground(I) {
     nearDeck(I, 0, 0)
     yield
     relief(I.st, 224)
+  }
+  // What the first picture with people needs, a part at a time: where the bridges are, the way about and who is where.
+  function* prepare(I, k) {
+    k = Math.min(k, T(I.id).k)
+    yield* ground(I)
     yield
     terrain(I)
     yield
@@ -2463,6 +2467,7 @@ const build = () => {
     group,
     setup,
     settingUp,
+    ground,
     prepare,
     step,
     show,
