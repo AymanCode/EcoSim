@@ -1642,7 +1642,8 @@ export function bootIsle(onReady) {
         put('L_fixed', x, y, r, [X, 0, s.x1, s.y1], o)
       } else put(route.a, x, y, r, null, o)
     }
-    for (const id in out) isl[id].want = null
+    // a town can join while Places is open, before anything has asked for its island
+    for (const id in out) isle(id).want = null
     if (deep())
       for (const id in out) {
         const I = isl[id],
