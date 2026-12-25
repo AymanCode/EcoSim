@@ -267,6 +267,8 @@ const trail = []
 let ran = false
 const card = () => sel && Cards.open(sel)
 export function dig(z) {
+  // the weeks that have arrived run ahead of the one on screen: a shop from a later week has nothing to show yet
+  if (z.f?.from_ > stepOf(clock.t)) return
   if (sel) trail.push({ sel, ...(app.was?.() || {}) })
   else {
     trail.length = 0

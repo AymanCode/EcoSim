@@ -104,6 +104,25 @@ describe('cards of a growing town', () => {
     expect(card().querySelector('h2')).toBe(title)
     expect(text()).not.toMatch(bad)
   })
+  it('does not open a shop before the week it opens', async () => {
+    await weeks(8)
+    const later = town.firms.find((f) => f.from_ > 0)
+    X.clock.live = X.clock.t = 5 // the shop has arrived, the island is still playing week 6
+    X.kit.dig({ f: later, id: 'mine' })
+    expect(X.kit.sel).toBeNull()
+    X.clock.live = X.clock.t = town.live
+    X.kit.dig({ f: later, id: 'mine' })
+    expect(text()).toContain(later.n)
+  })
+  it('leaves the other places out until they have a true number', async () => {
+    X.kit.dig({ town: 1, id: 'mine' })
+    await weeks(12)
+    expect(text()).toContain('Other places join in week 14')
+    expect(card().querySelector('.cmp').hidden).toBe(true)
+    await weeks(16)
+    expect(text()).toContain('Other places, same week')
+    expect(card().querySelector('.cmp').hidden).toBe(false)
+  })
   it('answers every question of the town hall from the first week on', async () => {
     X.kit.dig({ hall: 1, id: 'mine' })
     for (const to of [4, 24]) {

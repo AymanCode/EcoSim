@@ -16,6 +16,7 @@ import {
   hv,
   money,
   route,
+  SETTLED,
   stepF,
   stepOf,
   when,
@@ -375,6 +376,7 @@ const build = () => {
                   : Graph.dollars(v[i]),
           [b, e] = n.children
         if (b.textContent !== a) b.textContent = a
+        if (i && z) n.disabled = z.from_ > k
         if (!z) {
           const s = more ? `${more} other shop${more === 1 ? '' : 's'}` : 'no other shops'
           if (e.textContent !== s) e.textContent = s
@@ -600,7 +602,8 @@ const build = () => {
       g = fit(cv_),
       tick = reel(),
       cap = $('.cap', sheet),
-      rows = $$('.cmp div', sheet)
+      list = $('.cmp', sheet),
+      rows = [...list.children]
     g.canPeek = true
     Graph.hands(cv_, g, `${P(id).name}, week by week`)
     page.upd = () => {
@@ -618,8 +621,15 @@ const build = () => {
       if (X.textContent !== b) X.textContent = b
       // a recorded place has five years; a longer run is set beside the last week it has
       const end = Math.min(...PLACES.map((p) => T(p.id)?.live ?? Infinity)),
-        c_ = t > end + 1 ? `Other places, end of year ${yearWeek(end).y}` : 'Other places, same week'
+        early = mine.length > 0 && t < SETTLED,
+        c_ = early
+          ? `Other places join in week ${SETTLED + 1}`
+          : t > end + 1
+            ? `Other places, end of year ${yearWeek(end).y}`
+            : 'Other places, same week'
       if (cap.textContent !== c_) cap.textContent = c_
+      list.hidden = early
+      if (early) return
       const L = ROWS.map((p) => (T(p.id) ? avg(p.id, o.w, Math.min(t, T(p.id).live)) : null)),
         m = Math.max(...L, 1e-6)
       rows.forEach((n, i) => {

@@ -22,6 +22,8 @@ import {
   route,
   setSize,
   size,
+  settled,
+  SETTLED,
   stepOf,
   wk,
 } from './core.js'
@@ -2756,7 +2758,9 @@ export function bootIsle(onReady) {
     },
     beat: () => q + (rel() > 2),
     num: (k, id, t_, t = weekOf(id)) =>
-      k === 'l'
+      route.v === 'compare' && 'nx'.includes(k) && !settled(id, t)
+        ? (k === 'x' ? `joins in week ${SETTLED + 1}` : '')
+        : k === 'l'
         ? times(id, onShore(id, t, LOOKING))
         : k === 'o'
           ? times(id, onShore(id, t, UNABLE))
@@ -2817,7 +2821,8 @@ export function bootIsle(onReady) {
                 : (x) => topS(x, t),
           d = f(a) - f(b),
           n = P(d > 0 ? a : b).name,
-          g = giant(d > 0 ? a : b, k)
+          late = pair.find((x) => !settled(x, t))
+        if (late) return `${esc(P(late).name)} can be compared from week ${SETTLED + 1}`
         return !d
           ? 'The same on both, this week'
           : q === 'health'
