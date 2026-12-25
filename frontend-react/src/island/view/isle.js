@@ -270,6 +270,11 @@ export function bootIsle(onReady) {
         : Math.abs(want - was) < 0.02
           ? want
           : near(was, want, dt, clock.on && Math.abs(want - was) < 3 ? 9 : 5)
+    // A jump along the timeline is a jump. While the weeks just run on, no fence may skip ahead.
+    if (first || old || Math.abs(want - I.goal) > 0.5) I.leap = true
+    else if (Math.abs(want - was) < 0.5) I.leap = false
+    I.goal = want
+    if (!I.leap && !T(I.id).recorded && I.lt !== was) I.lt = Land.ease(I, was, I.lt, want)
     const moved = first || Math.abs(I.lt - was) > 1e-4
     I.mood = first ? mood01(I.id, t) : near(I.mood, mood01(I.id, t), dt, 3)
     const top = giant(I.id, stepOf(I.lt))

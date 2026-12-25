@@ -3,7 +3,7 @@
 import { City } from './city.js'
 import { GX } from './gl.js'
 import { Geo } from '../land/geo.js'
-import { between, boarded as closedLately, castOf, edgeOf, freeSlot, landBanks, roomFor, windowAt } from '../land/growing.js'
+import { between, boarded as closedLately, castOf, edgeOf, freeSlot, landAt, landBanks, roomFor, stepTo, windowAt } from '../land/growing.js'
 import { MARKET_GLSL, createMarket } from './market.js'
 import { Planet } from './planet.js'
 import { Solid } from './solid.js'
@@ -1045,6 +1045,11 @@ precision highp float;void main(){}`,
     }
     s.last = [s.bx, s.by]
   }
+  // The next week to draw on the way to `to`, so that no shop's land jumps in one picture.
+  function ease(I, from, to, clock) {
+    const banks = ['Food', 'Services'].map((kind) => ({ patch: I.bank[kind], shops: I.all.filter((s) => s.f.k === kind) }))
+    return stepTo(from, to, clock, (t) => landAt(banks, t, T(I.id).k))
+  }
   // Borders for a week, including the ones between two readings.
   function borders(I, t) {
     sync(I)
@@ -1857,6 +1862,7 @@ precision highp float;void main(){}`,
     make,
     scale,
     borders,
+    ease,
     paint,
     window: window_,
     works,
