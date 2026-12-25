@@ -8,13 +8,14 @@ import pytest
 
 from config import CONFIG, clone_config, use_config
 from frame_events import TickEventCollector
-from payment_payroll import leave_unpaid_jobs
+from payment_payroll import enforce_private_payroll, leave_unpaid_jobs
+from payments import PaymentBook
 from sim_setup import build_economy_from_setup
 
 LOW, HIGH = CONFIG.households.frugality_range
 
 
-def _shop(factory, streaks, *, weeks_after_warmup=50, sequence="income_first", moved=(), **person):
+def _shop(factory, streaks, *, weeks_after_warmup=50, sequence="income_first", moved=(), let_go=(), **person):
     people = [factory.household(household_id=i, employer_id=9, wage=36.0, frugality=LOW, **person) for i in streaks]
     shop = factory.firm(firm_id=9, employees=list(streaks), actual_wages={i: 36.0 for i in streaks})
     eco = factory.economy(households=people, firms=[shop], government=factory.government())
@@ -24,8 +25,9 @@ def _shop(factory, streaks, *, weeks_after_warmup=50, sequence="income_first", m
     outcomes = {i: {"employer_id": 9, "wage": 36.0, "employer_category": "Food"} for i in streaks}
     for i in moved:
         outcomes[i] = {"employer_id": 8, "wage": 50.0, "employer_category": "Food"}
-    firms = {9: {"hired_households_ids": [], "confirmed_layoffs_ids": []}}
+    firms = {9: {"hired_households_ids": [], "confirmed_layoffs_ids": list(let_go)}}
     leave_unpaid_jobs(eco, firms, outcomes)
+    assert firms[9]["confirmed_layoffs_ids"].count(1) <= 1
     shop.apply_labor_outcome(firms[9])
     return eco, shop, outcomes
 
@@ -68,6 +70,33 @@ def test_a_new_job_starts_a_new_count(factory):
     eco, _, outcomes = _shop(factory, {1: 5}, moved=(1,))
     assert outcomes[1]["employer_id"] == 8
     assert eco.payment_state["unpaid_streaks"] == {} and eco.last_labor_events == []
+
+
+@pytest.mark.parametrize("weeks, back", [(1, True), (2, False)])
+def test_when_a_better_job_falls_through_only_those_still_willing_to_wait_go_back(factory, weeks, back):
+    person = factory.household(household_id=1, employer_id=9, wage=36.0, frugality=LOW)
+    old = factory.firm(firm_id=9, category="Food", is_baseline=False, employees=[1], actual_wages={1: 36.0}, cash_balance=1000.0)
+    new = factory.firm(firm_id=8, category="Food", is_baseline=False, cash_balance=0.0)
+    eco = factory.economy(households=[person], firms=[new, old], government=factory.government())
+    eco.payment_sequence, eco.in_warmup, eco.current_tick, eco.bank = "income_first", False, eco.warmup_ticks + 50, None
+    eco.payment_state["unpaid_streaks"], eco.payment_book = {1: weeks}, PaymentBook(eco)
+    eco._left_for_better_job = {1: (9, 36.0, 50.0)}
+    outcomes = {1: {"employer_id": 8, "wage": 50.0, "employer_category": "Food"}}
+    firms = {8: {"hired_households_ids": [1], "confirmed_layoffs_ids": [], "actual_wages": {1: 50.0}},
+             9: {"hired_households_ids": [], "confirmed_layoffs_ids": [1], "actual_wages": {}}}
+    leave_unpaid_jobs(eco, firms, outcomes)
+    for firm in (new, old):
+        firm.apply_labor_outcome(firms[firm.firm_id])
+    person.employer_id, person.wage = 8, 50.0
+    enforce_private_payroll(eco, firms, outcomes)
+    assert new.employees == [] and old.employees == ([1] if back else [])
+    assert person.employer_id == (9 if back else None)
+    assert eco.payment_state["unpaid_streaks"] == ({1: weeks} if back else {})
+
+
+def test_someone_already_being_let_go_is_not_counted_twice(factory):
+    eco, shop, _ = _shop(factory, {1: 5}, let_go=(1,))
+    assert shop.employees == [] and eco.last_labor_events == []
 
 
 @pytest.mark.parametrize("fix_switchers", [True, False])

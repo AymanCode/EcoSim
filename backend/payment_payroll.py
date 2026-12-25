@@ -39,25 +39,34 @@ def leave_unpaid_jobs(economy: Any, firm_labor_outcomes: dict, household_labor_o
     streaks = economy.payment_state["unpaid_streaks"]
     for hid, streak in sorted(streaks.items()):
         hh = economy.household_lookup.get(hid)
-        if hh is None or hh.employer_id is None or household_labor_outcomes[hid]["employer_id"] != hh.employer_id:
-            del streaks[hid]  # they no longer work there; a new employer starts with a clean slate
+        if hh is None or hh.employer_id is None:
+            del streaks[hid]
             continue
         if hh.medical_training_status in {"resident", "doctor"}:
             continue  # they can only work at a clinic
         patience = float(trait_position(np.array([hh.frugality]), cfg.frugality_range)[0])
-        if min(streak, since_warmup) < round(shortest + patience * (longest - shortest)):
+        had_enough = min(streak, since_warmup) >= round(shortest + patience * (longest - shortest))
+        if household_labor_outcomes[hid]["employer_id"] != hh.employer_id:
+            if had_enough:
+                economy._left_for_better_job.pop(hid, None)  # they will not go back if the new job falls through
+            if hid not in economy._left_for_better_job:
+                del streaks[hid]  # a new employer starts with a clean slate
             continue
+        if not had_enough:
+            continue
+        del streaks[hid]
+        household_labor_outcomes[hid] = {"employer_id": None, "wage": 0.0, "employer_category": None}
         firm = economy.firm_lookup[hh.employer_id]
+        outcome = firm_labor_outcomes[firm.firm_id]
+        if hid in outcome["confirmed_layoffs_ids"]:
+            continue  # the firm was letting them go anyway
+        outcome["confirmed_layoffs_ids"] = [*outcome["confirmed_layoffs_ids"], hid]
         economy.last_labor_events.append({
             "tick": int(economy.current_tick + 1), "household_id": int(hid), "firm_id": int(firm.firm_id),
             "event_type": "layoff", "actual_wage": float(hh.wage), "wage_offer": float(firm.wage_offer),
             "reservation_wage": float(hh.reservation_wage), "skill_level": float(hh.skills_level),
             "reason_code": "unpaid",
         })
-        outcome = firm_labor_outcomes[firm.firm_id]
-        outcome["confirmed_layoffs_ids"] = [*outcome["confirmed_layoffs_ids"], hid]
-        household_labor_outcomes[hid] = {"employer_id": None, "wage": 0.0, "employer_category": None}
-        del streaks[hid]
 
 
 def is_private_payroll_firm(economy: Any, firm: Any) -> bool:
@@ -248,3 +257,7 @@ def enforce_private_payroll(economy: Any, firm_labor_outcomes: dict, household_l
             if (row["offer_id"], row["household_id"]) not in cancelled_hires
         ]
         _return_to_old_employers(economy, cancelled_hires, household_labor_outcomes, firm_labor_outcomes)
+    if workers_quit_when_unpaid(economy):
+        for hid, (old_id, _, _) in economy._left_for_better_job.items():
+            if economy.household_lookup[hid].employer_id != old_id:
+                economy.payment_state["unpaid_streaks"].pop(hid, None)  # the move went ahead
