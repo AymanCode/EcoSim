@@ -1,16 +1,13 @@
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { env } from 'node:process'
 import { describe, expect, it } from 'vitest'
 import { Geo } from './geo.js'
 import { createLandPlan, landShares, MOST_PER_BANK, MOST_SLOTS } from './plan.js'
 
-const load = (file, name) => {
-  const window = {}
-  new Function('window', readFileSync(resolve(import.meta.dirname, '../../../island-source', file), 'utf8'))(window)
-  return window[name]
-}
-const towns = load('data.js', 'ECO'), before = load('sites.js', 'SITES')
+// The recorded towns the app ships, each with the land it was drawn with.
+const folder = resolve(import.meta.dirname, '../../../public/island')
+const towns = Object.fromEntries(readdirSync(folder).map(file => [file.replace('.json', ''), JSON.parse(readFileSync(resolve(folder, file), 'utf8'))]))
 const PLACES = ['halden', 'verity', 'quill', 'brack', 'salt'], KINDS = ['Food', 'Services']
 const placeOf = id => (PLACES.includes(id) ? id : 'home')
 const lerp = (a, b, u) => a + (b - a) * u
@@ -108,7 +105,7 @@ describe('recorded towns, one reading at a time', () => {
   it.each(Object.keys(towns))('%s', id => {
     const firms = towns[id].firms, got = run(firms, 66, placeOf(id)), r = report(got, 66)
     const kinds = Object.fromEntries(firms.map(f => [f.id, f.k]))
-    const was = report({ banks: got.banks, sites: Object.fromEntries(Object.entries(before[id]).map(([f, s]) => [f, { ...s, bank: kinds[f] }])) }, 66)
+    const was = report({ banks: got.banks, sites: Object.fromEntries(Object.entries(towns[id].sites).map(([f, s]) => [f, { ...s, bank: kinds[f] }])) }, 66)
     sound(r)
     for (let k = 0; k < 66; k++) distinct(got.sites, k)
     expect(r.least).toBeGreaterThan(.0129)
