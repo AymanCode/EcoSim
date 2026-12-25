@@ -11,3 +11,20 @@
 .play-host.asking .play-status:not(:has([data-ask])) {
   visibility: hidden;
 }
+/* An open card comes first. On a phone it takes the bottom of the screen, so the message about the run waits until it closes.
+   On a wide screen the card stands at the right, and the message keeps to the room beside it. */
+@media (max-width: 899px) {
+  :has(#sheet.on) + .play-host .play-status:not(:has([data-ask])) .band {
+    pointer-events: none;
+    visibility: hidden;
+    transform: translateY(100%);
+    transition:
+      transform 0.24s cubic-bezier(0.4, 0, 1, 1),
+      visibility 0s 0.24s;
+  }
+}
+@media (min-width: 900px) {
+  :has(#sheet.on) + .play-host .play-status {
+    right: 420px;
+  }
+}

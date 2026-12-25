@@ -38,6 +38,7 @@ export const RULE = {
   apply: '#sheet .ru-start',
   lever: 'minimum_wage_policy',
   value: 'high',
+  back: 'Home', // the key for the other end
 }
 
 // ---- what the page says
