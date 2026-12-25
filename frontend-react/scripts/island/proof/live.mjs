@@ -7,7 +7,7 @@
 // big       10,000 people. Only against the made-up server, so it asks for --made-up
 // lost      the connection drops in the middle of a run
 // full      the server has no room, and then it has
-// recorded  no server: the same checks on a town that ships with the app, or on the prototype
+// recorded  no server: the same checks on a town that ships with the app
 //
 // --only "looking inside,ten rounds" runs just those parts after the town is there.
 // start.mjs starts the app and a server around this. Everything it knows about the page is in hooks.mjs.

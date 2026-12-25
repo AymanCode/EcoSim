@@ -1,15 +1,13 @@
 // Starts everything a live town needs on free ports, runs live.mjs against it, and stops it all again.
 //
 //   node scripts/island/proof/start.mjs --plan one,two,lost,full,big,recorded [--at 390x844,1280x800] [--out <folder>]
-//   node scripts/island/proof/start.mjs --plan recorded --with prototype
 //   node scripts/island/proof/start.mjs --with made-up --stay [-- --speed 5]     only start, until Ctrl+C (or --stay-for <seconds>)
 //
 // Several plans, or "all", run one after another in one go, and a plan that fails does not stop the next.
 // one and two use the real server, big, lost and full the made-up one, and recorded whichever is up. --with
-// picks one for all: real, made-up, prototype, or none for the app without a server.
+// picks one for all: real, made-up, or none for the app without a server.
 // Anything after -- goes to the made-up server. PYTHON says which Python runs the real one.
 import fs from 'node:fs'
-import http from 'node:http'
 import net from 'node:net'
 import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
@@ -28,7 +26,7 @@ const { values: args } = parseArgs({
 const ALL = ['one', 'two', 'lost', 'full', 'big', 'recorded']
 const plans = args.plan === 'all' ? ALL : args.plan.split(','), sizes = (args.at ?? '390x844').split(',')
 const stop = (why) => { console.error(why); process.exit(2) }
-if (args.with && !['real', 'made-up', 'prototype', 'none'].includes(args.with)) stop('--with is real, made-up, prototype or none')
+if (args.with && !['real', 'made-up', 'none'].includes(args.with)) stop('--with is real, made-up or none')
 for (const plan of plans) if (!ALL.includes(plan)) stop(`--plan is all, or some of ${ALL.join(',')}`)
 if (plans.includes('big') && args.with && args.with !== 'made-up') stop('10,000 people only run against the made-up server')
 const serverOf = (plan) => args.with ?? ({ one: 'real', two: 'real' }[plan] ?? 'made-up')
@@ -68,18 +66,6 @@ function stopAll() {
 process.on('exit', stopAll)
 for (const s of ['SIGINT', 'SIGTERM', 'SIGBREAK', 'SIGHUP']) process.on(s, () => process.exit(130))
 
-async function prototype() {
-  const from = path.join(APP, 'island-source'), kinds = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html; charset=utf-8' }
-  const site = http.createServer((q, a) => {
-    const file = path.join(from, path.basename(new URL(q.url, 'http://x').pathname) || 'index.html')
-    if (!fs.existsSync(file)) return a.writeHead(q.url === '/favicon.ico' ? 204 : 404).end()
-    a.writeHead(200, { 'content-type': kinds[path.extname(file)] ?? 'application/octet-stream' })
-    fs.createReadStream(file).pipe(a)
-  })
-  await new Promise((done) => site.listen(0, '127.0.0.1', done))
-  return `http://127.0.0.1:${site.address().port}/index.html`
-}
-
 async function app(server) {
   const env = { ...process.env }, waits = []
   if (server !== 'none') {
@@ -102,8 +88,8 @@ async function app(server) {
 }
 
 const open = async (server) => {
-  const url = server === 'prototype' ? await prototype() : await app(server)
-  console.log(`Open ${url}${server === 'prototype' ? '' : '?view=island'}`)
+  const url = await app(server)
+  console.log(`Open ${url}?view=island`)
   return url
 }
 const results = []

@@ -18,7 +18,6 @@ they run. Both are the same object, so nothing that draws needs to know which it
 | `src/island/setup/` | Start a town, change its rules |
 | `public/island/` | Recorded towns |
 | `e2e/island/`, `scripts/island/` | Checks |
-| `island-source/` | The prototype this comes from. It goes away once everything has moved |
 
 ## A town
 

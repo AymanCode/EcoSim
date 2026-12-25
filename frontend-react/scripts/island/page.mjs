@@ -1,6 +1,5 @@
 // The one place that knows how the page shows its insides. Every check reads them from `window.__chk`:
-// from the app through `window.__island` (its modules' exports, with `?check` in the address), and from the
-// prototype through its globals.
+// they come through `window.__island` (the modules' exports, with `?check` in the address).
 import { nap } from './browser.mjs'
 
 export const address = (url, hash) => {
@@ -17,17 +16,7 @@ function install() {
   const look = (name, fits = (v) => v != null) => {
     for (const p of places) if (name in p && fits(p[name])) return p[name]
   }
-  const old = {
-    Land: () => Land, Solid: () => Solid, Crowd: () => Crowd, City: () => City, Geo: () => Geo, GX: () => GX, T: () => T,
-  }
-  const get = (name) => {
-    if (shown) return look(name) ?? shown[name.toLowerCase()]
-    try {
-      return old[name]()
-    } catch {
-      return undefined
-    }
-  }
+  const get = (name) => look(name) ?? shown?.[name.toLowerCase()]
   const live = (name, fits) => ((shown && (look(name + '_', fits) ?? look(name, fits))) || undefined) ?? window.__i?.[name]
   const eco = look('__eco') ?? window.__eco
   const town = get('T') ?? look('towns')?.get
