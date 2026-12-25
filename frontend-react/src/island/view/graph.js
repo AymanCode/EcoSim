@@ -1,8 +1,8 @@
 // The graphs that open with a card. All of them read the same way: years along the bottom, a white line for the moment you are looking at with its date on it, solid before it, faint from there to the newest week, which is the right-hand edge. The big number on the card is the value at the white line, so there is no scale to read.
-import { FID } from './towns.js'
 import { FIRST, RM, clamp, clock, easeOut, lerp, money, ramp, stepF, stepOf, when, yearWeek } from './core.js'
 import { LOOKING, NOT_WORKING, UNABLE } from '../codes.js'
 import { Planet } from './planet.js'
+import { endOf, lastOf, niceTop, readAt, snug as snug_ } from './scale.js'
 import { SICK, TEMP, app, disc, hp, mixh, moodWord, rr, upd, wide } from './kit.js'
 
 export let Graph = null
@@ -15,10 +15,30 @@ const build = () => {
     BOLD = '600 16px "Figtree Variable"',
     K0 = Math.ceil(stepF(FIRST)),
     weekAt = (k) => k * 4 - 1,
-    AXIS = 28,
-    SPAN = () => Math.max(52, clock.live - FIRST)
-  const xOf = (g, t) => g.x0 + clamp((t - FIRST) / SPAN(), 0, 1) * (g.x1 - g.x0),
-    tOf = (g, x) => FIRST + clamp((x - g.x0) / (g.x1 - g.x0), 0, 1) * SPAN()
+    AXIS = 28
+  // A recorded town fills the graph from the first week you see. One that is still growing gets a few good lengths, and glides from one to the next.
+  const growing = () => !!clock.feed
+  const TIME = 620
+  function years(g) {
+    if (!growing()) {
+      g.axis = null
+      return (g.span = Math.max(52, clock.live - FIRST))
+    }
+    const end = endOf(clock.live, clock.last, clock.feed.every((z) => z.done && z.live <= clock.live)),
+      want = { end, year: +(end > 60), five: +(end <= 30) },
+      n = performance.now(),
+      A = g.axis
+    if (!A) g.axis = { from: want, to: want, now: want, at: -1e9 }
+    else if (A.to.end !== end) g.axis = { from: A.now, to: want, now: A.now, at: n }
+    const Z = g.axis,
+      e = RM ? 1 : easeOut(clamp((n - Z.at) / TIME, 0, 1))
+    Z.now = e < 1 ? Object.fromEntries(Object.keys(want).map((k) => [k, lerp(Z.from[k], Z.to[k], e)])) : Z.to
+    if (e < 1) still_ = n + 60
+    return (g.span = Z.now.end - 1 - FIRST)
+  }
+  const span = (g) => g.span || years(g)
+  const xOf = (g, t) => g.x0 + clamp((t - FIRST) / span(g), 0, 1) * (g.x1 - g.x0),
+    tOf = (g, x) => FIRST + clamp((x - g.x0) / (g.x1 - g.x0), 0, 1) * span(g)
   const text = (c, s, x, y, col = SOFT, font = FONT, align = 'left') => {
       c.font = font
       c.textAlign = align
@@ -52,16 +72,13 @@ const build = () => {
     }
     return p
   }
-  const at = (s, t) => {
-    const f = stepF(t),
-      i = Math.floor(f)
-    return lerp(s[i], s[Math.min(s.length - 1, i + 1)], f - i)
-  }
+  const at = (s, t) => readAt(s, stepF(t))
   // the last reading the run has reached, never later than b
   const upto = (b) => Math.min(b, Math.floor(stepF(clock.live)))
   const points = (g, series, a, b, Y) => {
     const P = [],
-      e = upto(b)
+      e = lastOf(series, upto(b))
+    if (clock.live <= FIRST) return P
     if (a <= K0) P.push([g.x0, Y(at(series, FIRST))])
     for (let k = Math.max(a, K0); k <= e; k++) P.push([xOf(g, weekAt(k)), Y(series[k])])
     if (e < b && a <= e && clock.live > weekAt(e) + 0.1) P.push([xOf(g, clock.live), Y(at(series, clock.live))])
@@ -97,6 +114,7 @@ const build = () => {
   function ground(g, y1, t) {
     const c = g.c,
       [l, w] = tag(g, t)
+    if (g.axis) return ground_(g, y1, l, w)
     for (let y = 0; y < 5; y++) {
       const a = xOf(g, y * 52),
         b = xOf(g, y * 52 + 52),
@@ -109,6 +127,44 @@ const build = () => {
       }
       if (b - a > h * 2 && (m + h < l || m - h > l + w)) text(c, s, m, y1 + 20, SOFT, FONT, 'center')
     }
+  }
+  // the same for a town that is still growing: weeks to count in its first year, years after that, one fading into the other
+  function ground_(g, y1, l, w) {
+    const c = g.c,
+      { end, year, five } = g.axis.now,
+      free = (x, h) => x + h < l || x - h > l + w
+    const word = (s, x, show) => {
+      const h = wide_(c, s, FONT) / 2 + 5
+      x = clamp(x, h - 5, g.w - h + 5)
+      if (show < 0.02 || !free(x, h)) return
+      c.globalAlpha = show
+      text(c, s, x, y1 + 20, SOFT, FONT, 'center')
+      c.globalAlpha = 1
+    }
+    const band = (a, b, show) => {
+      c.fillStyle = `rgba(255,255,255,${0.055 * show})`
+      c.fillRect(xOf(g, a), 0, xOf(g, b) - xOf(g, a), y1)
+    }
+    if (year < 1)
+      for (let q = 15; q <= Math.min(60, end); q += 5) {
+        const ten = q % 10 === 0
+        if (ten && q % 20 === 0) band(q - 1, q + 9, 1 - year)
+        word(q === (five > 0.5 ? 15 : 20) ? `week ${q}` : `${q}`, xOf(g, q - 1), (1 - year) * (ten ? 1 : five))
+      }
+    if (year > 0)
+      for (let y = 0; y * 52 < end; y++) {
+        const a = xOf(g, y * 52),
+          b = xOf(g, y * 52 + 52),
+          s = [`Year ${y + 1}`, `${y + 1}`].slice(y ? 1 : 0).find((z) => b - a > wide_(c, z, FONT) + 10)
+        if (y % 2 === 0) band(y * 52, y * 52 + 52, year)
+        if (s) word(s, (a + b) / 2, year)
+      }
+  }
+  // the simulator needs a few weeks to set a town up. Until then a graph says when its line begins
+  function early(g, y1) {
+    if (clock.live > FIRST) return
+    const s = `The line starts in week ${FIRST + 1}`
+    text(g.c, s, (g.x0 + g.x1) / 2, y1 / 2 + 5, INK, FONT, 'center')
   }
   // the moment you are looking at
   function moment(g, t, y1) {
@@ -123,6 +179,7 @@ const build = () => {
   function edge(g, y1, ty) {
     const c = g.c,
       x = xOf(g, clock.live)
+    if (clock.live <= FIRST) return early(g, y1)
     if (g.x1 - x < 12) return
     c.fillStyle = 'rgba(253,248,234,.7)'
     for (let y = 1; y < y1 - 2; y += 7) c.fillRect(x - 0.75, y, 1.5, 3.5)
@@ -156,8 +213,8 @@ const build = () => {
     if (so) {
       c.clip(F)
       c.globalAlpha = 1
-      c.fillStyle = 'rgba(15,55,67,.1)'
-      for (const y of [1, 3]) c.fillRect(xOf(g, y * 52), y0, xOf(g, y * 52 + 52) - xOf(g, y * 52), y1 - y0)
+      c.fillStyle = `rgba(15,55,67,${0.1 * (g.axis ? g.axis.now.year : 1)})`
+      for (let y = 1; y * 52 < FIRST + g.span + 1; y += 2) c.fillRect(xOf(g, y * 52), y0, xOf(g, y * 52 + 52) - xOf(g, y * 52), y1 - y0)
     }
     c.restore()
     c.save()
@@ -171,7 +228,7 @@ const build = () => {
   // the highest point that is on the graph: its week and its value
   const top_ = (s, a, b) => {
     let t = Math.max(FIRST, weekAt(a)),
-      v = at(s, t)
+      v = t > clock.live ? 0 : at(s, t)
     for (let k = Math.max(a, K0); k <= upto(b); k++)
       if (s[k] > v) {
         v = s[k]
@@ -179,11 +236,28 @@ const build = () => {
       }
     return [t, v]
   }
-  // the height of the graph: a little over the highest point so far, in steps, so it does not breathe every week
-  const snug = (v) => (v > 0 ? 1.15 ** Math.ceil(Math.log(v) / Math.log(1.15) - 1e-9) : 1)
+  const snug = (v) => (growing() ? niceTop(v) : snug_(v))
   // a graph that is still moving to its new shape asks to be drawn again
-  let moving_ = false
-  const busy = () => moving_
+  let still_ = 0,
+    live_ = -1
+  // and so does one whose town has just grown, even while the clock stands still or looks back
+  const busy = () => {
+    const grew = growing() && live_ !== clock.live
+    live_ = clock.live
+    return grew || performance.now() < still_
+  }
+  // glides from one height to the next. Returns one over the height to draw with
+  const height = (g, top, same) => {
+    const n = performance.now()
+    if (g.top !== top || !same) {
+      g.tall0 = same && !RM && g.tall ? g.tall : 1 / top
+      g.top = top
+      g.rose = n
+    }
+    const e = easeOut(clamp((n - g.rose) / 420, 0, 1))
+    if (e < 1 && g.tall0 !== 1 / top) still_ = n + 60
+    return (g.tall = e < 1 ? lerp(g.tall0, 1 / top, e) : 1 / top)
+  }
 
   // one thing over the years. o: key, col, unit(v) for the numbers, full for a scale with a natural top, others, from, to, start, end
   function line(g, series, t, o) {
@@ -192,28 +266,30 @@ const build = () => {
       a = Math.max(0, o.from ?? 0),
       b = Math.min(series.length - 1, o.to ?? series.length - 1),
       [ht, hv_] = top_(series, a, b),
-      hi = Math.max(hv_, o.others ? top_(o.others, a, b)[1] : 0),
+      // a growing line may still be on its way up to its next reading
+      tip = growing() && weekAt(a) <= clock.live && b >= stepOf(clock.live) ? at(series, clock.live) : 0,
+      hi = Math.max(hv_, tip, ...[o.others, ...(o.beside || [])].map((z) => (z ? top_(z, a, b)[1] : 0))),
       top = o.full || snug(hi)
     c.clearRect(0, 0, g.w, g.h)
     g.x0 = 5
     g.x1 = g.w - 9
+    years(g)
     const y0 = 27,
       Y = (v) => H - v * (H - y0)
-    // when the scale or the subject changes, the shape slides from the old one to the new one
-    const key = o.key + '|' + top
-    if (g.key !== key) {
-      if (g.key != null && !RM && g.last) {
-        g.old = g.last
-        g.when = performance.now()
-      }
-      g.key = key
+    // when the subject changes, the shape slides from the old one to the new one. When only the height does, everything on it glides along
+    const same = g.key === o.key
+    if (!same) {
+      g.old = g.key != null && !RM && g.last ? g.last : null
+      g.when = performance.now()
+      g.key = o.key
     }
-    const e = g.old ? easeOut(clamp((performance.now() - g.when) / 420, 0, 1)) : 1
-    moving_ = e < 1
-    if (!moving_) g.old = null
-    const N = series.map((v, i) => {
-      const n = Math.max(0, v) / top
-      return e < 1 ? lerp(g.old[i], n, e) : n
+    const up = height(g, top, same),
+      e = g.old ? easeOut(clamp((performance.now() - g.when) / 420, 0, 1)) : 1
+    if (e < 1) still_ = performance.now() + 60
+    else g.old = null
+    const N = Array.from(series, (v, i) => {
+      const n = Math.max(0, v) * up
+      return e < 1 && Number.isFinite(g.old[i]) ? lerp(g.old[i], n, e) : n
     })
     g.last = N
     ground(g, H, t)
@@ -232,7 +308,7 @@ const build = () => {
     if (o.others && e > 0.6) {
       const Q = points(
         g,
-        o.others.map((v) => v / top),
+        o.others.map((v) => v * up),
         a,
         b,
         Y,
@@ -258,7 +334,7 @@ const build = () => {
     if (hv_ > 0 && e >= 1) {
       const n = o.unit(hv_),
         hx = xOf(g, ht),
-        hy = Y(hv_ / top),
+        hy = Y(hv_ * up),
         z = upto(b),
         flat = z - a > 12 && Math.min(...series.slice(Math.max(a, K0), z + 1)) === hv_,
         [s, x] = pin(c, [`${flat ? 'always' : 'most'} ${n}`, n], hx, nx, g.x1)
@@ -331,12 +407,12 @@ const build = () => {
       tp = app.temp || TEMP
     g.x0 = 0
     g.x1 = g.w - 2
+    years(g)
     c.clearRect(0, 0, g.w, g.h)
     const end = R.reduce((a, b) => a + b + GAP, 0) - GAP + 3,
       nx = xOf(g, t)
     ground(g, end, t)
     edge(g, end, R[0] / 2 + 12)
-    moving_ = false
     let y = 0
     const foot = (y) => {
       c.fillStyle = 'rgba(207,227,223,.55)'
@@ -346,13 +422,19 @@ const build = () => {
         const P = points(g, s, 0, s.length - 1, (v) => y1 - 1 - clamp(v / top, 0, 1) * (y1 - y0 - 3)),
           L = curve(P),
           F = new Path2D(L)
+        if (P.length < 2) return
         F.lineTo(P.at(-1)[0], y1)
         F.lineTo(0, y1)
         F.closePath()
         past(g, t, y1, (so) => paint(L, F, so))
       },
       notes = [],
-      K = upto(h.P.steps - 1)
+      K = upto(h.c.length - 1),
+      J = h.J,
+      he = h.he,
+      mood = h.m,
+      C = h.c,
+      firm = (i) => h.P.firms[J[i]]
     // the state in words, written on the stretch of years it lasted: inside the shape where that is tall enough, just over it where it is not
     const say_ = (s, y0, y1, word) => {
       const R_ = []
@@ -387,14 +469,16 @@ const build = () => {
     // saved: the most they ever had is written on it
     {
       const y1 = y + R[0],
-        s = h.c.map((v) => Math.max(0, v))
+        s = C.map((v) => Math.max(0, v))
       let hi = K0
       for (let i = K0; i <= K; i++) if (s[i] > s[hi]) hi = i
-      const top = Math.max(100, s[hi]),
+      const most = K < K0 ? 0 : s[hi],
+        tall_ = Math.max(100, growing() ? niceTop(Math.max(most, clock.live > FIRST ? at(s, clock.live) : 0)) : most),
+        top = 1 / height(g, tall_, growing() && g.top != null),
         y0 = y + 17
       area(s, top, y0, y1, (L, F, so) => shape(g, L, F, '#ffc05e', so, y0, y1))
       foot(y1)
-      if (s[hi] >= 1) {
+      if (most >= 1) {
         const x = xOf(g, weekAt(hi)),
           n = money(s[hi]),
           hy = y1 - 1 - (s[hi] / top) * (y1 - y0 - 3)
@@ -411,8 +495,8 @@ const build = () => {
     {
       const y0 = y,
         y1 = y + R[1],
-        well = Array.from({ length: h.P.steps }, (_, i) => hp(h, i) === 2)
-      area(h.he, 100, y0, y1, (L, F, so) => {
+        well = Array.from({ length: K + 1 }, (_, i) => hp({ J, he }, i) === 2)
+      area(he, 100, y0, y1, (L, F, so) => {
         for (const ok of [true, false]) {
           c.save()
           const cl = new Path2D()
@@ -425,7 +509,7 @@ const build = () => {
         }
       })
       foot(y1)
-      notes.push(() => say_(h.he, y0, y1, (i) => ['too ill', 'poorly', 'well'][hp(h, i)]))
+      notes.push(() => say_(he, y0, y1, (i) => ['too ill', 'poorly', 'well'][hp({ J, he }, i)]))
       y = y1 + GAP
     }
     // mood: cold blue when low, gold when high, the same colours as the weather outside
@@ -434,12 +518,12 @@ const build = () => {
         y1 = y + R[2],
         G = c.createLinearGradient(0, 0, g.w, 0)
       for (let i = K0; i < K + 3; i += 3) {
-        const j = Math.min(i, K)
-        G.addColorStop(clamp(xOf(g, weekAt(j)) / g.w, 0, 1), ramp(tp, h.m[j] / 100))
+        const j = Math.max(0, Math.min(i, K))
+        G.addColorStop(clamp(xOf(g, weekAt(j)) / g.w, 0, 1), ramp(tp, mood[j] / 100))
       }
-      area(h.m, 100, y0, y1, (L, F, so) => shape(g, L, F, G, so, y0, y1))
+      area(mood, 100, y0, y1, (L, F, so) => shape(g, L, F, G, so, y0, y1))
       foot(y1)
-      notes.push(() => say_(h.m, y0, y1, (i) => moodWord(h.m[i]).toLowerCase()))
+      notes.push(() => say_(mood, y0, y1, (i) => moodWord(mood[i]).toLowerCase()))
       y = y1 + GAP
     }
     // work: every job as a block with the shop's name on it
@@ -447,8 +531,8 @@ const build = () => {
       const y1 = y + R[3],
         B = []
       for (let i = K0 - 1; i <= K; i++) {
-        const j = h.J[i],
-          kind = j < NOT_WORKING ? 'w' + h.j[i] : j === LOOKING ? 'l' : j === UNABLE ? 'ill' : 'gone',
+        const j = J[i],
+          kind = j < NOT_WORKING ? 'w' + j : j === LOOKING ? 'l' : j === UNABLE ? 'ill' : 'gone',
           l = B.at(-1)
         if (l && l.kind === kind) l.b = i + 1
         else B.push({ kind, a: i, b: i + 1, i })
@@ -472,7 +556,7 @@ const build = () => {
               Math.max(1.5, w),
               y1 - y,
               5,
-              z.kind === 'ill' ? SICK : (z.col = plate(shade(id, FID[id][h.j[z.i]])))[0],
+              z.kind === 'ill' ? SICK : (z.col = plate(shade(id, firm(z.i))))[0],
             )
         }
       })
@@ -480,7 +564,7 @@ const build = () => {
         const xa = xOf(g, weekAt(z.a)),
           xb = Math.min(xOf(g, weekAt(z.b)), xOf(g, clock.live)),
           w = xb - xa - 12,
-          f = z.kind[0] === 'w' ? FID[id][h.j[z.i]] : null,
+          f = z.kind[0] === 'w' ? firm(z.i) : null,
           S = f ? [f.n, brief(f)] : z.kind === 'l' ? ['no job'] : z.kind === 'ill' ? ['ill'] : [],
           put = (v) => {
             const sw = wide_(c, v),
@@ -534,7 +618,8 @@ const build = () => {
       x0 = 38,
       x1 = g.w - 16,
       kE = stepF(t),
-      k0 = Math.max(1, Math.min(5, Math.floor(kE - 1.2))),
+      // week 20, or an earlier one while the town is younger than that
+      k0 = kE < 2.2 ? 0 : Math.min(5, Math.floor(kE - 1.2)),
       xs = (k) => x0 + ((k - k0) / (kE - k0)) * (x1 - x0),
       who = [f, ...rivals],
       n = who.length + 1,
@@ -597,7 +682,7 @@ const build = () => {
       c.stroke()
       c.globalAlpha = 1
     })
-    const q = yearWeek(k0 * 4 - 1)
+    const q = yearWeek(Math.max(0, k0 * 4 - 1))
     text(c, `Year ${q.y}, week ${q.w}`, x0 - 7 - wide_(c, '$88', FONT), H + 17, SOFT)
     return rows
   }
@@ -651,8 +736,9 @@ const build = () => {
   }
   const spoken = (cv_, t, s) => {
     const w = Math.floor(t)
-    if (cv_.w_ === w) return
-    cv_.w_ = w
+    if (cv_.w_ === w + '|' + Math.floor(clock.live)) return
+    cv_.w_ = w + '|' + Math.floor(clock.live)
+    cv_.setAttribute('aria-valuemax', Math.floor(clock.live))
     cv_.setAttribute('aria-valuenow', w)
     cv_.setAttribute('aria-valuetext', `${when(t)}. ${s}`)
   }
