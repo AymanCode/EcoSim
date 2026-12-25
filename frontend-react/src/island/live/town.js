@@ -247,14 +247,14 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
     }
   }
 
-  // Writes everyone's reading and returns the figures that come from it.
-  function addPeople(k, people) {
+  // Writes everyone's reading and returns the figures that come from it. Out of work comes from the week's totals:
+  // a few people keep a job they are no longer fit for, and only the server can leave them out of the count.
+  function addPeople(k, people, jobless) {
     const { folk, n, steps } = town
     const { J, E, M, C, W, O, X } = folk
     const savings = new Float64Array(n)
     let here = 0
     let working = 0
-    let looking = 0
     let unable = 0
     let late = 0
     for (let i = 0, at = k; i < n; i += 1, at += steps) {
@@ -266,7 +266,6 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
         working += 1
       } else if (work === 1) {
         J[at] = LOOKING
-        looking += 1
       } else {
         J[at] = UNABLE
         unable += 1
@@ -291,9 +290,8 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
     }
     const all = sum(0, here) || 1
     const per = count => (here ? (100 * count) / here : 0)
-    const able = working + looking
     return {
-      out: able ? (100 * looking) / able : 0,
+      out: jobless,
       work: per(working),
       ill: per(unable),
       late,
@@ -305,7 +303,7 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
     }
   }
 
-  function addReading(tick, rows, people) {
+  function addReading({ tick, rows, jobless }, people) {
     const k = stepOfTick(tick)
     if (k !== town.k + 1) throw new Error(`Week ${tick} is reading ${k}, expected ${town.k + 1}`)
     if (k >= town.steps) throw new Error(`Week ${tick} is past the town's last week, ${town.horizon}`)
@@ -318,7 +316,7 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
       }
     }
     addShops(k, rows)
-    const now = addPeople(k, people)
+    const now = addPeople(k, people, jobless)
     const before = last ?? now
     const from = k === 0 ? 1 : tickOfStep(k - 1)
     for (const [key, places] of Object.entries(FROM_PEOPLE)) {
@@ -341,7 +339,7 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
     if (!shops || !people) return
     if (shops.tick !== people.tick) throw new Error(`People of week ${people.tick} came with the totals of week ${shops.tick}`)
     waiting = {}
-    addReading(shops.tick, shops.rows, people)
+    addReading(shops, people)
   }
 
   function ingestFrame(frame) {
@@ -356,7 +354,7 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
     addRules(tick, frame.metrics.governmentPolicy)
     weeks = tick
     if (isReading(tick)) {
-      waiting.shops = { tick, rows: frame.firms ?? [] }
+      waiting.shops = { tick, rows: frame.firms ?? [], jobless: frame.curated?.peopleOutOfWorkPer100 ?? 0 }
       completeReading()
     }
   }

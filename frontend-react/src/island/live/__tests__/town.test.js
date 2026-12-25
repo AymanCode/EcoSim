@@ -97,13 +97,21 @@ describe('totals', () => {
   it('draws people numbers on a line between readings', () => {
     const town = create(10)
     const jobless = { 1: 0, 4: 3, 8: 5 }
-    feed(town, weeksOf(1, 8, 10, { person: tick => i => (i < jobless[tick] ? { work: 1, firm: 0, pay: 0 } : i === 9 ? { work: 2, firm: 0, pay: 0, owes: tick === 8 ? 4 : 0 } : {}) }))
+    feed(town, weeksOf(1, 8, 10, { frame: tick => ({ curated: { peopleOutOfWorkPer100: (100 * jobless[tick]) / 9 } }), person: tick => i => (i < jobless[tick] ? { work: 1, firm: 0, pay: 0 } : i === 9 ? { work: 2, firm: 0, pay: 0, owes: tick === 8 ? 4 : 0 } : {}) }))
     expect(town.w.work).toEqual([90, 80, 70, 60, 55, 50, 45, 40])
     expect(town.w.out).toEqual([0, 11.1, 22.2, 33.3, 38.9, 44.4, 50, 55.6]) // of the nine who can work
     expect(town.w.ill).toEqual(Array(8).fill(10))
     expect(town.w.late).toEqual([0, 0, 0, 0, 0.3, 0.5, 0.8, 1])
     // Savings are 100, 200 ... 1000.
     expect([town.w.lo[0], town.w.mid[0], town.w.hi[0], town.w.top[0], town.w.bot[0]]).toEqual([200, 600, 1000, 18.2, 27.3])
+  })
+})
+
+describe('the town hall’s debt', () => {
+  it('comes in millions and is kept in whole dollars', () => {
+    const town = create()
+    feed(town, [frameOf(1, { metrics: { govDebt: 0.0123456 } }), peopleOf(1, 10), frameOf(2, { metrics: { govDebt: 1.5 } }), frameOf(3, { metrics: { govDebt: 0 } })])
+    expect(town.g.debt).toEqual([12346, 1500000, 0])
   })
 })
 
