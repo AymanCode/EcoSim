@@ -29,6 +29,9 @@ export default function IslandApp() {
       week: (t) => session.shown(t),
       dock: (px) => status.current?.style.setProperty('--play-bottom', `${px}px`),
     })
+    // After a reload the towns in the address are gone, and a new one may get the same id.
+    const gone = location.hash.slice(1).split('-').some((id) => /^live\d+x\d+$/.test(id) && !towns.get(id))
+    if (gone) history.replaceState(null, '', '#places')
     const view = mountIsland(host.current)
     // A new town is shown as soon as all of its towns have a first week.
     let shown = new Set(player.mine())
