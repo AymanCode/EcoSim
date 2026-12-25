@@ -7,6 +7,7 @@ from fractions import Fraction
 from typing import Any
 
 from config import CONFIG
+from firm_hiring import weakest_first
 from payments import MONEY_EPS
 
 
@@ -118,7 +119,10 @@ def enforce_private_payroll(economy: Any, firm_labor_outcomes: dict, household_l
         if math.fsum([*wages.values(), -available]) > MONEY_EPS:
             # Do not displace an incumbent to retain an unfunded new hire.
             order = [hid for hid in reversed(hires) if hid in wages]
-            order.extend(hid for hid in firm.employees if hid not in hired_set)
+            staff = [hid for hid in firm.employees if hid not in hired_set]
+            if firm.owner_picks_staff:
+                staff = weakest_first(firm, economy.household_lookup, CONFIG.firms, staff)
+            order.extend(staff)
             # Choose the affordable suffix directly. Subtracting a very large
             # removed wage from a rounded total can erase a small real deficit.
             # Exact binary-float ratios are used only on this distress path;

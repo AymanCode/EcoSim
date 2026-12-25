@@ -713,6 +713,21 @@ class FirmBehaviorConfig:
     owner_draw_rate: float = 0.05  # part of the spare cash taken each week
     owner_draw_rate_short: float = 0.10  # the same for an owner with less saved than they want
 
+    # owners_choose_staff (income_first only; off: the most skilled applicant is
+    #   hired, Food headcount follows each week's target, and cuts start from
+    #   the top of the staff list). Private Food and Services shops only.
+    #   Hiring goes by best value for the pay, and the weakest fit goes first,
+    #   with years at the shop counting in a person's favor. A Food shop keeps
+    #   staff it does not need until they have cost about what replacing them
+    #   would, and hires once it has been short for a few weeks. Losing sales
+    #   means hiring at once, and money trouble means cutting at once.
+    owners_choose_staff: bool = True
+    applicant_misjudgement: float = 0.10  # a stranger looks up to this much better or worse than they are
+    loyalty_per_year: float = 0.05  # how much better each year at the shop makes someone look
+    loyalty_max: float = 0.25
+    replacement_cost_weeks: int = 8  # weekly pay it costs to replace someone (about 16% of a year's pay)
+    short_staffed_weeks: int = 2
+
     # Feature 1: Emergency Restructuring (Anti-Zombie Firm)
     survival_mode_runway_weeks: float = 2.0  # Trigger survival mode when cash < run_rate * this
     survival_mode_min_layoff_fraction: float = 0.0  # No floor on layoffs in survival mode
