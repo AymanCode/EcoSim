@@ -348,8 +348,10 @@ async function rule(row, note, id) {
   id = await page.evaluate(() => window.__eco.sel?.id) ?? id
   const other = shown.find((x) => x !== id), others = other && (await state(other)).pol?.[RULE.lever]
   const a = await state(id), had = wire.applied.length
+  // a town that starts with this rule at its highest gets the lowest instead
+  const from = a.pol?.[RULE.lever], down = from === RULE.value
   for (const [name, target, key] of RULE.steps) {
-    if (key) await where(target).press(key); else await press(name, target)
+    if (key) await where(target).press(down ? RULE.back : key); else await press(name, target)
     await nap(350)
   }
   await picture('rule-draft')
@@ -357,8 +359,8 @@ async function rule(row, note, id) {
   const asked = await state(id)
   await picture('rule-waiting')
   if ((await state(id)).t === asked.t) await keepGoing(id)
-  const b = await until('the rule to be in force', 25000, async () => { const s = await state(id); return s.pol?.[RULE.lever] === RULE.value && s.mine > a.mine && s.rules > a.rules && s })
-  row('a new rule is in force', `${RULE.lever} ${a.pol?.[RULE.lever]} to ${b.pol[RULE.lever]}`, RULE.value, a.pol?.[RULE.lever] !== RULE.value)
+  const b = await until('the rule to be in force', 25000, async () => { const s = await state(id); return s.pol?.[RULE.lever] !== from && s.mine > a.mine && s.rules > a.rules && s })
+  row('a new rule is in force', `${RULE.lever} ${from} to ${b.pol[RULE.lever]}`, down ? `not ${from}` : RULE.value, down || b.pol[RULE.lever] === RULE.value)
   row('shown weeks it took', (b.ruleWeek - asked.t).toFixed(1), `at most ${LIMIT.ruleWeeks}`, b.ruleWeek - asked.t <= LIMIT.ruleWeeks)
   if (!(await state(id)).on) await keepGoing(id)
   await until('the week of the new rule', 15000, async () => (await state(id)).t >= b.ruleWeek)
