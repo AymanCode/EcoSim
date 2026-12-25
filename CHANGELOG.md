@@ -11,26 +11,27 @@ Notable changes and decisions for EcoSim, newest first. The project does not use
 - Owners hire by value for the pay, from skill and years in the trade, and misjudge strangers by up to 10%.
 - A Food shop keeps staff it does not need for 8 weeks, about what replacing them would cost. It hires for a gap that has lasted 2 weeks, or at once after losing sales or selling out. Money trouble still cuts at once.
 - The weakest fit goes first, and years at the shop count in a person's favor.
-- What people produce has not changed. Skill still adds nothing in a Food shop at its headcount limit, which is 82% to 87% of shop-weeks after year 2.
+- A healthy Food shop with nobody spare may take one person a week who comes asking from another job. Any other shop that planned no hires takes nobody.
+- What people produce has not changed. Skill still adds nothing in a Food shop at its headcount limit, which is 85% to 88% of shop-weeks after year 2.
 
 24 paired towns (seeds 42-65, 1,000 households, 520 weeks):
 
 | | Before | After |
 |---|---|---|
-| Food hires per 100 jobs a year, years 8-10 | 159 | 67 |
-| Weeks a Food worker had stayed when they left, years 8-10 | 24 | 42 |
+| Food hires per 100 jobs a year, years 8-10 | 159 | 56 |
+| Weeks a Food worker had stayed when they left, years 8-10 | 24 | 45 |
 | Least skilled fifth out of work, years 3-5 | 100% | 88% |
-| Most skilled fifth out of work, years 3-5 | 1% | 12% |
+| Most skilled fifth out of work, years 3-5 | 1% | 11% |
 | Unemployment, year 2 | 58.1% | 53.6% |
-| Unemployment, weeks 417-520 | 10.3% | 12.7% |
-| Least skilled fifth out of work, years 8-10 | 34% | 46% |
-| People short of food in year 2, of 1,000 | 10 | 27 |
+| Unemployment, weeks 417-520 | 10.3% | 13.2% |
+| Least skilled fifth out of work, years 8-10 | 34% | 48% |
+| People short of food in year 2, of 1,000 | 10 | 29 |
 
 The US rate for food service is about 66 hires per 100 jobs a year (BLS, 5.5% a month in 2024).
 
-This is a realism change, not an improvement on every measure. Late unemployment rose in 19 of the 24 towns. Jobs turn over less, so more people stay outside them: 7.5% of people had no job at all in years 8-10, against 4.3% before (6 towns). Services shops also sold less and added less space. In the town I traced, most of the extra people short of food in year 2 work at the starter public Food shop, which already could not pay its staff. Private Food shops no longer hire its most skilled workers away first, so more people stay there longer.
+This is a realism change, not an improvement on every measure. Late unemployment rose in 21 of the 24 towns. Jobs turn over less, so more people stay outside them: 8.1% of people had no job at all in years 8-10, against 4.3% before (6 towns). Services shops also sold less and added less space. In the town I traced, most of the extra people short of food in year 2 work at the starter public Food shop, which already could not pay its staff. Private Food shops no longer hire its most skilled workers away first, so more people stay there longer.
 
-Either half alone, or waits of 4 and 12 weeks instead of 8, gave similar late unemployment (13.0% to 14.2% in the same 12 towns, 10.5% before). With the switch off, and on `income_late` and `legacy`, runs match the previous behavior exactly. See [Firms](docs/SIMULATION.md#firms).
+Either half alone, or waits of 4 and 12 weeks instead of 8, did not avoid it: late unemployment was 11.9% to 13.0% in the same 12 towns, against 13.7% with the defaults and 10.5% before. With the switch off, and on `income_late` and `legacy`, runs match the previous behavior exactly. See [Firms](docs/SIMULATION.md#firms).
 
 ### 2026-12-24: The town screen can share the town hall's spare money
 
