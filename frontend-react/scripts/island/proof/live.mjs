@@ -68,17 +68,19 @@ const page = await context.newPage()
 page.setDefaultTimeout(6000)
 await page.addInitScript(countDrawings)
 
-const errors = [], failed = [], wire = { sockets: 0, frames: 0, tick: 0, applied: [], errors: [] }
+const errors = [], failed = [], wire = { sockets: 0, frames: 0, tick: 0, applied: [], errors: [], closed: new Map() }
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text().slice(0, 300)) })
 page.on('pageerror', (e) => errors.push(String(e.stack ?? e).slice(0, 400)))
 page.on('requestfailed', (r) => { if (r.failure()?.errorText !== 'net::ERR_ABORTED') failed.push(`${r.failure()?.errorText} ${r.url()}`) })
 page.on('response', (r) => { if (r.status() >= 400) failed.push(`${r.status()} ${r.url()}`) })
-const heard = (data) => {
+const heard = (data, town) => {
   let m
   try { m = JSON.parse(data) } catch { return }
   if (m.error) wire.errors.push(String(m.error))
   if (m.type === 'CONFIG_APPLIED') wire.applied.push(m)
   if (m.tick > 0 && m.metrics) { wire.frames++; wire.tick = Math.max(wire.tick, m.tick) }
+  // every shop the server said has closed, by the town it was in, with the week
+  if (m.tick > 0) for (const f of m.firmsClosed ?? []) if (!wire.closed.has(`${town} ${f.id}`)) wire.closed.set(`${town} ${f.id}`, m.tick)
 }
 
 // Trouble is acted out between the page and the server, so it works against any server.
@@ -86,21 +88,21 @@ let cut = null
 if (args.plan === 'lost' || args.plan === 'full') {
   let refuse = args.plan === 'full' ? 1 : 0
   await page.routeWebSocket(/\/ws$/, (ws) => {
-    wire.sockets++
+    const town = ++wire.sockets
     if (refuse-- > 0) {
       ws.send(JSON.stringify({ error: 'Maximum active simulation sessions reached (8)' }))
       ws.close({ code: 1013 })
       return
     }
     const server = ws.connectToServer()
-    server.onMessage((data) => { heard(data); ws.send(data) })
+    server.onMessage((data) => { heard(data, town); ws.send(data) })
     cut = async () => { await server.close(); await ws.close({ code: 4000 }) }
   })
 } else {
   page.on('websocket', (ws) => {
     if (!/\/ws$/.test(new URL(ws.url()).pathname)) return
-    wire.sockets++
-    ws.on('framereceived', (f) => heard(f.payload))
+    const town = ++wire.sockets
+    ws.on('framereceived', (f) => heard(f.payload, town))
   })
 }
 
@@ -299,6 +301,8 @@ async function unchanged(row, what, id, then) {
   row(what, `${same ? 'same' : 'OTHER'} people and shops, land ${(apart * 100).toFixed(2)}% apart`, `the same, land under ${LIMIT.same * 100}%`, same && apart < LIMIT.same)
 }
 async function past(row, note, id) {
+  // there has to be something to look back at
+  if ((await state(id)).t < 24) await until('some weeks to look back at', 30000, async () => (await state(id)).t >= 24)
   const box = await where(PRESS.track).boundingBox(), y = box.y + box.height / 2
   const before = await state(id), end = before.horizon - 1
   const x = (t) => box.x + (t / end) * box.width
@@ -418,9 +422,15 @@ async function finish(row, note, id, then) {
   await ask('hurry', 1)
   row('played to the end', `week ${b.week + 1}`, `week ${a.horizon}`, b.week + 1 >= a.horizon - 1)
   const turn = await ask('turnover', id, 2, b.k)
-  row('shops over the whole run', `${turn.opened} opened, ${turn.closed} closed`, 'both', turn.opened > 0 && turn.closed > 0)
+  row('shops over the whole run', `${turn.opened} opened, ${turn.closed} closed`, 'some opened', turn.opened > 0)
+  // A quiet town may keep all of its shops, so what counts is what the server said. A shop shows as closed from the next reading on.
+  const nth = +(/x(\d+)$/.exec(id)?.[1] ?? 0), sent = [...wire.closed].filter(([k, week]) => +k.split(' ')[0] === nth && week <= b.k * 4).length
+  if (nth) row('shops closed, against what the server said', `${turn.closed}, the server said ${sent}`, 'the same', turn.closed === sent)
+  else row('shops that closed', turn.closed, 'some', turn.closed > 0)
   if (then) await samePast(row, id, then)
   await picture('finished')
+  await nap(1200)
+  await picture('finished-settled')
   return b
 }
 async function another(row, note, id, b) {
