@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { fakeSocketFactory } from '../../../next/__tests__/fakeSocket.js'
 import { DEFAULT_POLICY } from '../../../next/catalog.js'
 import { startRun } from '../run.js'
@@ -10,10 +10,10 @@ const planOf = count => ({
   towns: Array.from({ length: count }, (_, i) => ({ label: `Town ${'ABCD'[i]}`, name: `Name ${i}`, rule: `rule ${i}`, policy: { ...DEFAULT_POLICY } })),
 })
 
-function boot(count = 1, set = true) {
+function boot(count = 1, set = true, options = { createLandPlan: null }) {
   const { FakeSocket, sockets } = fakeSocketFactory()
   const states = []
-  const run = startRun(planOf(count), { onChange: r => states.push(r.state), WebSocketImpl: FakeSocket, url: 'ws://test/ws' })
+  const run = startRun(planOf(count), { onChange: r => states.push(r.state), WebSocketImpl: FakeSocket, url: 'ws://test/ws', ...options })
   if (set) {
     sockets.forEach((socket, i) => { socket.open(); socket.receive({ type: 'SESSION', sessionId: `s${i}` }) })
     sockets.forEach(socket => socket.receive({ type: 'SETUP_COMPLETE', config: setupOf(N, 52), people: everyoneOf(N) }))
@@ -47,6 +47,17 @@ describe('startRun', () => {
     expect(socket.commands()).toHaveLength(3)
     run.shown(6.5)
     expect(socket.commands().slice(3)).toEqual(['START'])
+  })
+
+  it('works out the land between messages, then moves live and says so', async () => {
+    const { run, sockets, states } = boot(2, true, {})
+    sockets.forEach(socket => weeks(socket, 1, 4))
+    expect(run.towns.map(town => town.live)).toEqual([0, 0]) // week 1's land had to be done for week 4 to begin
+    const said = states.length
+    await vi.waitFor(() => expect(run.towns.map(town => town.live)).toEqual([3, 3]))
+    expect(states.length).toBeGreaterThan(said)
+    expect(run.towns[0].sites[1]).toMatchObject({ bank: 'Food', a: [1000, 1000] })
+    run.close()
   })
 
   it('never holds before the reading the screen waits for', () => {
@@ -97,6 +108,15 @@ describe('startRun', () => {
     expect(a.commands().at(-1)).toBe('START')
   })
 
+  it('does not hold a slow town because the other one ran far ahead', () => {
+    const { run, sockets: [a, b] } = boot(2)
+    weeks(b, 1, 4)
+    weeks(a, 1, 10) // 9 ahead of the screen, while the other is 3 ahead
+    expect(run.state).toBe('running')
+    expect([a, b].map(socket => socket.commands().at(-1))).toEqual(['STOP', 'START'])
+    expect(a.commands().length + b.commands().length).toBeLessThan(12)
+  })
+
   it('sends a rule while held and lists it once it is in', () => {
     const { run, sockets: [socket] } = boot()
     weeks(socket, 1, 10)
@@ -104,6 +124,35 @@ describe('startRun', () => {
     expect(socket.sent.at(-1)).toEqual({ command: 'CONFIG', config: { minimum_wage_policy: 'high' } })
     socket.receive({ type: 'CONFIG_APPLIED', actionId: 'x', applied: { minimum_wage_policy: 'high' }, rejected: {}, effectiveTick: 11 })
     expect(run.towns[0].ai).toMatchObject([{ t: 10, mine: true, why: '' }])
+  })
+
+  it('answers a change of rules with its receipt, in the order they were sent', async () => {
+    const { run, sockets: [socket] } = boot()
+    weeks(socket, 1, 2)
+    const first = run.setRules(0, { minimum_wage_policy: 'high' })
+    const second = run.setRules(0, { bailout_budget: 5000 })
+    const third = run.setRules(0, { public_works: 'on' })
+    socket.receive({ type: 'CONFIG_QUEUED', actionId: 'a', tick: 2 })
+    socket.receive({ type: 'CONFIG_QUEUED', actionId: 'b', tick: 2 })
+    socket.receive({ error: 'CONFIG failed: the run is finished' })
+    socket.receive({ type: 'CONFIG_APPLIED', actionId: 'b', applied: {}, rejected: { bailout_budget: 'needs a policy' }, effectiveTick: 3 })
+    socket.receive({ type: 'CONFIG_APPLIED', actionId: 'a', applied: { minimum_wage_policy: 'high' }, rejected: {}, effectiveTick: 3 })
+    await expect(first).resolves.toMatchObject({ applied: { minimum_wage_policy: 'high' }, effectiveTick: 3 })
+    await expect(second).rejects.toThrow('needs a policy')
+    await expect(third).rejects.toThrow('the run is finished')
+  })
+
+  it('refuses a change of rules when the town is gone', async () => {
+    const { run, sockets: [socket] } = boot()
+    const waiting = run.setRules(0, { public_works: 'on' })
+    socket.serverClose()
+    await expect(waiting).rejects.toThrow('gone')
+    await expect(run.setRules(0, { public_works: 'on' })).rejects.toThrow('not connected')
+    const other = boot().run
+    const left = other.setRules(0, { public_works: 'on' })
+    other.close()
+    await expect(left).rejects.toThrow('gone')
+    await expect(other.setRules(0, { public_works: 'on' })).rejects.toThrow('not connected')
   })
 
   it('finishes at the horizon, and carries on when asked for more', () => {
@@ -149,7 +198,7 @@ describe('startRun', () => {
     weeks(a, 1, 2)
     weeks(b, 1, 2)
     a.serverClose()
-    expect(run).toMatchObject({ state: 'lost', message: expect.stringMatching(/connection was lost/) })
+    expect(run).toMatchObject({ state: 'lost', kind: 'lost', message: expect.stringMatching(/connection was lost/) })
     expect(b.commands().at(-1)).toBe('STOP')
     expect(run.towns[0].live).toBe(0)
   })

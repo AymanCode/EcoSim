@@ -81,7 +81,8 @@ import { People } from './people.js'
 import { Planet } from './planet.js'
 import { Record } from './record.js'
 import { Solid } from './solid.js'
-import { on } from './lease.js'
+import { on, watchSize } from './lease.js'
+import { player } from './player.js'
 
 export let Isle = null
 export function bootIsle(onReady) {
@@ -119,6 +120,17 @@ export function bootIsle(onReady) {
     lensA = 0,
     inside_ = false,
     closeA = 0
+  const NEW =
+    '<svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 19c2-5 6-7 11-7s9 2 11 7c-3 3-7 4-11 4S5 22 2 19z" fill="#2a2005"/><path d="M13 2v10M8 7h10" stroke="#2a2005" stroke-width="3" stroke-linecap="round"/></svg>'
+  const CROWD =
+    '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><circle cx="8" cy="7" r="3.4"/><path d="M1.6 20c0-4.6 2.6-7.6 6.4-7.6s6.4 3 6.4 7.6z"/><circle cx="17" cy="8" r="2.8"/><path d="M15.8 13c3.7-.6 6.7 2 6.7 7h-5.8c0-3-.3-5.200-.9-7z"/></svg>'
+  let asked = ''
+  // On Places the player's town keeps the week it was left at, while the recorded ones play on.
+  const weekOf = (id) =>
+      route.v === 'places' && !T(id).recorded ? Math.max(0, Math.min(T(id).live, clock.fronts.get(id) ?? T(id).live)) : clock.t,
+    placesNow = () => [...player.mine().map((id) => ({ id, name: T(id).name, own: 1 })), ...PLACES],
+    // looking back at week 20 needs some weeks after it
+    canLookBack = () => shows(route).every((id) => T(id).recorded || T(id).live > 30)
   const split = () => route.v === 'leaders' && route.a && route.a !== 'L_fixed',
     lensNow = () => (q === 'all' || q === 'old' || q === 'home' ? '' : q),
     many = (id) => (route.v === 'place' && T(id).recorded && size) || T(id).hh.length,
@@ -161,9 +173,9 @@ export function bootIsle(onReady) {
     City.woods(I)
     Crowd.setup(I, n)
     I.litKey = I.cityKey = null
-    I.lt ??= clock.t
+    I.lt ??= weekOf(I.id)
     I.ready = 1
-    I.born = again ? now : now - 9
+    I.born = again || (player.fresh(I.id) && !RM) ? now : now - 9
     I.sprout = again && full && route.v === 'place' && !RM && I.city ? now + 0.75 : 0
     if (again && full && route.v === 'place') launch(I)
     I.grown = 0
@@ -246,7 +258,7 @@ export function bootIsle(onReady) {
     }
   }
   function tend(I, dt, k, full, cam) {
-    const t = clock.t,
+    const t = weekOf(I.id),
       old = full && oldA > 0.02 && (held || q === 'old'),
       want = old ? Land.WAS : t,
       was = I.lt,
@@ -537,7 +549,7 @@ export function bootIsle(onReady) {
       } // the board where jobs are pinned
       const z = clamp(I.hs * 1.15, 0.34, 1),
         F = F_(I.board[0], I.board[1], 0.35, z, hop('beach')),
-        jobs = clamp(Math.round(16 - (count(I.id, clock.t, 'l') / T(I.id).hh.length) * 30), 1, 15)
+        jobs = clamp(Math.round(16 - (count(I.id, weekOf(I.id), 'l') / T(I.id).hh.length) * 30), 1, 15)
       for (const e of [-0.6, 0.6]) Q.put('box', F, e, 0, 0, 0.07, 1.12, 0.07, '#6b4d36')
       Q.put('box', F, 0, 0.42, 0, 1.3, 0.66, 0.06, '#3c5f80')
       Q.put('roof', F, 0, 1.08, 0, 0.3, 0.16, 1.5, '#6b4d36', 1.571)
@@ -980,7 +992,7 @@ export function bootIsle(onReady) {
                 clamp(I.hs * 1.15, 0.42, 0.85) * I.deeds,
               ),
               d,
-              clock.t,
+              weekOf(I.id),
             )
           })
     Hall.live(I, B, closeA > 0.2)
@@ -1382,7 +1394,7 @@ export function bootIsle(onReady) {
     idx = (h) => h.i
 
   // ---- where the camera wants to be
-  const rowH = (s) => (s.y1 - s.y0) / 3
+  const rowH = (s) => (s.y1 - s.y0) / Math.max(3, Math.ceil(placesNow().length / 2))
   // the lowest, straightest angle from which nothing stands between you and the person; kept until something does
   const ANGLES = [
     [0.42, 0],
@@ -1549,13 +1561,21 @@ export function bootIsle(onReady) {
       still = { L: [1.35, 0.2, 1.0], el: 0.95, az: 0 }
     if (v === 'places') {
       if (wide) {
-        const H = (h - 6) / 2,
-          r = Math.min(w * 0.14, (H - 70) / 1.66)
-        PLACES.forEach((p, i) =>
+        const L = placesNow(),
+          top = Math.ceil(L.length / 2),
+          H = (h - 6) / 2,
+          r = Math.min((w * 0.42) / top, (H - 70) / 1.66),
+          x = (i) =>
+            L.length === 5
+              ? [0.18, 0.5, 0.82, 0.36, 0.68][i]
+              : i < top
+                ? 0.18 + (i * 0.64) / (top - 1)
+                : 0.18 + ((i - top + (L.length % 2) / 2) * 0.64) / (top - 1)
+        L.forEach((p, i) =>
           put(
             p.id,
-            s.x0 + w * [0.18, 0.5, 0.82, 0.36, 0.68][i],
-            s.y0 + H * (i > 2 ? 1 : 0) + 66 + r * 0.66,
+            s.x0 + w * x(i),
+            s.y0 + H * (i >= top ? 1 : 0) + 66 + r * 0.66,
             r,
             null,
             still,
@@ -1564,7 +1584,7 @@ export function bootIsle(onReady) {
       } else {
         const H = rowH(s),
           r = Math.min(w * 0.222, (H - 44) * 0.6)
-        PLACES.forEach((p, i) =>
+        placesNow().forEach((p, i) =>
           put(p.id, s.x0 + w * (i % 2 ? 0.75 : 0.255), s.y0 + H * (i >> 1) + 42 + (H - 44) * 0.5, r, null, still),
         )
       }
@@ -1846,7 +1866,7 @@ export function bootIsle(onReady) {
         p = I.folk[star]
       Crowd.one(I, C, p, k)
       if (inside_ && closeA > 0.02) {
-        const F = roomOf(I, p.h, k, clock.t, easeOut(clamp(closeA * 1.25 - 0.2, 0, 1)))
+        const F = roomOf(I, p.h, k, weekOf(I.id), easeOut(clamp(closeA * 1.25 - 0.2, 0, 1)))
         I.live2.n_ = 1
         I.live2.noShadow = true
         if (hp(p.h, k) && !p.h.noHome(k)) {
@@ -2540,6 +2560,10 @@ export function bootIsle(onReady) {
     frame(c, dt, s, k) {
       GX.pace(route.v + (route.v === 'leaders' && route.a ? 1 : '') + (size > 2000 ? 'big' : ''))
       GX.begin()
+      if ((route.v === 'place' || route.v === 'compare') && asked !== route.v + canLookBack()) {
+        if (asked) drawAsk()
+        asked = route.v + canLookBack()
+      }
       if (press && now - press > 0.34 && grab && !grab.moved && !grip && !sel) {
         held = true
         touched = null
@@ -2614,7 +2638,7 @@ export function bootIsle(onReady) {
             uWinB: [0, 0, 0, 0],
           },
         })
-      for (const [I, on] of L) draw(I, clamp(I.a, 0, 1), k, dt, !!I.c.full)
+      for (const [I, on] of L) draw(I, clamp(I.a, 0, 1), route.v === 'places' ? stepOf(weekOf(I.id)) : k, dt, !!I.c.full)
       over(c, s, L)
     },
     labels(s) {
@@ -2632,7 +2656,7 @@ export function bootIsle(onReady) {
         h = s.y1 - s.y0
       if (v === 'places' || (v === 'leaders' && !route.a)) {
         const Z = camsFor(s),
-          L = v === 'places' ? PLACES : LEADERS,
+          L = v === 'places' ? placesNow() : LEADERS,
           H = v === 'places' ? rowH(s) : h / 2,
           out = L.map((l, i) => {
             const z = Z[l.id],
@@ -2647,11 +2671,11 @@ export function bootIsle(onReady) {
               cls: 'isl',
               hit: v === 'places' ? 'place' : 'leader',
               css: 'text-align:left;display:flex;flex-direction:column;justify-content:flex-start',
-              html: `<b>${esc(l.name)}</b><span><u data-n="n:${l.id}"></u><em data-n="x:${l.id}"></em></span>`,
+              html: `<b${l.own ? ' class="own"' : ''}>${esc(l.name)}</b><span><u data-n="n:${l.id}"></u><em data-n="x:${l.id}"></em></span>`,
               go: () => go(v === 'places' ? l.id : 'leaders-' + l.id.slice(2)),
             }
           })
-        if (v === 'places')
+        if (v === 'places' && L.length === 5)
           out.push(
             wide
               ? { x: s.x0 + 40, y: s.y1 - 116, w: 220, html: KEY }
@@ -2729,7 +2753,7 @@ export function bootIsle(onReady) {
       return []
     },
     beat: () => q + (rel() > 2),
-    num: (k, id, t) =>
+    num: (k, id, t_, t = weekOf(id)) =>
       k === 'l'
         ? times(id, onShore(id, t, LOOKING))
         : k === 'o'
@@ -2821,8 +2845,12 @@ export function bootIsle(onReady) {
       return ''
     },
     asks: {
-      place: [...LENS, ['old', 'Week 20']],
-      compare: [...LENS, ['old', 'Week 20']],
+      get place() {
+        return canLookBack() ? [...LENS, ['old', 'Week 20']] : LENS
+      },
+      get compare() {
+        return this.place
+      },
       leaders: [
         ['all', 'Work'],
         ['health', 'Health'],
@@ -2832,6 +2860,7 @@ export function bootIsle(onReady) {
     key: () => {
       const v = route.v,
         i = (c, w) => `<span><i class="${c}"></i>${w}</span>`
+      if (v === 'places' && player.mine().length) return KEY
       if (v === 'places' || (v === 'leaders' && route.a)) return ''
       return (
         {
@@ -2860,7 +2889,10 @@ export function bootIsle(onReady) {
       held = false
       inside_ = false
       setSize(0)
-      shows(route).forEach(isle)
+      const ids = shows(route)
+      ids.forEach(isle)
+      player.at((route.v === 'place' || route.v === 'compare') && player.mine().find((id) => ids.includes(id)))
+      asked = ''
       crowdBtn()
     },
     at: find,
@@ -3132,10 +3164,15 @@ export function bootIsle(onReady) {
     const C = $('#corner'),
       N = route.v === 'place' ? T(route.a).hh.length : 0
     if (!N) {
-      C.innerHTML = ''
+      C.innerHTML = route.v === 'places' && player.ready ? `<button id="begin" class="st-open" aria-haspopup="dialog">${NEW}New town</button>` : ''
+      if ($('#begin')) $('#begin').onclick = () => player.setup()
       return
     }
-    C.innerHTML = `<button id="many" aria-haspopup="true" aria-expanded="false" aria-label="How many people"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><circle cx="8" cy="7" r="3.4"/><path d="M1.6 20c0-4.6 2.6-7.6 6.4-7.6s6.4 3 6.4 7.6z"/><circle cx="17" cy="8" r="2.8"/><path d="M15.8 13c3.7-.6 6.7 2 6.7 7h-5.8c0-3-.3-5.200-.9-7z"/></svg><b></b></button><div id="sizes" hidden></div>`
+    if (!T(route.a).recorded) {
+      C.innerHTML = `<span id="many" role="img" aria-label="${N.toLocaleString('en-US')} people">${CROWD}<b>${N.toLocaleString('en-US')}</b></span>`
+      return
+    }
+    C.innerHTML = `<button id="many" aria-haspopup="true" aria-expanded="false" aria-label="How many people">${CROWD}<b></b></button><div id="sizes" hidden></div>`
     const b = $('#many'),
       S = $('#sizes'),
       lab = () => {
@@ -3180,6 +3217,8 @@ export function bootIsle(onReady) {
     },
     true,
   )
+  const dock = $('#dock')
+  watchSize(dock, () => player.dock(dock.offsetHeight))
   Isle = {
     isl,
     camp,

@@ -173,7 +173,7 @@ const build = () => {
       walls: ['#f2e3c6', '#e2b887', '#d98f74', '#a9bba5', '#8fa9b8'],
     },
   }
-  const styleOf = (id) => (LOOK[id] ? id : 'home'),
+  const styleOf = (id) => (LOOK[id] ? id : LOOK[T(id)?.form] ? T(id).form : 'home'),
     SEED = { halden: 3.1, verity: 11.7, quill: 23.9, brack: 37.3, salt: 48.8, home: 61.2 },
     GAP = {
       halden: TAU - 0.8,

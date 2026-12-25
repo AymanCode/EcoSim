@@ -484,6 +484,18 @@ describe('losing the run', () => {
     expect(setup({ storage }).now().state).toBe('none')
   })
 
+  it('says so when the address names a town that is gone, until a new one starts', () => {
+    const { session, now, play } = setup()
+    session.missing()
+    expect(now().state).toBe('gone')
+    session.dismiss()
+    expect(now().state).toBe('none')
+    session.missing()
+    play()
+    session.end()
+    expect(now().state).toBe('none')
+  })
+
   it('works without storage', () => {
     const blocked = { getItem() { throw new Error('no') }, setItem() { throw new Error('no') }, removeItem() { throw new Error('no') } }
     const { play, session, now } = setup({ storage: blocked })

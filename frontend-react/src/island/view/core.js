@@ -989,7 +989,7 @@ export const signNum = (v, dp = 0) =>
   signCash = (v) => (v < 0 ? '−' : '+') + money(Math.abs(v))
 
 export function choosePlace(host, cur, other, done) {
-  host.innerHTML = [...PLACES, ...towns.list().filter((t) => !t.recorded)]
+  host.innerHTML = [...towns.list().filter((t) => !t.recorded), ...PLACES]
     .map(
       (p) =>
         `<button data-p="${esc(p.id)}" class="${p.id === cur ? 'cur' : ''}" ${p.id === other ? 'disabled' : ''}>${esc(p.name)}<small>${esc(p.rule)}</small></button>`,

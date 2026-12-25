@@ -47,6 +47,7 @@ const weeks = async (to) => {
 }
 const look = async () => {
   await new Promise((done) => setTimeout(done, 45))
+  X.clock.live = town.live // everything that arrived has been played
   X.clock.set(X.clock.live, false)
   X.kit.upd?.()
 }

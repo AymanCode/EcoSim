@@ -2,6 +2,9 @@
 //
 // Totals come every week and people every fourth. A reading is written only when both are in, and `live` moves
 // last, so whoever draws the town never sees half of one.
+//
+// Working out the land takes longer than a frame. A reading only starts it; whoever owns the town then calls
+// `work(ms)` between frames until it returns true, and `live` moves when the land is ready.
 import { DEFAULT_POLICY } from '../../next/catalog.js'
 import { isFrame } from '../../next/data/session.js'
 import { firmDisplayName } from '../../next/names.js'
@@ -43,9 +46,8 @@ function shorten(text) {
 }
 
 // `people` is SETUP_COMPLETE's, and may come later through ingest(). `createLandPlan` and `form` (the outline of
-// the island) are optional: without them the town has no sites. With `unhurried`, a reading waits for work() to
-// finish its land a little at a time; whatever comes next finishes it at once.
-export function createLiveTown({ id, name, rule = '', setup, people, form = 'home', createLandPlan, unhurried = false }) {
+// the island) are optional: without them the town has no sites.
+export function createLiveTown({ id, name, rule = '', setup, people, form = 'home', createLandPlan }) {
   const horizon = setup.horizon_ticks
   const town = {
     id, name, rule, form,
@@ -77,8 +79,8 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
   const position = new Map() // firm id -> its place in town.firms
   let started = false
   let weeks = 0 // weeks of totals that are in
-  let landing = null // writes down the newest reading once its land is worked out
   let waiting = {} // the shops and the people of a reading, until both are in
+  let written = -1 // the newest reading in the arrays; town.k follows once its land is ready
   let last = null // the people figures of the newest reading, not rounded
   let lastDecision = null
 
@@ -249,14 +251,14 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
     }
   }
 
-  // Writes everyone's reading and returns the figures that come from it.
-  function addPeople(k, people) {
+  // Writes everyone's reading and returns the figures that come from it. Out of work comes from the week's totals:
+  // a few people keep a job they are no longer fit for, and only the server can leave them out of the count.
+  function addPeople(k, people, jobless) {
     const { folk, n, steps } = town
     const { J, E, M, C, W, O, X } = folk
     const savings = new Float64Array(n)
     let here = 0
     let working = 0
-    let looking = 0
     let unable = 0
     let late = 0
     for (let i = 0, at = k; i < n; i += 1, at += steps) {
@@ -268,7 +270,6 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
         working += 1
       } else if (work === 1) {
         J[at] = LOOKING
-        looking += 1
       } else {
         J[at] = UNABLE
         unable += 1
@@ -293,9 +294,8 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
     }
     const all = sum(0, here) || 1
     const per = count => (here ? (100 * count) / here : 0)
-    const able = working + looking
     return {
-      out: able ? (100 * looking) / able : 0,
+      out: jobless,
       work: per(working),
       ill: per(unable),
       late,
@@ -307,11 +307,11 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
     }
   }
 
-  function addReading(tick, rows, people) {
-    work()
+  function addReading({ tick, rows, jobless }, people) {
     const k = stepOfTick(tick)
-    if (k !== town.k + 1) throw new Error(`Week ${tick} is reading ${k}, expected ${town.k + 1}`)
+    if (k !== written + 1) throw new Error(`Week ${tick} is reading ${k}, expected ${written + 1}`)
     if (k >= town.steps) throw new Error(`Week ${tick} is past the town's last week, ${town.horizon}`)
+    work() // the reading before this one, if its land is still being worked out
     // Nothing is written until the whole reading makes sense.
     const known = new Set(rows.map(row => row.id))
     for (let i = 0; i < people.count; i += 1) {
@@ -321,7 +321,7 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
       }
     }
     addShops(k, rows)
-    const now = addPeople(k, people)
+    const now = addPeople(k, people, jobless)
     const before = last ?? now
     const from = k === 0 ? 1 : tickOfStep(k - 1)
     for (const [key, places] of Object.entries(FROM_PEOPLE)) {
@@ -331,21 +331,21 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
       }
     }
     last = now
-    landing = () => {
-      landing = null
-      town.k = k
-      town.live = tick - 1
-    }
-    if (land && unhurried) return land.begin(k, town.firms)
-    land?.extend(k, town.firms)
-    work()
+    written = k
+    if (land) land.begin(k, town.firms)
+    else show()
   }
 
-  // Gets on with the land of the newest reading for about ms milliseconds. True once the reading is in the town.
-  function work(ms = Infinity) {
-    if (!landing) return true
-    if (land && unhurried && !land.work(ms)) return false
-    landing()
+  function show() {
+    town.k = written
+    town.live = tickOfStep(written) - 1
+  }
+
+  // Gets on with the land for about `ms` milliseconds. True once every reading that came in can be drawn.
+  function work(ms) {
+    if (town.k === written) return true
+    if (!land.work(ms)) return false
+    show()
     return true
   }
 
@@ -354,14 +354,14 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
     if (!shops || !people) return
     if (shops.tick !== people.tick) throw new Error(`People of week ${people.tick} came with the totals of week ${shops.tick}`)
     waiting = {}
-    addReading(shops.tick, shops.rows, people)
+    addReading(shops, people)
   }
 
   function ingestFrame(frame) {
     const { tick } = frame
     if (tick <= weeks) return // sent again
     if (tick !== weeks + 1) throw new Error(`Week ${tick} came after week ${weeks}`)
-    if (isReading(weeks) && !landing && town.live !== weeks - 1) throw new Error(`The people of week ${weeks} never came`)
+    if (weeks > 0 && isReading(weeks) && written !== stepOfTick(weeks)) throw new Error(`The people of week ${weeks} never came`)
     if (!started) throw new Error('The server did not say who lives in the town')
     addTotals(frame)
     addEvents(frame)
@@ -369,7 +369,7 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
     addRules(tick, frame.metrics.governmentPolicy)
     weeks = tick
     if (isReading(tick)) {
-      waiting.shops = { tick, rows: frame.firms ?? [] }
+      waiting.shops = { tick, rows: frame.firms ?? [], jobless: frame.curated?.peopleOutOfWorkPer100 ?? 0 }
       completeReading()
     }
   }
@@ -379,15 +379,17 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
       case 'SETUP_COMPLETE': begin(message.people); break
       case 'PEOPLE':
         if (!started) throw new Error('The server did not say who lives in the town')
-        work()
-        if (stepOfTick(message.tick) <= town.k) break // sent again
+        if (stepOfTick(message.tick) <= written) break // sent again
         waiting.people = decodePeople(message, town.n)
         completeReading()
         break
       case 'CONFIG_APPLIED': addReceipt(message); break
-      case 'EXTENDED': work(); extendTo(message.horizonTick); break
+      case 'EXTENDED': extendTo(message.horizonTick); break
       case 'HORIZON_REACHED':
-      case 'FINISHED': work(); town.done = true; break
+      case 'FINISHED':
+        work() // the last week can be drawn before the town says it is done
+        town.done = true
+        break
       default: if (isFrame(message)) ingestFrame(message)
     }
     return town
@@ -395,7 +397,6 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
 
   if (people) begin(people)
   // Not part of the town's data, so it does not show up when a town is copied or listed.
-  Object.defineProperty(town, 'ingest', { value: ingest })
-  Object.defineProperty(town, 'work', { value: work })
+  Object.defineProperties(town, { ingest: { value: ingest }, work: { value: work } })
   return town
 }

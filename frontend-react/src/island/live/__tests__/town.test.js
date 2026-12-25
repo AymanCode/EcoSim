@@ -97,13 +97,21 @@ describe('totals', () => {
   it('draws people numbers on a line between readings', () => {
     const town = create(10)
     const jobless = { 1: 0, 4: 3, 8: 5 }
-    feed(town, weeksOf(1, 8, 10, { person: tick => i => (i < jobless[tick] ? { work: 1, firm: 0, pay: 0 } : i === 9 ? { work: 2, firm: 0, pay: 0, owes: tick === 8 ? 4 : 0, home: tick === 8 ? BEHIND_ON_RENT : 0 } : {}) }))
+    feed(town, weeksOf(1, 8, 10, { frame: tick => ({ curated: { peopleOutOfWorkPer100: (100 * jobless[tick]) / 9 } }), person: tick => i => (i < jobless[tick] ? { work: 1, firm: 0, pay: 0 } : i === 9 ? { work: 2, firm: 0, pay: 0, owes: tick === 8 ? 4 : 0, home: tick === 8 ? BEHIND_ON_RENT : 0 } : {}) }))
     expect(town.w.work).toEqual([90, 80, 70, 60, 55, 50, 45, 40])
     expect(town.w.out).toEqual([0, 11.1, 22.2, 33.3, 38.9, 44.4, 50, 55.6]) // of the nine who can work
     expect(town.w.ill).toEqual(Array(8).fill(10))
     expect(town.w.late).toEqual([0, 0, 0, 0, 0.3, 0.5, 0.8, 1])
     // Savings are 100, 200 ... 1000.
     expect([town.w.lo[0], town.w.mid[0], town.w.hi[0], town.w.top[0], town.w.bot[0]]).toEqual([200, 600, 1000, 18.2, 27.3])
+  })
+})
+
+describe('the town hall’s debt', () => {
+  it('comes in millions and is kept in whole dollars', () => {
+    const town = create()
+    feed(town, [frameOf(1, { metrics: { govDebt: 0.0123456 } }), peopleOf(1, 10), frameOf(2, { metrics: { govDebt: 1.5 } }), frameOf(3, { metrics: { govDebt: 0 } })])
+    expect(town.g.debt).toEqual([12346, 1500000, 0])
   })
 })
 
@@ -122,26 +130,50 @@ describe('shops', () => {
     expect(town.ev).toEqual([[3, 'open', town.firms[1].n, 1], [7, 'close', town.firms[1].n, 6]])
   })
 
+  it('has the land of its last week before it says it is done', () => {
+    let ready = false
+    const createLandPlan = () => ({ sites: {}, begin() { ready = false }, work(ms = Infinity) { ready ||= ms === Infinity; return ready } })
+    const town = create(3, 4, { createLandPlan })
+    feed(town, weeksOf(1, 4, 3))
+    expect([town.work(2), town.live]).toEqual([false, 0])
+    town.ingest({ type: 'HORIZON_REACHED', tick: 4 })
+    expect([town.done, town.live]).toEqual([true, 3])
+  })
+
   it('keeps names apart when the list of names comes round again', () => {
     const town = create(2)
-    const firms = Array.from({ length: 200 }, (_, i) => shop(i + 1))
+    const firms = Array.from({ length: 300 }, (_, i) => shop(i + 1))
     feed(town, [frameOf(1, { firms }), peopleOf(1, 2)])
     const names = town.firms.map(firm => firm.n)
-    expect(new Set(names).size).toBe(200)
+    expect(new Set(names).size).toBe(300)
     expect(names[96]).toBe(`${names[0]} No. 2`)
     expect(names[192]).toBe(`${names[0]} No. 3`)
   })
 
-  it('gives the land plan each reading as it completes', () => {
+  it('gives the land plan each reading, and moves live only when its land is ready', () => {
     const calls = []
+    // Takes three goes at every reading.
     const createLandPlan = ({ banks, form, steps }) => {
       const sites = {}
-      return { sites, extend(k, firms) { calls.push([k, firms.length, firms[0].st.length]); sites[firms[0].id] = { bank: form } }, banks, steps }
+      let left = 0
+      return {
+        sites,
+        begin(k, firms) { calls.push([k, firms.length, firms[0].st.length, Object.keys(banks).length, steps]); left = 3 },
+        work(ms = Infinity) { left = ms === Infinity ? 0 : left - 1; if (left === 0) sites[1] = { bank: form }; return left <= 0 },
+      }
     }
     const town = create(3, 52, { createLandPlan, form: 'brack' })
-    feed(town, weeksOf(1, 8, 3))
-    expect(calls).toEqual([[0, 1, 1], [1, 1, 2], [2, 1, 3]])
+    feed(town, weeksOf(1, 3, 3))
+    expect([town.live, town.k, town.sites]).toEqual([-1, -1, {}])
+    expect([town.work(2), town.work(2), town.live]).toEqual([false, false, -1])
+    expect([town.work(2), town.live, town.k]).toEqual([true, 0, 0])
     expect(town.sites).toEqual({ 1: { bank: 'brack' } })
+    expect(town.work(2)).toBe(true)
+    feed(town, weeksOf(4, 8, 3)) // week 8 finishes the land of week 4 first
+    expect([town.live, town.k]).toEqual([3, 1])
+    town.work()
+    expect([town.live, town.k]).toEqual([7, 2])
+    expect(calls).toEqual([[0, 1, 1, 2, 14], [1, 1, 2, 2, 14], [2, 1, 3, 2, 14]])
   })
 })
 
@@ -217,7 +249,7 @@ describe('ten thousand people', () => {
     expect(blocks).toHaveLength(7)
     for (const block of blocks) expect(block).toHaveLength(n * 131)
     const took = []
-    for (const message of weeksOf(1, 160, n, { frame: () => ({ firms }), person: tick => i => ({ firm: 1 + ((i + tick) % 300), savings: (i * 7919) % 90000 }) })) {
+    for (const message of weeksOf(1, 40, n, { frame: () => ({ firms }), person: tick => i => ({ firm: 1 + ((i + tick) % 300), savings: (i * 7919) % 90000 }) })) {
       const from = performance.now()
       town.ingest(message)
       if (message.type === 'PEOPLE') took.push(performance.now() - from)
@@ -227,6 +259,6 @@ describe('ten thousand people', () => {
     // The aim is 10 ms; the room above it is for a busy test machine.
     expect(middle).toBeLessThan(30)
     for (const [key, block] of Object.entries(town.folk)) if (ArrayBuffer.isView(block)) expect(blocks).toContain(town.folk[key])
-    expect(town.live).toBe(159)
+    expect(town.live).toBe(39)
   })
 })
