@@ -2697,7 +2697,7 @@ export function bootIsle(onReady) {
       v === 'places'
         ? ['Whose land is it?', 'More sales, more land']
         : v === 'place'
-          ? [P(a).name, cityNow() ? P(a).rule.replace('Small town, c', 'C') : ruleNow(a)]
+          ? [P(a).name, cityNow() ? ruleNow(a).replace('Small town, c', 'C') : ruleNow(a)]
           : v === 'leaders'
             ? a
               ? [P(a).name, P(a).rule]

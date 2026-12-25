@@ -46,7 +46,8 @@ test('the island opens, answers to touch and survives leaving', async ({ browser
     window.__chk.clock.on = true
     return window.__chk.clock.t
   })
-  await expect.poll(() => page.evaluate(() => window.__chk.clock.t)).toBeGreaterThan(before + 1)
+  // (without a graphics card frames are slow, and the clock with them)
+  await expect.poll(() => page.evaluate(() => window.__chk.clock.t), { timeout: 30_000 }).toBeGreaterThan(before + 1)
   await page.evaluate(() => window.__chk.week(40))
   expect(await page.evaluate(() => Math.round(window.__chk.clock.t))).toBe(40)
 

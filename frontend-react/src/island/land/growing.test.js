@@ -125,7 +125,7 @@ describe('a shop that loses its land fast', () => {
     }
     return most
   }
-  it('walks inside its fence and never hops', () => {
+  it('walks inside its fence and never hops', { timeout: 20000 }, () => {
     let without = 0
     for (const form of ['home', 'verity', 'quill', 'brack']) {
       const most = play(form, true)

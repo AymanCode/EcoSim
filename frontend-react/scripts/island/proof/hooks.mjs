@@ -67,8 +67,7 @@ export function install() {
     for (const name of names) for (const box of boxes) if (box[name] != null) return box[name]
   }
   const eco = window.__eco ?? look('__eco')
-  /* global T */ // the prototype keeps its towns in a plain script global
-  const town = app ? (look('T') ?? look('towns')?.get) : T
+  const town = look('T') ?? look('towns')?.get
   const isle = window.__i ?? look('__i')
   const islands = () => isle?.isl ?? look('isl')
   const find = (x, y) => (isle?.find ?? look('find'))(x, y)
@@ -110,10 +109,8 @@ export function install() {
       }
     },
     // The insides are allowed to be hurried, so that two years do not take two minutes.
-    // A live town moves two weeks a second, whatever the server could do. So its clock gets more steps in each frame;
-    // the prototype has no such step and moves its newest week at `pace`.
+    // A live town moves two weeks a second, whatever the server could do. So its clock gets more steps in each frame.
     hurry(times) {
-      if (!clock.step) { clock.pace = times; return }
       const mine = (proof.hurrying = {})
       const frame = () => {
         if (proof.hurrying !== mine) return

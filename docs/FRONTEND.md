@@ -107,6 +107,7 @@ Both kinds become the same town object, so the drawing code does not need to kno
 | `src/island/land/` | Island outlines and the land plan |
 | `src/island/live/` | Turns server messages into a town and runs the simulation just ahead of the screen |
 | `src/island/setup/` | Starting a town and changing its rules |
+| `src/island/play/` | The run from start to finish, and what it says when it ends or something goes wrong |
 | `public/island/` | Recorded towns |
 | `scripts/island/`, `e2e/island/` | [Checks](../frontend-react/README.md#island-checks) |
 

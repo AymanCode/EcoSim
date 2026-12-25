@@ -16,9 +16,9 @@ they run. Both are the same object, so nothing that draws needs to know which it
 | `src/island/land/` | Island outlines and the land plan |
 | `src/island/live/` | Turns server messages into a town, and runs the simulation just ahead of the screen |
 | `src/island/setup/` | Start a town, change its rules |
+| `src/island/play/` | The run from start to finish, and what it says when it ends or something goes wrong |
 | `public/island/` | Recorded towns |
 | `e2e/island/`, `scripts/island/` | Checks |
-| `island-source/` | The prototype this comes from. It goes away once everything has moved |
 
 ## A town
 

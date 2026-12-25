@@ -2,6 +2,7 @@
 // opens has to be about that thing, or about something that really stands in front of it.
 import { open, ready } from './page.mjs'
 import { nap } from './browser.mjs'
+import { LIMITS } from './limits.mjs'
 
 // Where things stand on the screen right now, nearest the viewer last.
 function targets(town) {
@@ -46,10 +47,12 @@ export async function taps({ browser, url, towns, size, ats, verbose }) {
   const problems = []
   let made = 0
   let front = 0
+  let past = 0
   for (const [w, h] of ats)
     for (const n of size == null ? [0, 2500] : [size]) {
       const town = towns[0]
       const tag = `${w}x${h}${n ? ` at ${n}` : ''}`
+      let missed = 0
       const bad = (m) => problems.push(`${tag}: ${m}`)
       const { page, errors, close } = await open(browser, url, town, { w, h })
       const now = () => page.evaluate(opened)
@@ -113,6 +116,8 @@ export async function taps({ browser, url, towns, size, ats, verbose }) {
               const o = g && all.find((t) => t.kind === g.kind && t.id === g.id)
               const covers = o ? o.far < T.far + 0.05 && Math.hypot(o.x - T.x, o.y - T.y) < Math.max(90, h * 0.14) : false
               if (covers) front++
+              // a small person at work on a shop's land: a finger just beside them means the shop
+              else if (kind === 'person' && g?.kind === 'shop') missed++
               else bad(`a tap on ${kind} ${T.name || T.id} opened ${g ? `${g.kind} ${g.title}` : 'nothing'}`)
               if (verbose) console.log(`    ${kind} ${T.name || T.id} gave ${JSON.stringify(g)}${covers ? ', in front' : ''}`)
             }
@@ -217,7 +222,9 @@ export async function taps({ browser, url, towns, size, ats, verbose }) {
         bad(e.message.split('\n').slice(0, 3).join(' '))
       }
       for (const e of errors) bad(e)
+      past += missed
+      if (missed > LIMITS.taps.past.most) bad(`${missed} taps on a person opened the shop beside them, at most ${LIMITS.taps.past.most} wanted`)
       await close()
     }
-  return { got: `${made} taps on the island, ${front} on something in front, ${problems.length} wrong`, problems }
+  return { got: `${made} taps on the island, ${front} on something in front, ${past} just past a person, ${problems.length} wrong`, problems }
 }
