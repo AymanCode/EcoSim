@@ -2620,10 +2620,6 @@ class Economy:
     def _phase_reset_and_shocks(self, tick: _TickScratch) -> None:
         """Open the tick: payment book, warm-up flag, resets, shocks, care queue, audit before-state."""
         payment_arm = tick.payment_arm
-        if self.government.supports_land_tax:
-            # Firms learn this week's land tax before they plan. One that opens later pays from its next week.
-            for firm in self.firms:
-                firm.land_tax_rate = self.government.land_tax
         if payment_arm:
             from payment_loans import preflight_loans
             if self.bank is not None:
@@ -2655,6 +2651,10 @@ class Economy:
         self._reset_household_tick_visibility()
         if not self.in_warmup:
             self._activate_queued_firms()
+        if self.government.supports_land_tax:
+            # Firms learn this week's land tax before they plan. One that enters at the week's end pays from the next.
+            for firm in self.firms:
+                firm.land_tax_rate = self.government.land_tax
 
         self.last_regime_events = []
         self.last_health_diagnostics = {}
@@ -3889,6 +3889,7 @@ class Economy:
                 hid: sum(float(cost) for name, cost in costs.items() if name in food_names)
                 for hid, costs in self.payment_book.household_purchase_cost.items()
             }
+            land_taxes = tick.tax_plan["property_taxes"] if self.government.supports_land_tax else {}
             self.payment_state["prior_settled_firm_operating_cashflow"] = {
                 firm.firm_id: (
                     float(self.payment_book.receipts.get(firm.firm_id, {}).get("revenue", 0.0))
@@ -3897,6 +3898,7 @@ class Economy:
                     - float(self.payment_book.funded_wages_by_firm.get(firm.firm_id, 0.0))
                     - float(firm.last_tick_operating_cash_cost_nonwage)
                     - float(self.payment_book.funded_ceo.get(firm.firm_id, 0.0))
+                    - float(land_taxes.get(firm.firm_id, 0.0))
                 ) for firm in self.firms
             }
             self._payment_fiscal_close(

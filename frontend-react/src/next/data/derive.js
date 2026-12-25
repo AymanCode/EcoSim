@@ -311,7 +311,9 @@ function lastChanges(arm, tick) {
 }
 
 // Whether a town has a land tax: recordings from before it do not name one.
-const hasLandTax = arm => arm?.policy?.land_tax !== undefined || arm?.setup?.initial_policy?.land_tax !== undefined
+// A town on another payment sequence cannot charge it.
+const hasLandTax = arm => (arm?.setup?.payment_sequence ?? 'income_first') === 'income_first'
+  && (arm?.policy?.land_tax !== undefined || arm?.setup?.initial_policy?.land_tax !== undefined)
 
 // The rules in force at `tick` in every town, by LEVER_GROUPS group:
 // [{ group, same, rows: [{ lever, values, differs, changedAt, was, changes }] }].

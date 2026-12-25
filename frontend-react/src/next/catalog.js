@@ -604,11 +604,11 @@ export function capitalise(text) {
 }
 
 // What a land tax costs each week: three example businesses, and the whole town.
-// A town has about one home per family and, over its first years, about half as
-// much space again in shops (measured in towns of 1,000 to 3,000 families).
+// The town's space is a fit to towns of 300 to 10,000 families over their first
+// five years, within about 20% throughout: small towns have more shop space per family.
 const EXAMPLE_PLACES = 20
 const FOOD_PLOT = 20 // config.py food_shop_land_spaces
-const SPACES_PER_HOUSEHOLD = 1.5
+const townSpaces = households => 1.4 * households + 170
 
 export function landTaxBills(rate, households) {
   const amount = value => (value < 100 ? formatMoneyCents(value) : formatMoney(value))
@@ -618,7 +618,7 @@ export function landTaxBills(rate, households) {
       { id: 'services', amount: amount(rate * EXAMPLE_PLACES), who: COPY.levers.landTax.services(EXAMPLE_PLACES) },
       { id: 'food', amount: amount(rate * FOOD_PLOT), who: COPY.levers.landTax.food(FOOD_PLOT) },
     ],
-    town: formatMoney(rate * households * SPACES_PER_HOUSEHOLD),
+    town: formatMoney(rate * townSpaces(households)),
   }
 }
 

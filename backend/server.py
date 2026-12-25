@@ -1574,8 +1574,8 @@ class SimulationManager:
             "wage_tax_rate": getattr(gov, "wage_tax_rate", 0.15),
             "profit_tax_rate": getattr(gov, "profit_tax_rate", 0.20),
             "investment_tax_rate": getattr(gov, "investment_tax_rate", 0.10),
-            # Zero where the landlord still pays the older property tax instead.
-            "land_tax": gov.land_tax if getattr(gov, "supports_land_tax", False) else 0.0,
+            # Named only where it is charged; elsewhere the landlord pays the older property tax.
+            **({"land_tax": gov.land_tax} if getattr(gov, "supports_land_tax", False) else {}),
             "benefit_level": getattr(gov, "benefit_level", "neutral"),
             "public_works": getattr(gov, "public_works_toggle", "off"),
             "surplus_distribution": getattr(gov, "surplus_distribution", "off"),
@@ -3334,6 +3334,8 @@ class SimulationManager:
             for lever, value in list(lever_updates.items()):
                 try:
                     checked = validate_lever_value(lever, value)
+                    if lever == "land_tax" and not self.economy.government.supports_land_tax:
+                        raise PolicyVectorError("the land tax requires income_first")
                 except PolicyVectorError as exc:
                     receipt["rejected"][lever] = str(exc)
                     del lever_updates[lever]

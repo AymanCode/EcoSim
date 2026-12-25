@@ -41,6 +41,8 @@ def can_start_housing_project(economy, firm, units, route):
         return False
     if firm.firm_id in _projects(economy):
         return False
+    if firm.land_tax_rate > 0.0 and firm.price <= firm.land_tax_rate:
+        return False  # the rent on a new home would not even cover its land tax
     if float(getattr(firm, "payment_wage_arrears", 0.0)) > EPS:
         return False
     if route != "self" and economy.current_tick < economy.payment_state.get(

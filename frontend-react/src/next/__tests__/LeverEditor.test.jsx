@@ -70,7 +70,7 @@ describe('LeverEditor', () => {
     expect(bills).toHaveTextContent('$2,000 Landlord, 1,000 homes')
     expect(bills).toHaveTextContent('$40.00 Services shop, 20 places')
     expect(bills).toHaveTextContent('$40.00 Food shop, plot of 20')
-    expect(bills).toHaveTextContent('Town hall gets about $3,000 a week.')
+    expect(bills).toHaveTextContent('Town hall gets about $3,140 a week.')
     fireEvent.change(slider, { target: { value: '0.5' } })
     expect(onChange.mock.calls.at(-1)[0]).toEqual({ ...DEFAULT_POLICY, land_tax: 0.5 })
   })

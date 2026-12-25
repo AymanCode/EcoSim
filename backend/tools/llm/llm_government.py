@@ -403,9 +403,9 @@ def _build_system_prompt(
     land_step_rule = " land_tax is in dollars and may move by at most 0.50." if land_tax_available else ""
     land_tax_rule = (
         "- land_tax higher: every business except the clinic pays this many dollars a week for each space it uses "
-        "(a home, a worker place in a services shop, a food shop's fixed plot). "
-        f"The town has {land_spaces:,} spaces, so each $0.10 raises up to ${land_spaces * 0.10:,.0f} a week, "
-        "most of it from the landlord. Business cash down; shops with thin margins may raise prices or fail. "
+        "(each home, each worker place in a services shop; a food shop counts as 20). "
+        f"The town has {land_spaces:,} spaces, so each $0.10 raises up to ${land_spaces * 0.10:,.0f} a week. "
+        "Business cash down; shops with thin margins may raise prices or fail. "
         "The revenue helps households only if you spend it or cut another tax.\n"
         if land_tax_available else ""
     )

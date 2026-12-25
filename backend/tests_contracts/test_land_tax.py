@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 from config import clone_config, use_config
+from payment_projects import can_start_housing_project
 from policy_schema import LAND_TAX_DEFAULT, render_policy_schema_for_prompt, tax_max_step
 from policy_vectors import PolicyVectorError, validate_policy_vector
 from server import SetupConfig
@@ -79,10 +80,58 @@ def test_every_business_but_the_clinic_pays_and_town_hall_receives_it():
         assert economy.last_tick_gov_property_taxes == pytest.approx(sum(paid.values()))
 
 
-def test_a_shop_that_cannot_pay_in_full_pays_what_it_has(factory):
+def test_a_shop_that_cannot_pay_in_full_pays_what_it_has():
     with _town(policy={"land_tax": 5.0}) as economy:
-        _run(economy, 2)
-        assert all(f.cash_balance >= -1e-6 for f in economy.firms)
+        _run(economy, 1)
+        shop = next(f for f in economy.firms if f.good_category == "Food")
+        settle, seen = economy._phase_firm_settlement, {}
+
+        def settle_with_seven_dollars(tick):
+            economy.payment_book.release_firm_receipts(shop)
+            seen["bill"] = tick.tax_plan["property_taxes"][shop.firm_id]
+            shop.cash_balance = 7.0
+            settle(tick)
+            seen["paid"] = tick.tax_plan["property_taxes"][shop.firm_id]
+            seen["profit_tax"] = tick.tax_plan["profit_taxes"].get(shop.firm_id, 0.0)
+
+        economy._phase_firm_settlement = settle_with_seven_dollars
+        _run(economy, 1)
+        assert seen["bill"] == pytest.approx(100.0)
+        assert seen["paid"] == pytest.approx(7.0)
+        assert seen["profit_tax"] == 0.0
+
+
+def test_a_firm_that_was_waiting_to_open_pays_from_its_first_week():
+    with _town(policy={"land_tax": 1.0}, households=200) as economy:
+        opened = []
+        for _ in range(20):
+            waiting = {firm.firm_id for firm in economy.queued_firms}
+            _run(economy, 1)
+            opened += [firm for firm in economy.firms if firm.firm_id in waiting and firm.age_in_ticks <= 1]
+            assert all(firm.land_tax_rate == 1.0 for firm in economy.firms if firm.firm_id in waiting)
+        assert opened
+
+
+def test_the_bank_judges_a_landlord_on_its_cash_after_the_land_tax():
+    def judged(rate):
+        with _town(policy={"land_tax": rate}) as economy:
+            _run(economy, 1)
+            landlord = next(f for f in economy.firms if f.good_category == "Housing")
+            return economy.payment_state["prior_settled_firm_operating_cashflow"][landlord.firm_id], landlord.land_spaces()
+
+    (free, homes), (taxed, _) = judged(0.0), judged(5.0)
+    assert homes > 0
+    assert taxed == pytest.approx(free - 5.0 * homes, abs=0.01)
+
+
+@pytest.mark.parametrize("route", ["self", "mortgage", "long_term"])
+def test_a_landlord_does_not_build_a_home_whose_rent_is_below_its_land_tax(route):
+    with _town() as economy:
+        landlord = next(f for f in economy.firms if f.good_category == "Housing")
+        landlord.price, landlord.land_tax_rate = 2.0, 0.0
+        assert can_start_housing_project(economy, landlord, 1, route)
+        landlord.land_tax_rate = 5.0
+        assert not can_start_housing_project(economy, landlord, 1, route)
 
 
 def test_the_starting_rate_raises_about_what_the_property_tax_raised():
@@ -163,6 +212,8 @@ def test_ai_government_moves_it_in_dollars_and_knows_what_it_raises():
         assert metrics["land_spaces"] == spaces
         assert f"The town has {spaces:,} spaces" in prompt
         assert "max change 0.50 per decision" in prompt
+        assert "a food shop counts as 20" in prompt
+        assert "most of it from the landlord" not in prompt  # not true in a small town
     assert tax_max_step("wage_tax_rate") == 0.05
     without = _build_system_prompt("balanced", 60, 5, {})
     assert "land_tax" not in without

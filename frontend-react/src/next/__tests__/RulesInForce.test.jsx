@@ -79,6 +79,11 @@ describe('RulesInForce', () => {
     const cells = within(row('Tax on land')).getAllByRole('cell')
     expect(cells[0]).toHaveTextContent('$0.04 a space')
     expect(cells[1]).toHaveTextContent('$1.00 a space')
+    cleanup()
+    const late = createArm({ ...TOWN_A, setup: { payment_sequence: 'income_late' } })
+    ingest(late, { tick: 1, metrics: { governmentPolicy: { land_tax: 0 } } })
+    draw({ arms: [late], tick: 1 })
+    expect(screen.queryByRole('rowheader', { name: /^Tax on land/ })).toBeNull()
   })
 
   test('compares the recorded grocery caps in dollars and does not invent earlier values', () => {

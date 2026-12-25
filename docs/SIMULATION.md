@@ -143,9 +143,9 @@ Baseline firms are protected from bankruptcy and provide a safety-net floor. Pub
 
 **Land tax** (`CONFIG.government.land_tax_all_businesses`, default on, `income_first` only). Every business but the clinic pays the government for the land it uses, each week. It replaces the landlord's property tax.
 
-- A landlord has one space per home and a Services business one per worker place. A Food shop has a fixed 20 (`firms.food_shop_land_spaces`). A town uses about 1.4 to 1.6 spaces per household.
+- A landlord has one space per home and a Services business one per worker place. A Food shop has a fixed 20 (`firms.food_shop_land_spaces`). A town of 1,000 or more households uses about 1.4 to 1.8 spaces per household in its first five years, and a town of 300 about 2.
 - The rate is the government lever `land_tax`, in dollars per space a week: 0 to 5, starting at 0.04. That start raises about what the landlord's property tax raised.
-- The tax comes off taxable profit. Businesses count it as a cost when they set prices and rents, and a landlord or Services business counts it before building more space.
+- The tax comes off taxable profit. Businesses count it as a cost when they set prices and rents, and a landlord or Services business counts it before building more space. A bank counts it when it judges a loan. Public shops set warm-up prices from wages alone, so the tax does not reach those prices until warm-up ends.
 - The player sets it under taxes, with the weekly bills shown beside the slider. The LLM government can move it by up to $0.50 a decision. The scripted government in `tools/llm/run_government_control_compare.py` raises it while the treasury is in the red and lowers it back afterwards.
 - With the switch off, or on `income_late` and `legacy`, the lever cannot be set and landlords pay the earlier property tax.
 
