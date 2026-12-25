@@ -17,7 +17,7 @@ BACKEND_ROOT = Path(__file__).resolve().parents[2]
 if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
-from config import CONFIG
+from config import CONFIG, clone_config, use_config
 from run_evidence import RunEvidence, comparison_evidence, model_identity, write_evidence
 from tools.runners.run_large_simulation import compute_household_stats, create_large_economy
 
@@ -25,9 +25,11 @@ from .common import (
     BenchmarkPaths,
     build_run_id,
     collect_metadata,
+    default_jobs,
     default_results_root,
     parse_int_list,
     parse_str_list,
+    run_in_order,
     write_json,
     write_markdown,
     write_rows_csv,
@@ -90,6 +92,77 @@ def _apply_policy(economy, levers: dict[str, Any]) -> None:
         economy.government.set_lever(lever, value)
 
 
+def _run_policy(task: dict[str, Any], on_start=lambda data: None) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Run one policy and seed; return its row and its evidence record, which ``on_start`` sees first."""
+    spec, seed, households, ticks = task["spec"], task["seed"], task["households"], task["ticks"]
+    firms_per_category, verbose = task["firms_per_category"], task["verbose"]
+    if verbose:
+        print(
+            f"[policy] policy={spec['name']} seed={seed} households={households} ticks={ticks}",
+            flush=True,
+        )
+    _set_seed(seed)
+    run_id = build_run_id("policy", {"policy": spec["name"], "seed": seed, "households": households})
+    evidence = RunEvidence(run_id=run_id, seed=seed, ticks=ticks,
+        factory={"households": households, "firms_per_category": firms_per_category},
+        requested_policy=spec["levers"])
+    on_start(evidence.data)
+    economy = None
+    stats, metrics = {}, {}
+    elapsed = 0.0
+    failure = None
+    phase = "initialization"
+    try:
+        economy = _create_economy_quietly(households, firms_per_category, verbose=verbose)
+        evidence.observe(economy, phase="initialized")
+        phase = "policy_application"
+        _apply_policy(economy, spec["levers"])
+        evidence.policy_applied(economy)
+        phase = "step"
+        started = time.perf_counter()
+        try:
+            for tick in range(ticks):
+                if verbose and (tick == 0 or tick % 20 == 0):
+                    print(f"[policy] run={run_id} tick={tick}/{ticks}", flush=True)
+                evidence.observe(economy, phase="before_step")
+                economy.step()
+                evidence.completed += 1
+        finally:
+            elapsed = time.perf_counter() - started
+        phase = "metrics"
+        stats = compute_household_stats(economy.households)
+        metrics = economy.get_economic_metrics()
+    except Exception as exc:  # Errors remain visible in both rows and evidence.
+        failure = exc
+    evidence.finish(economy, error=failure, phase=phase)
+    row = {
+        "run_id": run_id, "policy": spec["name"], "policy_group": task["policy_group"],
+        "levers_json": spec["levers"], "seed": seed, "households": households,
+        "ticks_requested": ticks, "ticks_completed": evidence.completed,
+        "elapsed_seconds": round(elapsed, 4),
+        "ticks_per_second": round(evidence.completed / elapsed, 4) if elapsed > 0 else 0.0,
+        "final_gdp": float(metrics["gdp_this_tick"]) if metrics else None,
+        "final_unemployment_rate": float(stats["unemployment_rate"]) if stats else None,
+        "final_happiness": float(stats["mean_happiness"]) if stats else None,
+        "final_health": float(stats["mean_health"]) if stats else None,
+        "final_government_cash": float(economy.government.cash_balance) if economy is not None else None,
+        "failed": failure is not None,
+        "error": f"{type(failure).__name__}: {failure}" if failure else "",
+    }
+    if verbose:
+        print(
+            f"[policy] run={run_id} status={evidence.data['status']} ticks_completed={evidence.completed} "
+            f"ticks_per_sec={row['ticks_per_second']}",
+            flush=True,
+        )
+    return row, evidence.data
+
+
+def _run_policy_in_worker(task: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    with use_config(task["config"]):
+        return _run_policy(task)
+
+
 def run_policy_sweep(
     *,
     policy_groups: list[str],
@@ -99,7 +172,15 @@ def run_policy_sweep(
     firms_per_category: int,
     output_root: Path,
     verbose: bool,
+    jobs: int = 1,
 ) -> dict[str, Any]:
+    """Run every policy for every seed and write rows, summary and the evidence sidecar.
+
+    ``jobs`` runs that many worlds at once, each in its own process. Rows and
+    evidence keep plan order and the same simulated values for any ``jobs``;
+    only the timing fields move. The sidecar is saved as runs start and end, or
+    with several jobs as each finished run is collected.
+    """
     paths = BenchmarkPaths.create(output_root, "policy-sweep")
     specs = expand_policy_specs(policy_groups)
     rows: list[dict[str, Any]] = []
@@ -120,69 +201,24 @@ def run_policy_sweep(
                     "final_government_cash": "government_cash"}},
         ))
 
-    for spec in specs:
-        for seed in seeds:
-            if verbose:
-                print(
-                    f"[policy] policy={spec['name']} seed={seed} households={households} ticks={ticks}",
-                    flush=True,
-                )
-            _set_seed(seed)
-            run_id = build_run_id("policy", {"policy": spec["name"], "seed": seed, "households": households})
-            evidence = RunEvidence(run_id=run_id, seed=seed, ticks=ticks,
-                factory={"households": households, "firms_per_category": firms_per_category},
-                requested_policy=spec["levers"])
-            evidence_runs.append(evidence.data)
+    def record_start(data):
+        evidence_runs.append(data)
+        save_evidence()
+
+    tasks = [{"spec": spec, "seed": seed, "households": households, "ticks": ticks,
+              "firms_per_category": firms_per_category, "verbose": verbose,
+              "policy_group": ",".join(policy_groups)}
+             for spec in specs for seed in seeds]
+    if min(jobs, len(tasks)) <= 1:
+        for task in tasks:
+            row, _ = _run_policy(task, record_start)
             save_evidence()
-            economy = None
-            stats, metrics = {}, {}
-            elapsed = 0.0
-            failure = None
-            phase = "initialization"
-            try:
-                economy = _create_economy_quietly(households, firms_per_category, verbose=verbose)
-                evidence.observe(economy, phase="initialized")
-                phase = "policy_application"
-                _apply_policy(economy, spec["levers"])
-                evidence.policy_applied(economy)
-                phase = "step"
-                started = time.perf_counter()
-                try:
-                    for tick in range(ticks):
-                        if verbose and (tick == 0 or tick % 20 == 0):
-                            print(f"[policy] run={run_id} tick={tick}/{ticks}", flush=True)
-                        evidence.observe(economy, phase="before_step")
-                        economy.step()
-                        evidence.completed += 1
-                finally:
-                    elapsed = time.perf_counter() - started
-                phase = "metrics"
-                stats = compute_household_stats(economy.households)
-                metrics = economy.get_economic_metrics()
-            except Exception as exc:  # Errors remain visible in both rows and evidence.
-                failure = exc
-            evidence.finish(economy, error=failure, phase=phase)
-            save_evidence()
-            rows.append({
-                "run_id": run_id, "policy": spec["name"], "policy_group": ",".join(policy_groups),
-                "levers_json": spec["levers"], "seed": seed, "households": households,
-                "ticks_requested": ticks, "ticks_completed": evidence.completed,
-                "elapsed_seconds": round(elapsed, 4),
-                "ticks_per_second": round(evidence.completed / elapsed, 4) if elapsed > 0 else 0.0,
-                "final_gdp": float(metrics["gdp_this_tick"]) if metrics else None,
-                "final_unemployment_rate": float(stats["unemployment_rate"]) if stats else None,
-                "final_happiness": float(stats["mean_happiness"]) if stats else None,
-                "final_health": float(stats["mean_health"]) if stats else None,
-                "final_government_cash": float(economy.government.cash_balance) if economy is not None else None,
-                "failed": failure is not None,
-                "error": f"{type(failure).__name__}: {failure}" if failure else "",
-            })
-            if verbose:
-                print(
-                    f"[policy] run={run_id} status={evidence.data['status']} ticks_completed={evidence.completed} "
-                    f"ticks_per_sec={rows[-1]['ticks_per_second']}",
-                    flush=True,
-                )
+            rows.append(row)
+    else:
+        config = clone_config()
+        for row, data in run_in_order(_run_policy_in_worker, [{**task, "config": config} for task in tasks], jobs):
+            record_start(data)
+            rows.append(row)
 
     summary = summarize_policy_runs([row for row in rows if not row.get("failed")])
     metadata = collect_metadata(
@@ -221,19 +257,28 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--firms-per-category", type=int, default=10)
     parser.add_argument("--output-root", type=Path, default=default_results_root())
     parser.add_argument("--verbose", action="store_true")
+    parser.add_argument(
+        "--jobs", type=int, default=None,
+        help="Runs at once, each in its own process. Default: sized to this machine. Use 1 to compare run times.",
+    )
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.jobs is not None and args.jobs <= 0:
+        parser.error("--jobs must be positive")
+    policy_groups, seeds = parse_str_list(args.policies), parse_int_list(args.seeds)
     result = run_policy_sweep(
-        policy_groups=parse_str_list(args.policies),
-        seeds=parse_int_list(args.seeds),
+        policy_groups=policy_groups,
+        seeds=seeds,
         households=args.households,
         ticks=args.ticks,
         firms_per_category=args.firms_per_category,
         output_root=args.output_root,
         verbose=args.verbose,
+        jobs=args.jobs or default_jobs(len(expand_policy_specs(policy_groups)) * len(seeds), args.households),
     )
     print(f"Wrote policy sweep artifacts to {result['paths'].run_dir}")
     print(f"Best average GDP policy: {result['summary'].get('best_by_avg_gdp', {}).get('policy', 'n/a')}")

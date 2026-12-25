@@ -34,6 +34,8 @@ python -m backend.tools.benchmarks.run_policy_sweep --seeds 42,43,44 --policies 
 
 Runs non-LLM policy grids and reports average outcomes plus 95% confidence intervals across seeds.
 
+This and `run_newcomer_smoke` run several towns at once, sized to the machine. `--jobs` changes that; use `--jobs 1` when comparing run times. Results do not depend on it.
+
 ## Evidence Panel (PRs that change economic behavior)
 
 ```powershell

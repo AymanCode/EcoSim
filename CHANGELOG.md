@@ -4,6 +4,16 @@ Notable changes and decisions for EcoSim, newest first. The project does not use
 
 ## Unreleased
 
+### 2026-12-24: Policy sweeps and newcomer smoke runs use several cores
+
+`run_policy_sweep` and `run_newcomer_smoke` ran one town after another. They now run several at once, each in its own process, with the same files in the same order. Only the timing fields differ.
+
+- `--jobs` sets how many. The default leaves two cores free, uses at most half the memory, and never starts more than there are runs.
+- Use `--jobs 1` to compare run times, since towns running side by side slow each other down.
+- `run_evidence_panel` and `run_healthcare_share_snapshot` already did this. `run_sim_bench` measures speed, so it stays one at a time.
+
+On a fanless 10-core Mac (median of 5 alternating runs), 14 smoke runs of 52 weeks went from 119 to 52 seconds, and the 24 default sweep policies and seeds at 40 weeks from 90 to 33. The gain moved between 3.5 times and none with the Mac's heat and other work.
+
 ### 2026-12-24: The town screen can share the town hall's spare money
 
 The `surplus_distribution` lever already existed, but only the LLM government could switch it on. It is now an on/off choice under Families and work, at setup and in the Town hall panel. The rule itself is unchanged and stays off by default.

@@ -54,9 +54,11 @@ from policy_schema import POLICY_SCHEMA, normalize_food_credit_budget  # noqa: E
 from .common import (  # noqa: E402
     BenchmarkPaths,
     collect_metadata,
+    default_jobs,
     parse_int_list,
     parse_str_list,
     repo_root,
+    run_in_order,
     write_json,
     write_markdown,
     write_rows_csv,
@@ -446,6 +448,30 @@ def default_output_dir() -> Path:
     return repo_root() / "benchmarks" / "results" / "newcomer-smoke" / stamp
 
 
+def _run_task(task: Mapping[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """``run_arm`` for one arm and seed under the caller's config; a failure becomes a failed meta record."""
+    arm, settings = task["arm"], task["settings"]
+    started = time.perf_counter()
+    try:
+        with use_config(task["config"]):
+            return run_arm(arm, **settings)
+    except Exception as exc:  # Surface the failure, keep the other arms running.
+        traceback.print_exc()
+        return [], {
+            "arm_id": arm.arm_id,
+            "levers": dict(arm.levers),
+            "seed": int(settings["seed"]),
+            "households": settings["households"],
+            "firms_per_category": settings["firms_per_category"],
+            "ticks_requested": settings["ticks"],
+            "ticks_completed": 0,
+            "payment_sequence_requested": settings["payment_sequence"],
+            "elapsed_seconds": round(time.perf_counter() - started, 4),
+            "status": "failed",
+            "error": f"{type(exc).__name__}: {exc}",
+        }
+
+
 def run_smoke(
     *,
     arms: Sequence[PolicyArm],
@@ -457,8 +483,14 @@ def run_smoke(
     checkpoints: Sequence[int],
     output_dir: Path,
     log: Callable[[str], None] = print,
+    jobs: int = 1,
 ) -> dict[str, Any]:
-    """Run every arm for every seed, write per-arm CSV and meta files plus summary.md."""
+    """Run every arm for every seed, write per-arm CSV and meta files plus summary.md.
+
+    ``jobs`` runs that many worlds at once, each in its own process. The files,
+    their order and every simulated value are the same for any ``jobs``; only
+    the timing fields move.
+    """
     output_dir.mkdir(parents=True, exist_ok=True)
     paths = BenchmarkPaths(root=output_dir, run_dir=output_dir)
     environment = collect_metadata({"benchmark": "newcomer-smoke"})
@@ -473,45 +505,34 @@ def run_smoke(
     }
     results: list[tuple[dict[str, Any], list[dict[str, Any]]]] = []
     artifacts: list[Path] = []
-    for seed in seeds:
-        for arm in arms:
-            stem = output_stem(arm.arm_id, seed, payment_sequence, households)
-            log(f"[newcomer-smoke] {arm.arm_id} seed={seed} sequence={payment_sequence} starting")
-            started = time.perf_counter()
-            try:
-                rows, meta = run_arm(
-                    arm,
-                    seed=seed,
-                    households=households,
-                    ticks=ticks,
-                    firms_per_category=firms_per_category,
-                    payment_sequence=payment_sequence,
-                )
-            except Exception as exc:  # Surface the failure, keep the other arms running.
-                traceback.print_exc()
-                rows = []
-                meta = {
-                    "arm_id": arm.arm_id,
-                    "levers": dict(arm.levers),
-                    "seed": int(seed),
-                    "households": households,
-                    "firms_per_category": firms_per_category,
-                    "ticks_requested": ticks,
-                    "ticks_completed": 0,
-                    "payment_sequence_requested": payment_sequence,
-                    "elapsed_seconds": round(time.perf_counter() - started, 4),
-                    "status": "failed",
-                    "error": f"{type(exc).__name__}: {exc}",
-                }
-            meta = {**meta, "environment": environment, "settings": settings}
-            if rows:
-                artifacts.append(write_rows_csv(paths, stem, rows))
-            artifacts.append(write_json(paths, f"{stem}_meta", meta))
-            results.append((meta, rows))
-            log(
-                f"[newcomer-smoke] {arm.arm_id} seed={seed} {meta['status']} in {meta['elapsed_seconds']:.1f}s "
-                f"payment_coverage={meta.get('payment_final_coverage', '')!r}"
-            )
+    tasks = [
+        {
+            "arm": arm,
+            "config": clone_config(),
+            "settings": {
+                "seed": seed,
+                "households": households,
+                "ticks": ticks,
+                "firms_per_category": firms_per_category,
+                "payment_sequence": payment_sequence,
+            },
+        }
+        for seed in seeds
+        for arm in arms
+    ]
+    log(f"[newcomer-smoke] {len(tasks)} runs, {max(1, min(jobs, len(tasks)))} at a time, sequence={payment_sequence}")
+    for task, (rows, meta) in zip(tasks, run_in_order(_run_task, tasks, jobs)):
+        arm_id, seed = task["arm"].arm_id, task["settings"]["seed"]
+        stem = output_stem(arm_id, seed, payment_sequence, households)
+        meta = {**meta, "environment": environment, "settings": settings}
+        if rows:
+            artifacts.append(write_rows_csv(paths, stem, rows))
+        artifacts.append(write_json(paths, f"{stem}_meta", meta))
+        results.append((meta, rows))
+        log(
+            f"[newcomer-smoke] {arm_id} seed={seed} {meta['status']} in {meta['elapsed_seconds']:.1f}s "
+            f"payment_coverage={meta.get('payment_final_coverage', '')!r}"
+        )
 
     flat_keys = (
         "arm_id", "seed", "status", "households", "firms_per_category", "ticks_requested", "ticks_completed",
@@ -563,6 +584,10 @@ def build_parser() -> argparse.ArgumentParser:
         default=",".join(str(cp) for cp in DEFAULT_CHECKPOINTS),
         help="Comma-separated tick counts for the delta table.",
     )
+    parser.add_argument(
+        "--jobs", type=int, default=None,
+        help="Runs at once, each in its own process. Default: sized to this machine. Use 1 to compare run times.",
+    )
     return parser
 
 
@@ -571,6 +596,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.households <= 0 or args.ticks <= 0 or args.firms_per_category <= 0:
         parser.error("--households, --ticks and --firms-per-category must be positive")
+    if args.jobs is not None and args.jobs <= 0:
+        parser.error("--jobs must be positive")
     try:
         arms = resolve_arms(parse_str_list(args.arms))
         checkpoints = effective_checkpoints(parse_int_list(args.checkpoints), args.ticks)
@@ -585,6 +612,7 @@ def main(argv: list[str] | None = None) -> int:
         payment_sequence=args.payment_sequence,
         checkpoints=checkpoints,
         output_dir=args.output_dir or default_output_dir(),
+        jobs=args.jobs or default_jobs(len(arms) * len(args.seeds), args.households),
     )
     print(f"Wrote newcomer smoke artifacts to {result['output_dir']}")
     return 1 if result["failed"] else 0

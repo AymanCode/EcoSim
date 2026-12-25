@@ -6,14 +6,20 @@ import csv
 import datetime as dt
 import json
 import math
+import multiprocessing
 import os
 import platform
 import re
 import subprocess
 import sys
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Any, Callable, Iterable, Iterator, Mapping, Sequence
+
+
+MEMORY_PER_RUN = 120 * 1024**2
+MEMORY_PER_HOUSEHOLD = 100 * 1024
 
 
 def parse_int_list(value: str | Sequence[int]) -> list[int]:
@@ -45,6 +51,33 @@ def parse_str_list(value: str | Sequence[str]) -> list[str]:
     if not result or any(not item for item in result):
         raise ValueError(f"String list contains an empty entry: {value!r}")
     return result
+
+
+def default_jobs(runs: int, households: int) -> int:
+    """How many runs to start at once: two cores stay free and all runs together get half the memory.
+
+    One run needs about MEMORY_PER_RUN bytes plus MEMORY_PER_HOUSEHOLD for each household.
+    """
+    try:
+        memory = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
+    except (AttributeError, OSError, ValueError):  # Windows has no sysconf
+        memory = 8 * 1024**3
+    by_memory = int(memory / 2 / (MEMORY_PER_RUN + MEMORY_PER_HOUSEHOLD * max(0, households)))
+    return max(1, min(runs, (os.cpu_count() or 1) - 2, by_memory))
+
+
+def run_in_order(worker: Callable[[Any], Any], tasks: Sequence[Any], jobs: int) -> Iterator[Any]:
+    """Yield ``worker(task)`` for every task, in task order, from up to ``jobs`` processes.
+
+    Each worker process starts fresh ("spawn"), so ``worker`` must be a module-level
+    function that sets its own seed and config. One job runs in this process.
+    """
+    jobs = min(jobs, len(tasks))
+    if jobs <= 1:
+        yield from map(worker, tasks)
+        return
+    with ProcessPoolExecutor(max_workers=jobs, mp_context=multiprocessing.get_context("spawn")) as pool:
+        yield from pool.map(worker, tasks)
 
 
 def percentile(values: Iterable[float], pct: float) -> float:
