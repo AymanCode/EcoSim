@@ -363,14 +363,14 @@ export function bootIsle(onReady) {
         roomFor_ ? roomFor_.i : '',
         I.parting ? now : I.apart,
       ].join()
-    if (draw_ || hop || I.fkey !== fk) {
+    if (draw_ || hop || I.stale || I.fkey !== fk) {
       I.fkey = fk
       I.farmV = (I.farmV || 0) + 1
       const Q = I.farm.clear()
       Q.rooms = []
       Land.build(I, Q, { snow: sn, far, k: stepOf(I.lt), lens, home: roomFor_, open: I.cutS ? { s: I.cutS, u } : null })
       City.sheds(I, Q, { snow: sn, far, k: stepOf(I.lt), lens, home: roomFor_ })
-      Land.fences(I, Q, { snow: sn, far, lens })
+      Land.fences(I, Q, { snow: sn, far, lens, moved })
       Q.send()
       I.shk = (I.shk || 0) + 1
       if (I.cutS) furnish(I, I.cutS, Q.rooms)
