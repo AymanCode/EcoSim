@@ -234,7 +234,7 @@ export function createSession({ startRun, towns, clock = globalThis, storage }) 
   function begin(plan) {
     count += 1
     // Every run needs its own ids: the towns of the last one are still in the registry.
-    const ids = plan.towns.map((_, i) => `live-${count}-${i + 1}`)
+    const ids = plan.towns.map((_, i) => `live${count}x${i + 1}`)
     const g = {
       plan, ids, run: null, week: 0, seenEnd: false, finishing: false, year: null, left: false, closed: false,
       steering: false, marks: new Map(), heard: ids.map(() => 0), waiting: ids.map(() => []), rules: ids.map(() => NO_RULES),
