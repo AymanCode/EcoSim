@@ -139,10 +139,10 @@ describe('the screen', () => {
     const onClose = vi.fn()
     const { container } = render(<StartTown onStart={() => {}} onClose={onClose} random={fixed} />)
     press('Pick them yourself')
-    expect(container.querySelector('.st.board')).toBeTruthy()
+    expect(container.querySelector('.st-page.board')).toBeTruthy()
     expect(within(container.querySelector('.st-board')).getAllByRole('tab')).toHaveLength(4)
-    fireEvent.keyDown(container.querySelector('.st'), { key: 'Escape' })
-    expect(container.querySelector('.st.board')).toBeNull()
+    fireEvent.keyDown(container.querySelector('.st-page'), { key: 'Escape' })
+    expect(container.querySelector('.st-page.board')).toBeNull()
     expect(onClose).not.toHaveBeenCalled()
   })
 
