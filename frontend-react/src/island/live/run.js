@@ -31,6 +31,7 @@ const SAYS = {
 // `run.message` is the sentence that goes with 'lost' and 'failed', `run.kind` which of them it is and `run.error`
 // the technical reason; all three are null otherwise. `onChange(run)` is called after every server message, every
 // command, and when a reading is ready to draw.
+// `setRules` gives a promise of the server's receipt; it is rejected when nothing was changed.
 export function startRun(plan, {
   onChange, WebSocketImpl = globalThis.WebSocket, url = resolveSocketUrl(), createLandPlan = landPlan,
 } = {}) {
@@ -54,6 +55,7 @@ export function startRun(plan, {
   let week = 0 // the week on screen
   let holding = false
   let closed = false
+  let answers = [] // the changes of rules still waiting for their receipt
   let working = null // the timer of the land work
   let wantsMore = false // asked for more weeks after the end
 
@@ -70,7 +72,17 @@ export function startRun(plan, {
     },
     pause: () => experiment.pause(),
     resume: () => experiment.resume(),
-    setRules: (i, changes) => experiment.configure(i, changes),
+    setRules(i, changes) {
+      const answer = new Promise((resolve, reject) => {
+        const receipts = () => experiment.getState().arms[i]?.receipts ?? []
+        const at = receipts().length
+        if (!closed && run.state !== 'lost') experiment.configure(i, changes)
+        if (receipts().length === at) reject(new Error('The town is not connected'))
+        else answers.push({ i, at, resolve, reject })
+      })
+      answer.catch(() => {}) // whoever does not wait for it does not have to handle it
+      return answer
+    },
     extend(weeks) {
       wantsMore = true
       experiment.extend(weeks)
@@ -79,8 +91,27 @@ export function startRun(plan, {
     close() {
       closed = true
       clearTimeout(working)
+      dropAnswers()
       experiment.close()
     },
+  }
+
+  // Receipts keep their place in a town's list, so a change is found again by where it was added.
+  function settleAnswers(arms) {
+    answers = answers.filter(({ i, at, resolve, reject }) => {
+      const receipt = arms[i].receipts[at]
+      if (receipt.status === 'sending' || receipt.status === 'queued') return true
+      const reasons = Object.values(receipt.rejected)
+      if (receipt.status === 'failed') reject(new Error(receipt.message))
+      else if (!Object.keys(receipt.applied).length && reasons.length) reject(new Error(reasons.join('; ')))
+      else resolve(receipt)
+      return false
+    })
+  }
+
+  function dropAnswers() {
+    for (const { reject } of answers) reject(new Error('The town is gone'))
+    answers = []
   }
 
   function keepNear() {
@@ -100,6 +131,7 @@ export function startRun(plan, {
     run.message = SAYS[kind]
     run.kind = kind
     run.error = detail
+    dropAnswers()
   }
 
   function unreadable(reason) {
@@ -126,8 +158,9 @@ export function startRun(plan, {
     }, 0)
   }
 
-  function follow({ phase, error }) {
+  function follow({ phase, error, arms }) {
     if (closed) return
+    settleAnswers(arms)
     const done = towns.every(town => town.done)
     if (phase === 'failed' || (phase === 'lost' && (!done || wantsMore))) {
       fail(error.kind, error.message || error.kind)

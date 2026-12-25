@@ -117,6 +117,35 @@ describe('startRun', () => {
     expect(run.towns[0].ai).toMatchObject([{ t: 10, mine: true, why: '' }])
   })
 
+  it('answers a change of rules with its receipt, in the order they were sent', async () => {
+    const { run, sockets: [socket] } = boot()
+    weeks(socket, 1, 2)
+    const first = run.setRules(0, { minimum_wage_policy: 'high' })
+    const second = run.setRules(0, { bailout_budget: 5000 })
+    const third = run.setRules(0, { public_works: 'on' })
+    socket.receive({ type: 'CONFIG_QUEUED', actionId: 'a', tick: 2 })
+    socket.receive({ type: 'CONFIG_QUEUED', actionId: 'b', tick: 2 })
+    socket.receive({ error: 'CONFIG failed: the run is finished' })
+    socket.receive({ type: 'CONFIG_APPLIED', actionId: 'b', applied: {}, rejected: { bailout_budget: 'needs a policy' }, effectiveTick: 3 })
+    socket.receive({ type: 'CONFIG_APPLIED', actionId: 'a', applied: { minimum_wage_policy: 'high' }, rejected: {}, effectiveTick: 3 })
+    await expect(first).resolves.toMatchObject({ applied: { minimum_wage_policy: 'high' }, effectiveTick: 3 })
+    await expect(second).rejects.toThrow('needs a policy')
+    await expect(third).rejects.toThrow('the run is finished')
+  })
+
+  it('refuses a change of rules when the town is gone', async () => {
+    const { run, sockets: [socket] } = boot()
+    const waiting = run.setRules(0, { public_works: 'on' })
+    socket.serverClose()
+    await expect(waiting).rejects.toThrow('gone')
+    await expect(run.setRules(0, { public_works: 'on' })).rejects.toThrow('not connected')
+    const other = boot().run
+    const left = other.setRules(0, { public_works: 'on' })
+    other.close()
+    await expect(left).rejects.toThrow('gone')
+    await expect(other.setRules(0, { public_works: 'on' })).rejects.toThrow('not connected')
+  })
+
   it('finishes at the horizon, and carries on when asked for more', () => {
     const { run, sockets: [socket] } = boot()
     run.shown(51)
