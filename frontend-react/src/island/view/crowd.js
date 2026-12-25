@@ -2193,13 +2193,29 @@ const build = () => {
       live(I, S[i], dt * z)
     }
   }
+  // What the first picture with people needs, a part at a time: where the bridges are, the way about and who is where.
+  function* prepare(I, k) {
+    k = Math.min(k, T(I.id).k)
+    nearDeck(I, 0, 0)
+    yield
+    relief(I.st, 224)
+    yield
+    terrain(I)
+    yield
+    change(I, k, true)
+    I.kk = k
+    yield
+    Solid.sync(I)
+  }
   // thousands at once: whoever is off the screen moves on in longer strides, less often, and so do people too small to tell
   function tides(I, dt, S, lim) {
     const near_ = I.tall > 26 ? 1 : I.tall > 11 ? 2 : I.tall > 6 ? 3 : I.tall > 3 ? 4 : 8,
-      f = I.frame
+      f = I.frame,
+      full = I.spare ? performance.now() + 10 : Infinity // finding a place for somebody new takes longest: the rest come in the next pictures
     for (let i = 0, n = Math.min(lim, S.length); i < n; i++) {
       const p = S[i]
       if (p.fade === 2 && now - I.born < 0.15 + ((i * 37) % 101) / 72) continue
+      if (p.fade === 2 && performance.now() > full) continue
       const t = (p.dl = (p.dl || 0) + dt),
         z = p.on || p.fade ? near_ : 8
       if ((i + f) % z) continue
@@ -2413,6 +2429,7 @@ const build = () => {
     one,
     group,
     setup,
+    prepare,
     step,
     show,
     change,

@@ -460,6 +460,11 @@ precision highp float;layout(location=0)in vec3 aP;layout(location=2)in vec4 i0;
 precision highp float;void main(){}`,
     )
   }
+  // have the plants' programs built ahead of the first picture, true when they are
+  const ahead = () => {
+    plants()
+    return Pl.done() && PlD.done()
+  }
   const FINE = { box: 'corn', ico: 'ball' }
   const drawPlants = (I, U, shadow) => {
       if (!I.field?.done) return
@@ -1896,6 +1901,7 @@ precision highp float;void main(){}`,
     hallAt,
     hallScale,
     sowing,
+    ahead,
     drawPlants,
     F0,
     sized,

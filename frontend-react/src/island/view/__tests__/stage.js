@@ -37,7 +37,7 @@ export async function openStage() {
           getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
           createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
         })
-      : nothing({ canvas: this, getProgramParameter: () => 0, getShaderParameter: () => 1, getProgramInfoLog: () => '', isContextLost: () => false })
+      : nothing({ canvas: this, getExtension: () => null, getProgramParameter: () => 0, getShaderParameter: () => 1, getProgramInfoLog: () => '', isContextLost: () => false })
   })
   vi.spyOn(console, 'error').mockImplementation((...a) => {
     if (!String(a[0]).startsWith('link')) throw new Error(a.join(' '))
