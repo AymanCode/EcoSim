@@ -596,8 +596,10 @@ const build = () => {
         nope: 0,
         stuck: 0,
         trip: 0,
+        look: rnd(i * 2.9) * 0.5, // seconds until they check what stands around them
         new_: 0,
         path: null,
+        sill: null,
         enter: undefined,
         room: null,
         off: null,
@@ -1142,6 +1144,27 @@ const build = () => {
     })
     return 'h' + h
   }
+  // A shop may shift a little when its land changes. Whoever is in its doorway just then moves along with it.
+  const hold = (I, p, room) => {
+    const s = room[0] === 'S' ? I.by[room[1]] : null
+    p.sill = s && { s, x: s.bx, y: s.by }
+  }
+  const along = (p) => {
+    const { s, x, y } = p.sill,
+      a = s.bx - x,
+      b = s.by - y
+    if (!a && !b) return
+    p.sill.x = s.bx
+    p.sill.y = s.by
+    if (Math.hypot(a, b) > 0.5) return // it stands somewhere else altogether
+    p.x += a
+    p.y += b
+    p.path = p.path.map((w, i) => (i < p.ghost ? [w[0] + a, w[1] + b, w[2]] : w))
+    if (p.enter) {
+      p.tx += a
+      p.ty += b
+    }
+  }
   function send(I, p, x, y, way, then) {
     const from = p.st,
       room = p.room
@@ -1159,6 +1182,7 @@ const build = () => {
         p.up = q[2]
         p.path = D.slice(0, -1).reverse()
         p.ghost = p.path.length
+        hold(I, p, room)
       }
     }
     p.tx = x
@@ -1186,11 +1210,28 @@ const build = () => {
     if (ill > I.beds.length) {
       const [beds, z] = bedsFor(I, wanted(I, 'ill') + 6)
       if (beds.length > I.beds.length) {
-        I.beds = beds
+        I.beds = nearby(I.beds, beds)
         I.bedTo = z
         I.shift = now + 4
       }
     }
+  }
+  // the new beds in such an order that everyone lying down keeps the one nearest to where they are
+  const nearby = (old, beds) => {
+    const left = [...beds],
+      first = old.map(([x, y]) => {
+        let b = 0,
+          d = 1e9
+        for (let i = 0; i < left.length; i++) {
+          const e = (left[i][0] - x) ** 2 + (left[i][1] - y) ** 2
+          if (e < d) {
+            d = e
+            b = i
+          }
+        }
+        return left.splice(b, 1)[0]
+      })
+    return first.concat(left)
   }
   // the seats are looked for over several frames
   function roomOn(I, ms) {
@@ -1664,6 +1705,10 @@ const build = () => {
     } else if (p.size < 1 && p.st !== 'home' && p.st !== 'in') p.size = Math.min(1, p.size + dt * 5)
     if (p.st === 'go') {
       const real = !I.calm && !!I.solid
+      if (p.sill) {
+        if (p.ghost && p.path) along(p)
+        else p.sill = null
+      }
       let dx = p.tx - p.x,
         dy = p.ty - p.y,
         d = Math.hypot(dx, dy),
@@ -1835,7 +1880,7 @@ const build = () => {
             a = o[0] - nx,
             b = o[1] - ny,
             l = Math.hypot(a, b),
-            k = l > 0.12 * body ? Math.min(1, (dt * body * 3) / l) : 1
+            k = l > 0.12 * body ? Math.min(1, (dt * Math.max(body * 3, 1.6)) / l) : 1
           nx += a * k
           ny += b * k
           if (!Solid.land(I, nx, ny) && Solid.land(I, p.x, p.y)) {
@@ -1915,6 +1960,7 @@ const build = () => {
           p.enter = room
           p.path = D.slice(1)
           p.ghost = p.path.length
+          hold(I, p, room)
           const e = D[D.length - 1]
           p.tx = e[0]
           p.ty = e[1]
@@ -1951,7 +1997,8 @@ const build = () => {
           p.y += m[1] * Math.min(1, (dt * body * 3) / m[2])
           p.off = null
           p.new_ = now
-        } else if ((p.i + I.frame) % (p.key[0] !== 'S' && now - (p.new_ || 0) > 3 ? 32 : p.on ? 4 : 16) === 0) {
+        } else if ((p.look -= dt) < 0) {
+          p.look = p.key[0] !== 'S' && now - (p.new_ || 0) > 3 ? 0.5 : p.on ? 0.06 : 0.26
           const o = Solid.push(I, p.x, p.y, body * 0.15, p.i),
             l = Math.hypot(o[0] - p.x, o[1] - p.y)
           if (l > 0.3 * body && !RM) {
@@ -1980,7 +2027,8 @@ const build = () => {
         if (now < I.shift) {
           // beds move closer together
           const b = I.beds[p.slot % I.beds.length],
-            u = RM ? 1 : 1 - Math.exp(-dt * 2.4)
+            d = Math.hypot(b[0] - p.x, b[1] - p.y),
+            u = RM ? 1 : Math.min(1 - Math.exp(-dt * 2.4), (dt * 4) / (d || 1))
           p.x += (b[0] - p.x) * u
           p.y += (b[1] - p.y) * u
         }
@@ -2147,7 +2195,7 @@ const build = () => {
   }
   // thousands at once: whoever is off the screen moves on in longer strides, less often, and so do people too small to tell
   function tides(I, dt, S, lim) {
-    const near_ = I.tall > 26 ? 1 : I.tall > 11 ? 2 : I.tall > 6 ? 3 : 4,
+    const near_ = I.tall > 26 ? 1 : I.tall > 11 ? 2 : I.tall > 6 ? 3 : I.tall > 3 ? 4 : 8,
       f = I.frame
     for (let i = 0, n = Math.min(lim, S.length); i < n; i++) {
       const p = S[i]

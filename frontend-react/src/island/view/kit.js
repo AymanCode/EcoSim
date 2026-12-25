@@ -188,7 +188,7 @@ export const lensSay = (id, t) => {
         : `<b>$${Math.round(g.sh[k] * 100)}</b>of every $100 ${spent(g)} is the most any shop gets`
   }
   if (q === 'mood')
-    return `<b>${Math.round(avg(id, 'mood', t))}</b>of 100 mood. ${((n) => `${said(id, n)} ${said(id, n) === '1' ? 'person feels' : 'people feel'} low`)(lowN(id, t))}`
+    return `<b>${Math.round(avg(id, 'mood', t))}</b>out of 100 is the mood here. ${((n) => `${n ? said(id, n) : 'Nobody'} ${n ? (said(id, n) === '1' ? 'person feels' : 'people feel') : 'feels'} low`)(lowN(id, t))}`
   return ''
 }
 // People whose mood is under 40, among the ones on the page.
@@ -267,6 +267,8 @@ const trail = []
 let ran = false
 const card = () => sel && Cards.open(sel)
 export function dig(z) {
+  // the weeks that have arrived run ahead of the one on screen: a shop from a later week has nothing to show yet
+  if (z.f?.from_ > stepOf(clock.t)) return
   if (sel) trail.push({ sel, ...(app.was?.() || {}) })
   else {
     trail.length = 0
@@ -584,9 +586,7 @@ function view() {
   navNow()
   clock.speed = v === 'place' ? 3 : v === 'leaders' && route.a ? 5 : 3
   $('#back').hidden = !(v === 'place' || (v === 'leaders' && route.a))
-  const h = app.title(v, route.a)
-  $('#h1').innerHTML = h ? `${esc(h[0])}${h[1] ? `<small>${esc(h[1])}</small>` : ''}` : ''
-  $('header').style.visibility = h ? '' : 'hidden'
+  $('header').style.visibility = heading() ? '' : 'hidden'
   root.dataset.v = v + (route.a && v === 'leaders' ? '1' : '')
   drawAsk()
   if (v === 'leaders' && route.a) Lead.open()
@@ -594,6 +594,14 @@ function view() {
   app.corner && ($('#corner').innerHTML = app.corner(clock.t) || '')
   relabel()
   mark()
+}
+// The name at the top and what is said under it.
+let head_ = ''
+function heading() {
+  const h = app.title(route.v, route.a),
+    s = h ? `${esc(h[0])}${h[1] ? `<small>${esc(h[1])}</small>` : ''}` : ''
+  if (s !== head_) $('#h1').innerHTML = head_ = s
+  return h
 }
 // The weeks on the slider in which a rule changed.
 const mark = () =>
@@ -605,7 +613,10 @@ const mark = () =>
 // New weeks of a town on screen: the words and the marks follow, everything else stays where it is.
 function grown(what, id) {
   if (what !== 'grew' || !seen_ || !shows(route).includes(id)) return
-  if (id === route.a) mark()
+  if (id === route.a) {
+    mark()
+    heading()
+  }
   _w = null
 }
 
@@ -809,6 +820,7 @@ export function bootKit() {
   G = fit(cv)
   wide = innerWidth >= 900
   app = sel = upd = tb = grab = _w = null
+  head_ = ''
   pair = ['halden', 'verity']
   q = ''
   hits = []

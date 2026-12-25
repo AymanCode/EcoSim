@@ -94,7 +94,7 @@ The split keeps Chromium's compositor layers low: two towns render with 13 layer
 The island view draws a town as a small 3D island. A shop's land is its share of sales, everyone in the town walks on it, and anything can be tapped to look inside. It plays two kinds of town:
 
 - **Recorded towns** ship as files in `public/island/` and need no backend. Leaders who change a town's rules are recorded for now: you can see what they decided and why, but a live town has no leader.
-- **Live towns** come from the backend while they run. Start one or two, with up to 10,000 people shared between them, for 1 to 10 years.
+- **Live towns** come from the backend while they run. Start one or two, with up to 10,000 people shared between them, for 1, 2, 5 or 10 years.
 
 You can change a live town's rules while it runs. The server works at most 8 weeks ahead of the screen, so a change lands within those few weeks. It then joins the town's list of decisions, in the same place as a leader's.
 

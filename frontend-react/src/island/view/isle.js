@@ -22,6 +22,8 @@ import {
   route,
   setSize,
   size,
+  settled,
+  SETTLED,
   stepOf,
   wk,
 } from './core.js'
@@ -270,6 +272,11 @@ export function bootIsle(onReady) {
         : Math.abs(want - was) < 0.02
           ? want
           : near(was, want, dt, clock.on && Math.abs(want - was) < 3 ? 9 : 5)
+    // A jump along the timeline is a jump. While the weeks just run on, no fence may skip ahead.
+    if (first || old || Math.abs(want - I.goal) > 0.5) I.leap = true
+    else if (Math.abs(want - was) < 0.5) I.leap = false
+    I.goal = want
+    if (!I.leap && !T(I.id).recorded && I.lt !== was) I.lt = Land.ease(I, was, I.lt, want)
     const moved = first || Math.abs(I.lt - was) > 1e-4
     I.mood = first ? mood01(I.id, t) : near(I.mood, mood01(I.id, t), dt, 3)
     const top = giant(I.id, stepOf(I.lt))
@@ -913,7 +920,7 @@ export function bootIsle(onReady) {
     if (I.city) {
       City.sea(I, B, t)
       City.trains(I, B, t)
-    } else if (cam.s < 60) City.sea(I, B, t)
+    } else if (cam.s < 60) City.sea(I, B, t, words.length ? (p) => aside(cam, p) : undefined)
     if (!full) return B.send()
     // harvesters work up and down a giant's corn
     const b = I.boss
@@ -2265,6 +2272,35 @@ export function bootIsle(onReady) {
       p = GX.camera({ ...z, clip: null }).px([Math.cos(a) * r * U, 0, Math.sin(a) * r * U])
     return { x: p[0] - 45, y: Math.min(s.y1 - 30, p[1] + (cityNow() ? 30 : 9)) }
   }
+  // The words that stand on the water of the town on screen. Boats sail round them, on the side away from the land.
+  let words = []
+  const onWater = (L) => (words = L)
+  function aside(cam, [x, y]) {
+    const at = (a, b) => cam.px([a * U, 0, b * U]),
+      p = at(x, y)
+    let dy = 0
+    for (const l of words) {
+      const top = l.y - 16,
+        end = l.y + (l.h || (/data-n/.test(l.html) ? 48 : 26)) + 16,
+        up = end < G.h * 0.4, // over the island the way out is up, under it down
+        mid_ = l.x + l.w / 2,
+        near_ = 1 - smooth(l.w / 2 + 12, l.w / 2 + 80, Math.abs(p[0] - mid_)),
+        // a boat well on the land side of the words is somewhere else on its way round
+        by = up ? 1 - smooth(end, end + 70, p[1]) : smooth(top - 70, top, p[1]),
+        go_ = up ? Math.min(0, top - p[1]) : Math.max(0, end - p[1])
+      if (Math.abs(go_ * near_ * by) > Math.abs(dy)) dy = go_ * near_ * by
+    }
+    if (!dy) return [x, y]
+    // the step over the ground that moves the boat dy up or down the screen
+    const a = at(x + 0.1, y),
+      b = at(x, y + 0.1),
+      ax = (a[0] - p[0]) * 10,
+      ay = (a[1] - p[1]) * 10,
+      bx = (b[0] - p[0]) * 10,
+      by = (b[1] - p[1]) * 10,
+      det = ax * by - ay * bx
+    return Math.abs(det) < 1e-6 ? [x, y] : [x - (bx * dy) / det, y + (ax * dy) / det]
+  }
   function shoreLabels(I, z, s) {
     const cam = GX.camera({ ...z, clip: null }),
       W = wide ? 150 : 104,
@@ -2278,7 +2314,7 @@ export function bootIsle(onReady) {
         : spot_(CARE[0] - CR[0] * 0.2, CARE[1] + CR[1] * 1.15),
       put = (p, n, txt, go_) => ({
         x: clamp(p[0], s.x0 + 14, s.x1 - W - 8),
-        y: clamp(p[1], s.y0 + 4, s.y1 - 44),
+        y: clamp(p[1], s.y0 + 4, s.y1 - 58),
         w: W,
         cls: 'bank',
         css: 'text-align:left',
@@ -2301,6 +2337,8 @@ export function bootIsle(onReady) {
         : put(c, 'o', 'too ill to work', () => dig({ care: 1, id: I.id })),
     ]
   }
+  // the player may have changed the rules a town started with
+  const ruleNow = (id) => P(id).rule + (!T(id)?.recorded && decisionsOf(id).length ? ', changed since' : '')
   const shopsAt = (id, k) => T(id).firms.filter((f) => sells(f) && alive(f, k) && f.sh[k] > 0.002).length,
     topS = (id, t) => Math.round((giant(id, stepOf(t))?.sh[stepOf(t)] || 0) * 100),
     sick = (id, t) => sickN(id, t).reduce((a, b) => a + b)
@@ -2553,7 +2591,7 @@ export function bootIsle(onReady) {
       v === 'places'
         ? ['Whose land is it?', 'More sales, more land']
         : v === 'place'
-          ? [P(a).name, cityNow() ? P(a).rule.replace('Small town, c', 'C') : P(a).rule]
+          ? [P(a).name, cityNow() ? P(a).rule.replace('Small town, c', 'C') : ruleNow(a)]
           : v === 'leaders'
             ? a
               ? [P(a).name, P(a).rule]
@@ -2644,6 +2682,7 @@ export function bootIsle(onReady) {
       over(c, s, L)
     },
     labels(s) {
+      words = []
       const was_ = view_
       if (cityNow() && !sel) view_ = rest()
       try {
@@ -2725,7 +2764,7 @@ export function bootIsle(onReady) {
           L_ = [
             {
               x: nw ? clamp(nw[0] - 60, s.x0 + 16, s.x1 - 130) : Math.max(s.x0 + 16, z.ax - r),
-              y: nw ? Math.max(s.y0 + 2, nw[1] - 34) : Math.max(s.y0 + 2, z.ay - r * 0.84),
+              y: nw ? Math.max(s.y0 + 2, nw[1] - 34) : Math.max(s.y0 + 2, z.ay - r * 0.84 - 16),
               w: 120,
               cls: 'bank',
               html: '<span style="color:var(--ink)">Food shops</span>',
@@ -2747,16 +2786,18 @@ export function bootIsle(onReady) {
             cls: 'bank',
             html: `<span class="sh on"><b data-n="l:${route.a}"></b> want a job</span>`,
           }
-        if (C_.tight && cityNow() < 0.6) return [sign_, C_]
+        if (C_.tight && cityNow() < 0.6) return onWater([sign_, C_])
         // on a short screen the words no longer fit on the water: both numbers get a sign and the two shore names go
         if (cityNow() && Math.abs(S_.y - B_.y) < 46) S_.x = Math.max(S_.x, B_.x + 112) // a city is bigger than the screen: no open water to write on, so only the crowd by the shore gets a sign
-        return cityNow() < 0.6 ? L_ : [sign_]
+        return cityNow() < 0.6 ? onWater(L_) : [sign_]
       }
       return []
     },
     beat: () => q + (rel() > 2),
     num: (k, id, t_, t = weekOf(id)) =>
-      k === 'l'
+      route.v === 'compare' && 'nx'.includes(k) && !settled(id, t)
+        ? (k === 'x' ? `joins in week ${SETTLED + 1}` : '')
+        : k === 'l'
         ? times(id, onShore(id, t, LOOKING))
         : k === 'o'
           ? times(id, onShore(id, t, UNABLE))
@@ -2817,7 +2858,8 @@ export function bootIsle(onReady) {
                 : (x) => topS(x, t),
           d = f(a) - f(b),
           n = P(d > 0 ? a : b).name,
-          g = giant(d > 0 ? a : b, k)
+          late = pair.find((x) => !settled(x, t))
+        if (late) return `${esc(P(late).name)} can be compared from week ${SETTLED + 1}`
         return !d
           ? 'The same on both, this week'
           : q === 'health'

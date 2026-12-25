@@ -259,6 +259,9 @@
   gap: 7px;
   margin-bottom: 4px;
 }
+.island .cmp[hidden] {
+  display: none;
+}
 .island .cmp div {
   display: grid;
   grid-template-columns: 98px 1fr 58px;
