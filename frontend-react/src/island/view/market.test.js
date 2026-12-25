@@ -102,22 +102,21 @@ describe('who gets a stall', () => {
 describe('where stalls stand', () => {
   for (const style of Object.keys(Geo.FORM)) for (const bank of ['Food', 'Services']) {
     it(`keeps 150 stalls apart, dry and off the streets: ${style}, ${bank}`, () => {
-      const marks = [{ x: 14, y: bank === 'Food' ? -11 : 18, r: 2 }]
+      const marks = [{ x: 14, y: bank === 'Food' ? -11 : 34, r: 2 }]
       const market = make(bank, { style, marks })
       const firms = Array.from({ length: 150 }, (_, i) => ({ id: i + 1, n: `S${i}`, k: bank, from_: 0, z: 'yyyy' }))
       market.place(1, firms, {})
       const list = market.stalls(1)
       expect(list).toHaveLength(150)
-      const { depth, from, to } = market.ground(1)
+      const { line, from, to } = market.ground(1)
       list.forEach((a, i) => {
         for (let j = 0; j < i; j++) expect(touch(a, list[j], 0.4 * market.size, 0.31 * market.size)).toBe(false)
         const off = a.y - Geo.midY(a.x)
-        const inland = bank === 'Food' ? -off - Geo.NORTH : off - Geo.GREEN
-        expect(inland).toBeGreaterThan(0.31 * market.size)
-        expect(inland).toBeLessThan(depth)
+        expect(bank === 'Food' ? -off - Geo.NORTH : off - Geo.GREEN).toBeGreaterThan(0.31 * market.size)
+        expect(off).toBeGreaterThan(line + 0.31 * market.size)
         expect(a.x).toBeGreaterThan(from)
         expect(a.x).toBeLessThan(to)
-        expect(Geo.lane(a.x)).toBeGreaterThan(1)
+        if (bank === 'Food') expect(Geo.lane(a.x)).toBeGreaterThan(1)
         expect(Math.hypot(a.x, a.y)).toBeLessThan(Geo.outR(style, Math.atan2(a.y, a.x)) * 0.93)
         expect(Math.hypot(a.x - marks[0].x, a.y - marks[0].y)).toBeGreaterThan(marks[0].r)
       })
@@ -172,7 +171,7 @@ describe('between two readings', () => {
     const many = Array.from({ length: 60 }, (_, i) => ({ id: i + 1, n: `S${i}`, k: 'Food', from_: 0, z: i ? 'yyyyy' + 'x'.repeat(20) : 'y'.repeat(25) }))
     const market = make('Food')
     market.place(12, many, {})
-    expect(market.ground(6).depth).toBe(market.ground(4).depth)
+    expect(market.ground(6).line).toBe(market.ground(4).line)
     expect(market.ground(8).depth).toBeLessThan(market.ground(4).depth)
   })
 })

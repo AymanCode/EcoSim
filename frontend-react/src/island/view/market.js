@@ -1,7 +1,8 @@
 // The market of one bank: a stall for every open shop that has no land of its own.
 //
-// The stalls stand in rows along the edge of the bank that faces the river, filled from the middle outwards. The
-// market takes a straight strip off that edge, so what is left for the shops with land is still one convex patch.
+// The food market stands along the river, the services market along the south shore: on both banks that is the side
+// in front of the big shops, so their halls never hide it. The stalls stand in rows, filled from the middle outwards.
+// The market takes a straight strip off its bank, so what is left for the shops with land is still one convex patch.
 // Where things stand is a plain function of the week, never of the time that has passed on screen: scrubbing back
 // and forth always shows the same town.
 //
@@ -13,7 +14,6 @@ const U = 0.2
 const YAW = Math.atan(Geo.SLOPE) // the rows run along the river
 const ALONG = [Math.cos(YAW), -Math.sin(YAW)]
 const ACROSS = [Math.sin(YAW), Math.cos(YAW)]
-const MIDDLE = 5 // where the first stall goes: beside the street that runs in from the middle bridge
 const HOLD = 3 // readings an emptied row stays open before the shops get the ground back
 
 // One stall, as parts of the size of a small house.
@@ -36,11 +36,16 @@ export const isOpen = (firm, k) => {
 }
 const hasLand = (sites, firm, k) => (sites?.[firm.id]?.a?.[k] || 0) > 0
 
+// How far a spot is from the river, as the ground picture counts it: negative on the north bank.
+const lineOf = (x, y) => y + Geo.SLOPE * x + 1.5
+
 // The ground picture needs to know where the market is. This goes in front of main() of the land's PLAN, and uMk is
-// [north.ground(f), south.ground(f)], each { depth, from, to, on } as a vec4. Answers 0 to 1: how paved this spot is.
-export const MARKET_GLSL = `uniform vec4 uMk[2];
-float marketPave(vec2 p,float ln,float north,float green,float g){vec4 m=ln<0.?uMk[0]:uMk[1];float d=ln<0.?-ln-north:ln-green;
- return m.w*smoothstep(-.5,-.2,d)*smoothstep(m.x+.05,m.x-.25,d)*smoothstep(m.y-.5,m.y+.3,p.x+g*.5)*smoothstep(m.z+.5,m.z-.3,p.x-g*.5);}
+// [...north.paint(f), ...south.paint(f)], 16 numbers. marketLine: how far inside the shops' land a spot is, seen from
+// the market. marketPave: 0 to 1, how paved it is.
+export const MARKET_GLSL = `uniform vec4 uMk[4];
+float marketLine(float ln){return (ln<0.?uMk[0].x:uMk[2].x)-ln;}
+float marketPave(vec2 p,float ln,float g){vec4 m=ln<0.?uMk[0]:uMk[2];float b=ln<0.?uMk[1].x:uMk[3].x;
+ return m.w*smoothstep(b+.5,b+.2,ln-g*.4)*smoothstep(m.x-.05,m.x+.25,ln)*smoothstep(m.y-.5,m.y+.3,p.x+g*.5)*smoothstep(m.z+.5,m.z-.3,p.x-g*.5);}
 `
 
 /**
@@ -52,12 +57,15 @@ float marketPave(vec2 p,float ln,float north,float green,float g){vec4 m=ln<0.?u
  */
 export function createMarket({ bank, style, house, height = () => 0.5, marks = [] }) {
   const north = bank === 'Food'
-  const side = north ? -1 : 1
-  const edge = north ? Geo.NORTH : Geo.GREEN
   const m = clamp(house * 0.82, 0.7, 1.7)
+  const patch = Geo.banks(style)[bank]
+  const end = north ? -Geo.NORTH : Math.max(...patch.map(([x, y]) => lineOf(x, y))) // where the bank stops without a market
+  const { base, middle } = north ? { base: end, middle: 5 } : shore()
+  // streets that run into the market. Without one there is just the way in at the gate
+  const lanes = north ? Geo.LANES : [middle]
   const gate = (() => {
-    const x = Geo.LANES.reduce((a, b) => (Math.abs(b - MIDDLE) < Math.abs(a - MIDDLE) ? b : a))
-    const y = Geo.midY(x) + (edge + (north ? 0.1 : 0.5) * m) * side
+    const x = lanes.reduce((a, b) => (Math.abs(b - middle) < Math.abs(a - middle) ? b : a))
+    const y = base - 0.1 * m - 1.5 - Geo.SLOPE * x
     return { x, y, h: Math.max(0, height(x - 1, y), height(x, y), height(x + 1, y)) }
   })()
   const spots = layout()
@@ -69,13 +77,23 @@ export function createMarket({ bank, style, house, height = () => 0.5, marks = [
   // ---- where stalls can stand
 
   // How far the middle of a row is from the edge of the bank. Rows come in pairs, back to back, with an aisle between
-  // one pair and the next. On the south bank a walk comes first, because the houses stand right up to the edge.
+  // one pair and the next.
   function rowAt(r) {
-    const first = (north ? 0.36 : 0.85) + (r >> 1) * (2 * DEEP + 0.08 + AISLE)
+    const first = 0.36 + (r >> 1) * (2 * DEEP + 0.08 + AISLE)
     return (first + (r % 2) * (DEEP + 0.08)) * m
   }
   function depthFor(rows) {
     return rows ? rowAt(rows - 1) + (DEEP / 2 + (rows % 2 ? 0.3 : 0.85)) * m : 0
+  }
+
+  // The front row of the south bank: as near the sea as a good long row still fits on dry, level ground.
+  function shore() {
+    for (let line = end; line > Geo.GREEN + 8; line -= 0.4) {
+      const dry = []
+      for (let x = -40; x <= 40; x += 0.5) if (clearOf(x, line - 0.36 * m - 1.5 - Geo.SLOPE * x)) dry.push(x)
+      if (dry.length * 0.5 >= 30) return { base: line, middle: dry[dry.length >> 1] }
+    }
+    return { base: Geo.GREEN + 8, middle: 0 }
   }
 
   function clearOf(x, y) {
@@ -93,15 +111,13 @@ export function createMarket({ bank, style, house, height = () => 0.5, marks = [
     const list = []
     const room = LANE + (WIDE / 2) * m
     for (let row = 0; row < 8; row++) {
-      const off = (edge + rowAt(row)) * side
-      const wait = [0, 12, 40, 60][row >> 1] + (row % 2 ? 0.4 : 0)
-      // rows in front look at the river, rows behind look the other way
-      const out = (row % 2 ? 1 : -1) * side
+      const line = base - rowAt(row)
+      const wait = [0, 20, 44, 60][row >> 1] + (row % 2 ? 0.4 : 0)
       for (const way of [-1, 1]) {
         let run = 0
-        let x = MIDDLE + (way > 0 ? 0 : -PITCH * m)
-        while (Math.abs(x - MIDDLE) < 50) {
-          const lane = Geo.LANES.find(v => Math.abs(v - x) < room)
+        let x = middle + (way > 0 ? 0 : -PITCH * m)
+        while (Math.abs(x - middle) < 50) {
+          const lane = lanes.find(v => Math.abs(v - x) < room)
           if (lane != null) {
             x = lane + way * (room + 0.02)
             run = 0
@@ -110,8 +126,8 @@ export function createMarket({ bank, style, house, height = () => 0.5, marks = [
             x += way * m
             run = 0
           } else {
-            const y = Geo.midY(x) + off
-            if (clearOf(x, y)) list.push({ x, y, row, yaw: YAW + (out > 0 ? 0 : Math.PI), cost: Math.abs(x - MIDDLE) + wait })
+            const y = line - 1.5 - Geo.SLOPE * x
+            if (clearOf(x, y)) list.push({ x, y, row, yaw: YAW + (row % 2 ? Math.PI : 0), cost: Math.abs(x - middle) + wait })
             x += way * PITCH * m
             run++
           }
@@ -119,17 +135,20 @@ export function createMarket({ bank, style, house, height = () => 0.5, marks = [
       }
     }
     list.sort((a, b) => a.cost - b.cost)
-    for (const s of list) s.h = level(s)
+    for (const s of list) Object.assign(s, level(s))
     return list
   }
 
   // A stall stands on the highest ground under it, on a plank floor that hides the slope below.
   function level(s) {
     let h = 0
+    let low = Infinity
     for (const a of [-WIDE / 2, 0, WIDE / 2]) for (const b of [-DEEP / 2, 0, DEEP / 2]) {
-      h = Math.max(h, height(s.x + (ALONG[0] * a + ACROSS[0] * b) * m, s.y + (ALONG[1] * a + ACROSS[1] * b) * m))
+      const v = height(s.x + (ALONG[0] * a + ACROSS[0] * b) * m, s.y + (ALONG[1] * a + ACROSS[1] * b) * m)
+      h = Math.max(h, v)
+      low = Math.min(low, v)
     }
-    return h
+    return { h, drop: (h - low) / (m * U) + 0.06 }
   }
 
   // ---- who stands where
@@ -185,6 +204,7 @@ export function createMarket({ bank, style, house, height = () => 0.5, marks = [
     const reach = PITCH * m * 0.9
     return {
       key, at, need, depth,
+      line: depth ? base - depth : end,
       from: depth ? Math.min(gate.x - LANE - 0.4, ...held.map(p => p.from - reach)) : gate.x,
       to: depth ? Math.max(gate.x + LANE + 0.4, ...held.map(p => p.to + reach)) : gate.x,
     }
@@ -225,11 +245,12 @@ export function createMarket({ bank, style, house, height = () => 0.5, marks = [
   // Ground is ready before a stall needs it, and stays until the last one has gone.
   function ground(f) {
     const w = between(f)
-    if (!w) return { depth: 0, from: gate.x, to: gate.x, on: 0 }
+    if (!w) return { depth: 0, line: end, from: gate.x, to: gate.x, on: 0 }
     const [a, b, u] = w
     const ease = (x, y, grows) => lerp(x, y, grows ? smooth(0, 0.4, u) : smooth(0.6, 1, u))
     return {
       depth: ease(a.depth, b.depth, b.depth > a.depth),
+      line: ease(a.line, b.line, b.line < a.line),
       from: ease(a.from, b.from, b.from < a.from),
       to: ease(a.to, b.to, b.to > a.to),
       on: ease(a.depth ? 1 : 0, b.depth ? 1 : 0, b.depth > a.depth),
@@ -237,11 +258,14 @@ export function createMarket({ bank, style, house, height = () => 0.5, marks = [
   }
   // What is left of the bank for the shops with land.
   function trim(patch, f) {
-    const { depth } = ground(f)
-    if (depth <= 0) return patch
-    return north
-      ? Geo.cut(patch, Geo.SLOPE, 1, -1.5 - edge - depth)
-      : Geo.cut(patch, -Geo.SLOPE, -1, 1.5 - edge - depth)
+    const { line } = ground(f)
+    return line >= end ? patch : Geo.cut(patch, Geo.SLOPE, 1, line - 1.5)
+  }
+  // The same, as the numbers MARKET_GLSL reads.
+  function paint(f) {
+    const { line, from, to, on } = ground(f)
+    // without a market nothing is held back, not even the rounding at the very edge
+    return [line >= end ? end + 9 * !north : line, from, to, on, base, 0, 0, 0]
   }
   // Nothing in the picture changes while this stays the same.
   function key(f) {
@@ -268,7 +292,7 @@ export function createMarket({ bank, style, house, height = () => 0.5, marks = [
   function draw(Q, f, { brand, crop = () => '', weak = () => false, keep = () => 0, lift = () => 0, far = false, snow = 0 }) {
     for (const s of stalls(f)) {
       const F = frame(s.x, s.y, s.h + lift(s.firm), s.yaw, m * U * s.size)
-      drawStall(Q, F, s.firm.id, { look: brand(s.firm), crop: crop(s.firm), bad: weak(s.firm), keep: keep(s.firm), far, snow })
+      drawStall(Q, F, s.firm.id, { drop: s.drop, look: brand(s.firm), crop: crop(s.firm), bad: weak(s.firm), keep: keep(s.firm), far, snow })
     }
     const { on } = ground(f)
     if (on > 0.02) drawGate(Q, frame(gate.x, gate.y, gate.h, YAW, U * on), { north, half: LANE * 0.88, top: 1.3 + 0.35 * m, far, snow })
@@ -381,7 +405,7 @@ export function createMarket({ bank, style, house, height = () => 0.5, marks = [
   // where the camera should look when somebody opens this shop
   const at = (id, f) => stalls(f).find(s => s.id === id) || null
 
-  return { bank, spots, size: m, gate, place, stalls, stallSize, landSize, ground, trim, key, draw, solids, doors, pick, label, at }
+  return { bank, spots, size: m, gate, place, stalls, stallSize, landSize, ground, trim, paint, key, draw, solids, doors, pick, label, at }
 }
 
 // ---- the way in from the street: two posts, a beam and a row of small flags in the colours of the bank
@@ -424,7 +448,7 @@ const GOODS = {
 }
 const ROUND = ['wheat', 'beds', 'orchard', 'flowers', 'glass', 'garden']
 
-function drawStall(Q, F, id, { look, crop, bad, keep, far, snow }) {
+function drawStall(Q, F, id, { drop, look, crop, bad, keep, far, snow }) {
   const o = { keep }
   const put = (k, ...a) => Q.put(k, F, ...a)
   const white = snow > 0.45
@@ -433,7 +457,7 @@ function drawStall(Q, F, id, { look, crop, bad, keep, far, snow }) {
   const roof = white ? '#eef4fb' : look.awn
   const pale = white ? '#dfe9f4' : CREAM
 
-  put('box', 0, -0.4, 0, WIDE + 0.06, 0.43, DEEP + 0.04, '#8f7a62', 0, o)
+  put('box', 0, -drop, 0, WIDE + 0.06, drop + 0.03, DEEP + 0.04, '#a08a6c', 0, o)
   put('box', 0, 0.03, 0.19, WIDE, 0.25, 0.2, look.wall, 0, o)
   if (far) {
     put('box', 0, 0.28, 0.19, WIDE * 0.86, 0.07, 0.18, goods[0], 0, o)
