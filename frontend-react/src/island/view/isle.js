@@ -1027,7 +1027,7 @@ export function bootIsle(onReady) {
             : [Math.cos(a) * 7, 2.6, Math.sin(a) * 4 + 1.5],
         ),
         c = mixh('#ffffff', '#8f9bb0', Math.round(grey * 5) / 5),
-        /* no white cloud behind the white name */ k_ = thin * (full && I.cam ? smooth(74, 118, I.cam.px(F.o)[1]) : 1)
+        /* no white cloud behind white words */ k_ = thin * (full && I.cam ? clearOf(I.cam.px(F.o)) : 1)
       if (k_ > 0.01)
         for (const [x, y, z, r] of [
           [0, 0, 0, 1.0],
@@ -2275,6 +2275,17 @@ export function bootIsle(onReady) {
   // The words that stand on the water of the town on screen. Boats sail round them, on the side away from the land.
   let words = []
   const onWater = (L) => (words = L)
+  // How much of a cloud there may be at p: none over the name at the top, or over the words of a town.
+  let names = []
+  const clearOf = ([x, y]) =>
+    [...words, ...names].reduce(
+      (k, l) => {
+        const dx = Math.max(l.x - x, x - l.x - Math.min(l.w, 160), 0),
+          dy = Math.max(l.y - y, y - l.y - 48, 0)
+        return Math.min(k, smooth(16, 52, Math.hypot(dx, dy)))
+      },
+      smooth(74, 118, y),
+    )
   function aside(cam, [x, y]) {
     const at = (a, b) => cam.px([a * U, 0, b * U]),
       p = at(x, y)
@@ -2682,7 +2693,7 @@ export function bootIsle(onReady) {
       over(c, s, L)
     },
     labels(s) {
-      words = []
+      words = names = []
       const was_ = view_
       if (cityNow() && !sel) view_ = rest()
       try {
@@ -2727,14 +2738,14 @@ export function bootIsle(onReady) {
       if (v === 'compare')
         return sel && !wide
           ? []
-          : pair.map((id, i) => ({
+          : (names = pair.map((id, i) => ({
               x: wide ? s.x0 + (i * w) / 2 + 40 : 16,
               y: wide ? 24 : s.y0 + (i ? h / 2 + 6 : 6),
               w: wide ? 320 : 210,
               ...swap(i),
               css: 'text-align:left',
               html: `<b class="ch" style="font-size:${wide ? 32 : 23}px">${esc(P(id).name)}${ICON.down}</b><span style="color:var(--ink)"><u data-n="n:${id}"></u><em data-n="x:${id}"></em></span>`,
-            }))
+            })))
       if (split()) {
         const X = s.x0 + w * seam,
           W = wide ? 214 : 146,
