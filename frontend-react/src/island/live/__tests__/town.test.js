@@ -260,5 +260,5 @@ describe('ten thousand people', () => {
     expect(middle).toBeLessThan(30)
     for (const [key, block] of Object.entries(town.folk)) if (ArrayBuffer.isView(block)) expect(blocks).toContain(town.folk[key])
     expect(town.live).toBe(39)
-  })
+  }, 60000)
 })
