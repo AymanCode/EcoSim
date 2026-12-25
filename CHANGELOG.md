@@ -28,7 +28,7 @@ Notable changes and decisions for EcoSim, newest first. The project does not use
 
 The US rate for food service is about 66 hires per 100 jobs a year (BLS, 5.5% a month in 2024).
 
-This is a realism change, not an improvement on every measure. Late unemployment rose in 19 of the 24 towns. Jobs turn over less, so more people stay outside them: 7.5% of people had no job at all in years 8-10, against 4.3% before (6 towns). Services shops also sold less and added less space. Most of the extra people short of food in year 2 work at the starter public Food shop, which already could not pay its staff. Private Food shops no longer hire its most skilled workers away first, so more people stay there longer.
+This is a realism change, not an improvement on every measure. Late unemployment rose in 19 of the 24 towns. Jobs turn over less, so more people stay outside them: 7.5% of people had no job at all in years 8-10, against 4.3% before (6 towns). Services shops also sold less and added less space. In the town I traced, most of the extra people short of food in year 2 work at the starter public Food shop, which already could not pay its staff. Private Food shops no longer hire its most skilled workers away first, so more people stay there longer.
 
 Either half alone, or waits of 4 and 12 weeks instead of 8, gave similar late unemployment (13.0% to 14.2% in the same 12 towns, 10.5% before). With the switch off, and on `income_late` and `legacy`, runs match the previous behavior exactly. See [Firms](docs/SIMULATION.md#firms).
 
