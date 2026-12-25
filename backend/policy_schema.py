@@ -20,7 +20,17 @@ TAX_LIMITS: Dict[str, Tuple[float, float]] = {
     "wage_tax_rate": (0.0, 0.50),
     "profit_tax_rate": (0.0, 0.50),
     "investment_tax_rate": (0.0, 0.30),
+    "land_tax": (0.0, 5.0),  # dollars per space a week, not a rate
 }
+
+LAND_TAX_DEFAULT: float = 0.04
+LAND_TAX_MAX_STEP: float = 0.50
+
+
+def tax_max_step(lever: str) -> float:
+    """Largest move one decision may make to a tax lever, in the lever's own unit."""
+    return LAND_TAX_MAX_STEP if lever == "land_tax" else TAX_MAX_STEP
+
 
 ORDERED_LEVERS: Dict[str, List[Any]] = {
     "benefit_level": ["low", "neutral", "high", "crisis"],
@@ -62,6 +72,7 @@ PROMPT_POLICY_LEVERS: Tuple[str, ...] = (
     "wage_tax_rate",
     "profit_tax_rate",
     "investment_tax_rate",
+    "land_tax",
     "benefit_level",
     "public_works",
     "surplus_distribution",
@@ -82,7 +93,7 @@ PROMPT_POLICY_LEVERS: Tuple[str, ...] = (
 )
 
 POLICY_SCHEMA: Dict[str, Any] = {
-    **{lever: {"type": "float", "min": lo, "max": hi, "max_step": TAX_MAX_STEP}
+    **{lever: {"type": "float", "min": lo, "max": hi, "max_step": tax_max_step(lever)}
        for lever, (lo, hi) in TAX_LIMITS.items()},
     **{lever: list(values) for lever, values in ORDERED_LEVERS.items()},
     **{lever: sorted(values) for lever, values in SIMPLE_ENUM_LEVERS.items()},
@@ -204,19 +215,22 @@ def policy_value_set(lever: str) -> Iterable[Any]:
     return SIMPLE_ENUM_LEVERS.get(lever, set())
 
 
-def render_policy_schema_for_prompt(*, include_food_credit: bool = True) -> str:
+def render_policy_schema_for_prompt(*, include_food_credit: bool = True, include_land_tax: bool = True) -> str:
     """Render the runtime government policy schema for the LLM prompt."""
 
     lines: List[str] = []
     for lever in PROMPT_POLICY_LEVERS:
         if lever in {"food_credit_policy", "food_credit_weekly_budget"} and not include_food_credit:
             continue
+        if lever == "land_tax" and not include_land_tax:
+            continue
         schema = POLICY_SCHEMA[lever]
         if isinstance(schema, dict) and schema.get("type") == "currency":
             lines.append(f"- {lever}: nonnegative dollar amount in whole cents; no upper limit")
         elif isinstance(schema, dict) and schema.get("type") == "float":
+            unit = "dollars per space a week, " if lever == "land_tax" else ""
             lines.append(
-                f"- {lever}: float [{schema['min']:.2f}, {schema['max']:.2f}], "
+                f"- {lever}: {unit}float [{schema['min']:.2f}, {schema['max']:.2f}], "
                 f"max change {schema['max_step']:.2f} per decision"
             )
         else:

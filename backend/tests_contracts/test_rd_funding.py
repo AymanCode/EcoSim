@@ -63,6 +63,7 @@ def test_step_debt_then_funded_rd_reconciles_through_exit(
     factory, monkeypatch, sequence, performance_mode, route, remainder
 ):
     cfg = clone_config()
+    cfg.government.land_tax_all_businesses = False  # exact cash is checked without a land tax
     cfg.payment_sequence = sequence
     with use_config(cfg):
         buyer = factory.household(household_id=1, cash_balance=200.0, goods_inventory={})

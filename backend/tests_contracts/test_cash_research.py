@@ -16,6 +16,7 @@ from tools.benchmarks.panel_money import total_money_net_of_injections
 @pytest.fixture
 def cash_config():
     cfg = clone_config()
+    cfg.government.land_tax_all_businesses = False  # exact cash is checked without a land tax
     cfg.random_seed = 42
     cfg.firms.quality_research_model = "project_cash"
     with use_config(cfg):

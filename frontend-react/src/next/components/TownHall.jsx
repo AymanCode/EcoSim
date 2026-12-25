@@ -172,6 +172,8 @@ export default function TownHall({ id, arms, tick, onConfigure, onClose, locked 
             onChange={edit}
             idPrefix={`${uid}-town-${index}`}
             foodCreditAvailable={foodCreditAvailable}
+            landTaxAvailable={arm?.setup?.payment_sequence === 'income_first'}
+            households={arm?.setup?.num_households ?? null}
             foodCreditPending={pending('food_credit_policy')}
             foodCreditBudget={{
               value: proposed.food_credit_weekly_budget,

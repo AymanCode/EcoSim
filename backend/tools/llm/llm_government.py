@@ -56,12 +56,12 @@ from policy_schema import (
     SIMPLE_ENUM_LEVERS,
     SPENDING_LEVERS,
     TAX_LIMITS,
-    TAX_MAX_STEP,
     is_ordered_increase,
     is_spending_increase,
     is_tax_decrease,
     normalize_current_policy,
     normalize_food_credit_budget,
+    tax_max_step,
     render_policy_schema_for_prompt,
 )
 
@@ -395,7 +395,20 @@ def _build_system_prompt(
 
     philosophy_label = str(philosophy or "balanced").strip() or "balanced"
     food_credit_available = "gov_food_credit_policy" in (raw_metrics or {})
-    schema_text = render_policy_schema_for_prompt(include_food_credit=food_credit_available)
+    land_tax_available = "gov_land_tax" in (raw_metrics or {})
+    schema_text = render_policy_schema_for_prompt(
+        include_food_credit=food_credit_available, include_land_tax=land_tax_available
+    )
+    land_spaces = int(_safe_float((raw_metrics or {}).get("land_spaces")))
+    land_step_rule = " land_tax is in dollars and may move by at most 0.50." if land_tax_available else ""
+    land_tax_rule = (
+        "- land_tax higher: every business except the clinic pays this many dollars a week for each space it uses "
+        "(each home, each worker place in a services shop; a food shop counts as 20). "
+        f"The town has {land_spaces:,} spaces, so each $0.10 raises up to ${land_spaces * 0.10:,.0f} a week. "
+        "Business cash down; shops with thin margins may raise prices or fail. "
+        "The revenue helps households only if you spend it or cut another tax.\n"
+        if land_tax_available else ""
+    )
     eligible_households = eligible_count(max(0, num_households))
     full_coverage = WEEKLY_GRANT * eligible_households
     grocery_rule = (
@@ -441,7 +454,7 @@ CRITICAL SIMULATION RULES:
 1. ONE-STEP LIMIT: You may only change a qualitative ordered lever by one step per decision cycle.
 2. BOUNDARIES: Do not output values outside the specified valid ranges.
 3. GROUPED LEVERS: Linked lever groups must form a coherent resulting policy state.
-4. TAX STEP LIMIT: Tax levers may move by at most 0.05 per decision.
+4. TAX STEP LIMIT: Tax levers may move by at most 0.05 per decision.{land_step_rule}
 5. ACTIONS: Include at most 2 substantive policy instrument changes. Mechanical corrections do not count as LLM choices.
 6. PUBLIC WORKS: public_works=on requires unemployment >= 25% and treasury cash sufficient for startup plus reserve.
 7. UNEMPLOYMENT BAND: Choose reduce_unemployment only when labor_force_unemployment_rate is above about 40%. About 10-40% in the long run is the target. Above 40% is a red flag, and well under 10% is off-target.
@@ -454,7 +467,7 @@ LEVER EFFECTS:
 - wage_tax_rate higher: government revenue up, household take-home and consumption down.
 - profit_tax_rate higher: government revenue up, firm cash and investment capacity down.
 - investment_tax_rate higher: Higher investment_tax_rate taxes firm R&D directly; quality growth and R&D spending down.
-- benefit_level higher: unemployed income up, reservation wages and fiscal cost up.
+{land_tax_rule}- benefit_level higher: unemployed income up, reservation wages and fiscal cost up.
 {grocery_rule}- public_works on: unemployment can fall quickly, government cash falls quickly.
 - surplus_distribution on: eligible surplus flows through Misc to households after a tax skim; no bond asset is acquired.
 - minimum_wage_policy higher: wage floor up; workers may earn more but fragile firms may hire less.
@@ -1705,6 +1718,8 @@ def observe_node(state: GovernmentState, economy: Any) -> Dict[str, Any]:
         "bailout_target": gov.bailout_target,
         "bailout_budget": gov.bailout_budget,
     }
+    if getattr(gov, "supports_land_tax", False):
+        current_policy["land_tax"] = gov.land_tax
     if getattr(gov, "supports_food_credit", False):
         current_policy["food_credit_policy"] = gov.food_credit_policy
         current_policy["food_credit_weekly_budget"] = gov.food_credit_weekly_budget
@@ -2052,6 +2067,8 @@ def _validate_one_lever_value(
         return False, raw_value, "unknown_lever"
     if lever in {"food_credit_policy", "food_credit_weekly_budget"} and not getattr(government, "supports_food_credit", False):
         return False, raw_value, "food_credit_requires_income_first"
+    if lever == "land_tax" and not getattr(government, "supports_land_tax", False):
+        return False, raw_value, "land_tax_requires_income_first"
 
     current = current_policy.get(lever, _government_current_value(government, lever))
     if current is None:
@@ -2079,7 +2096,7 @@ def _validate_one_lever_value(
             return False, raw_value, "tax_value_not_numeric"
         if not (lo <= proposed <= hi):
             return False, raw_value, "tax_out_of_bounds"
-        if abs(proposed - current_float) > TAX_MAX_STEP + 1e-9:
+        if abs(proposed - current_float) > tax_max_step(lever) + 1e-9:
             return False, proposed, "tax_step_too_large"
         if fiscal_stress and is_tax_decrease(lever, current_float, proposed):
             return False, proposed, "tax_cut_during_fiscal_stress"
@@ -2320,12 +2337,20 @@ def build_allowed_government_actions(
     grouped_levers = {lever for levers in POLICY_GROUPS.values() for lever in levers}
 
     for lever, (lo, hi) in TAX_LIMITS.items():
+        if lever == "land_tax" and not getattr(government, "supports_land_tax", False):
+            continue
         try:
             current = float(current_policy[lever])
         except (KeyError, TypeError, ValueError):
             continue
         values = []
-        for proposed in (current - TAX_MAX_STEP, current + TAX_MAX_STEP):
+        step = tax_max_step(lever)
+        for proposed in (current - step, current + step):
+            if lever == "land_tax":
+                # It starts within one step of zero, so offer zero rather than no cut at all.
+                proposed = min(hi, max(lo, proposed))
+                if proposed == current:
+                    continue
             proposed = round(proposed, 4)
             if lo <= proposed <= hi:
                 values.append(proposed)
@@ -2799,6 +2824,7 @@ class LLMGovernmentAdvisor:
             if lever in government_after
             if getattr(economy.government, "supports_food_credit", False)
             or lever not in {"food_credit_policy", "food_credit_weekly_budget"}
+            if lever != "land_tax" or getattr(economy.government, "supports_land_tax", False)
         }
         start_tick = max(
             int(getattr(CONFIG.llm, "government_start_tick", 15)),

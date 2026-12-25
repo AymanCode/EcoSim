@@ -29,6 +29,7 @@ import numpy as np
 
 from agents import GovernmentAgent
 from config import CONFIG
+from policy_schema import LAND_TAX_DEFAULT
 from run_large_simulation import create_large_economy
 from run_llm_government_test import (
     build_firm_financial_rows,
@@ -41,6 +42,12 @@ from run_llm_government_test import (
 
 SCENARIOS = ("no_government", "conservative_scripted")
 
+# The scripted government raises the land tax this much per decision while the
+# treasury is in the red, up to the cap, and takes it back afterwards. Dollars
+# per space a week; simulator choices.
+SCRIPTED_LAND_TAX_STEP = 0.25
+SCRIPTED_LAND_TAX_CAP = 1.0
+
 
 def parse_args():
     parser = argparse.ArgumentParser(description="Run non-LLM government control comparisons.")
@@ -50,6 +57,8 @@ def parse_args():
     parser.add_argument("--interval", type=int, default=4)
     parser.add_argument("--first-decision-tick", type=int, default=15)
     parser.add_argument("--warmup-ticks", type=int, default=10)
+    parser.add_argument("--payment-sequence", choices=("legacy", "income_first", "income_late"), default="legacy",
+                        help="Money path to run; only income_first has the land tax.")
     parser.add_argument("--output-json", type=str, default="control_compare_latest.json")
     parser.add_argument("--output-md", type=str, default="control_compare_latest.md")
     return parser.parse_args()
@@ -102,6 +111,7 @@ def _set_government_to_noop(government: GovernmentAgent) -> None:
     government.wage_tax_rate = 0.0
     government.profit_tax_rate = 0.0
     government.investment_tax_rate = 0.0
+    government.land_tax = 0.0
     government.benefit_level = "low"
     government.unemployment_benefit_level = 0.0
     government.transfer_budget = 0.0
@@ -204,6 +214,8 @@ def _apply_conservative_policy(economy, metrics: Dict[str, object]) -> Dict[str,
         gov.sector_subsidy_level = 0
         gov.wage_tax_rate = min(0.20, max(float(gov.wage_tax_rate), 0.15))
         gov.profit_tax_rate = min(0.25, max(float(gov.profit_tax_rate), 0.20))
+        if gov.supports_land_tax:
+            gov.land_tax = max(gov.land_tax, min(SCRIPTED_LAND_TAX_CAP, gov.land_tax + SCRIPTED_LAND_TAX_STEP))
         reason = "cash_negative_austerity"
     elif cash < 10_000.0:
         gov.benefit_level = "neutral"
@@ -242,6 +254,9 @@ def _apply_conservative_policy(economy, metrics: Dict[str, object]) -> Dict[str,
         gov.profit_tax_rate = min(0.20, float(gov.profit_tax_rate))
         reason = "normal_hold"
 
+    if cash >= 0.0 and gov.supports_land_tax:
+        # The extra land tax ends once the treasury is out of the red.
+        gov.land_tax = min(gov.land_tax, max(LAND_TAX_DEFAULT, gov.land_tax - SCRIPTED_LAND_TAX_STEP))
     gov.minimum_wage_policy = "neutral"
     gov.apply_policy_levers()
     after = gov.to_dict()
@@ -392,6 +407,7 @@ def _collect_final_summary(economy, rows: List[Dict[str, object]], decisions: Li
 
 def run_scenario(args, scenario: str) -> Dict[str, object]:
     CONFIG.random_seed = args.seed
+    CONFIG.payment_sequence = getattr(args, "payment_sequence", "legacy")
     CONFIG.time.warmup_ticks = max(0, int(args.warmup_ticks))
     random.seed(CONFIG.random_seed)
     np.random.seed(CONFIG.random_seed)
@@ -570,6 +586,7 @@ def main() -> None:
             "warmup_ticks": int(args.warmup_ticks),
             "interval": int(args.interval),
             "first_decision_tick": int(args.first_decision_tick),
+            "payment_sequence": str(args.payment_sequence),
         },
         "scenarios": scenario_results,
     }

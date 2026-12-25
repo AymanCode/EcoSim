@@ -41,6 +41,8 @@ def can_start_housing_project(economy, firm, units, route):
         return False
     if firm.firm_id in _projects(economy):
         return False
+    if firm.land_tax_rate > 0.0 and firm.price <= firm.land_tax_rate:
+        return False  # the rent on a new home would not even cover its land tax
     if float(getattr(firm, "payment_wage_arrears", 0.0)) > EPS:
         return False
     if route != "self" and economy.current_tick < economy.payment_state.get(
@@ -130,6 +132,7 @@ def start_payment_mortgage_project(economy, firm):
     live_pmt = sum(l.pmt_per_tick for l in firm.housing_active_loans)
     occupied = len(firm.current_tenants)
     projected_revenue = firm.price * min(occupied + units, firm.max_rental_units + units) * cfg.housing_vacancy_buffer
+    projected_revenue -= firm.land_tax_rate * (firm.max_rental_units + units)
     if live_pmt + pmt > EPS and projected_revenue / (live_pmt + pmt) < cfg.housing_min_dscr:
         clear()
         return False

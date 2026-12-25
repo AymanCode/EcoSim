@@ -282,6 +282,7 @@ export default function SetupScreen({ setup, onStart, onWatchExample, problem = 
             <LeverEditor
               value={open.policy}
               base={DEFAULT_POLICY}
+              households={households}
               onChange={policy => actions.setTownPolicy(editing, policy)}
               idPrefix={`${uid}-town-${editing}`}
             />

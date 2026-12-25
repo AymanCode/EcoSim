@@ -310,6 +310,11 @@ function lastChanges(arm, tick) {
   return last
 }
 
+// Whether a town has a land tax: recordings from before it do not name one.
+// A town on another payment sequence cannot charge it.
+const hasLandTax = arm => (arm?.setup?.payment_sequence ?? 'income_first') === 'income_first'
+  && (arm?.policy?.land_tax !== undefined || arm?.setup?.initial_policy?.land_tax !== undefined)
+
 // The rules in force at `tick` in every town, by LEVER_GROUPS group:
 // [{ group, same, rows: [{ lever, values, differs, changedAt, was, changes }] }].
 // `values` holds each town's value in arm order and `differs` says whether any
@@ -322,7 +327,8 @@ export function rulesTable(arms, tick) {
   const rules = towns.map(arm => rulesAt(arm, tick))
   const changes = towns.map(arm => lastChanges(arm, tick))
   return LEVER_GROUPS.map(({ id, levers }) => {
-    const withBudget = levers.flatMap(lever => lever === 'food_credit_policy' ? [lever, 'food_credit_weekly_budget'] : [lever])
+    const named = levers.filter(lever => lever !== 'land_tax' || towns.some(hasLandTax))
+    const withBudget = named.flatMap(lever => lever === 'food_credit_policy' ? [lever, 'food_credit_weekly_budget'] : [lever])
     const rows = withBudget.map(lever => {
       const values = lever === 'food_credit_weekly_budget'
         ? towns.map(arm => groceryRuleAt(arm, tick, lever))

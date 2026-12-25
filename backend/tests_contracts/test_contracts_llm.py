@@ -293,11 +293,16 @@ def test_contract_policy_schema_matches_government_and_server_snapshot(tiny_econ
     economy = tiny_economy_factory(num_households=12, num_firms_per_category=1, disable_shocks=True, seed=901)
     manager = server.SimulationManager()
     manager.economy = economy
+    economy.government.supports_land_tax = True
     snapshot = manager._snapshot_government_levers()
 
     for lever in PROMPT_POLICY_LEVERS:
         assert lever in POLICY_SCHEMA
         assert lever in snapshot
+
+    # A town that cannot charge the land tax leaves it out, so its rules can be sent back as they are.
+    economy.government.supports_land_tax = False
+    assert set(PROMPT_POLICY_LEVERS) - set(manager._snapshot_government_levers()) == {"land_tax"}
 
 
 def test_contract_prompt_does_not_advertise_unknown_levers():

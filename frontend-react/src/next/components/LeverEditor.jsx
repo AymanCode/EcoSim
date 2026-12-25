@@ -1,6 +1,6 @@
 import { Fragment } from 'react'
 import {
-  COPY, DEFAULT_POLICY, LEVER_GROUPS, LEVER_OPTIONS, LEVERS, capitalise, leverName, leverValuePhrase,
+  COPY, DEFAULT_POLICY, LEVER_GROUPS, LEVER_OPTIONS, LEVERS, capitalise, landTaxBills, leverName, leverValuePhrase,
 } from '../catalog.js'
 import { PROBLEM_LEVERS, policyProblems } from '../policyRules.js'
 import CurrencyInput from '../../ui/CurrencyInput.jsx'
@@ -44,7 +44,8 @@ const BAILOUT_RESETS = {
 // Whether a lever's control shows under these rules: the sector only for
 // bailouts for one sector, the budget only while bailouts are on. A hidden
 // lever keeps its value in the vector.
-function shows(lever, rules) {
+function shows(lever, rules, landTaxAvailable) {
+  if (lever === 'land_tax') return landTaxAvailable
   if (lever === 'bailout_target') return rules.bailout_policy === 'sector'
   if (lever === 'bailout_budget') return rules.bailout_policy !== 'off'
   return true
@@ -68,7 +69,21 @@ function LeverName({ lever, changed, as: Tag = 'span', labelId, changedId, htmlF
   )
 }
 
-function Lever({ lever, value, changed, id, onPick, foodCreditAvailable, foodCreditPending }) {
+// What the land tax on the slider would cost each week, by business and in all.
+function LandTaxBills({ rate, households, id }) {
+  const { bills, town } = landTaxBills(rate, households)
+  const { before, after } = COPY.levers.landTax
+  return (
+    <div className="nx-bills" id={id}>
+      <ul>
+        {bills.map(bill => <li key={bill.id}><b>{bill.amount}</b> <span>{bill.who}</span></li>)}
+      </ul>
+      <p>{before}<b>{town}</b>{after}</p>
+    </div>
+  )
+}
+
+function Lever({ lever, value, changed, id, onPick, foodCreditAvailable, foodCreditPending, households }) {
   const spec = LEVERS[lever]
   const options = LEVER_OPTIONS[lever]
   const labelId = `${id}-label`
@@ -82,6 +97,7 @@ function Lever({ lever, value, changed, id, onPick, foodCreditAvailable, foodCre
   if (!Array.isArray(options)) {
     const { min, max } = options
     const shown = leverValuePhrase(lever, value)
+    const billsId = lever === 'land_tax' && households > 0 ? `${id}-bills` : null
     const fraction = max > min ? Math.min(1, Math.max(0, (value - min) / (max - min))) : 0
     return (
       <div className="nx-lever" data-lever={lever}>
@@ -100,10 +116,11 @@ function Lever({ lever, value, changed, id, onPick, foodCreditAvailable, foodCre
           value={value}
           aria-labelledby={labelledBy}
           aria-valuetext={shown}
-          aria-describedby={helpId}
+          aria-describedby={billsId ? `${helpId} ${billsId}` : helpId}
           style={{ '--nx-fill': along(fraction) }}
           onChange={event => onPick(toCents(Number(event.target.value)))}
         />
+        {billsId && <LandTaxBills rate={value} households={households} id={billsId} />}
       </div>
     )
   }
@@ -152,8 +169,9 @@ function Lever({ lever, value, changed, id, onPick, foodCreditAvailable, foodCre
 // Every lever of the town hall in five sections. `value` is the rules being
 // edited, `base` the rules to mark changes against; onChange always gets all
 // catalogued levers, numbers as numbers. A group rule the rules break shows under its
-// section. The bailout sector and budget show only when they apply.
-export default function LeverEditor({ value, base = DEFAULT_POLICY, onChange, idPrefix = 'levers', foodCreditAvailable = true, foodCreditPending = false, foodCreditBudget = null }) {
+// section. The bailout sector and budget show only when they apply, and the land
+// tax only where the town can charge it, with its weekly bills for `households`.
+export default function LeverEditor({ value, base = DEFAULT_POLICY, onChange, idPrefix = 'levers', foodCreditAvailable = true, foodCreditPending = false, foodCreditBudget = null, landTaxAvailable = true, households = null }) {
   const current = complete(value)
   const baseline = complete(base)
   const problems = Object.entries(policyProblems(current))
@@ -169,7 +187,7 @@ export default function LeverEditor({ value, base = DEFAULT_POLICY, onChange, id
       {LEVER_GROUPS.map(group => {
         const copy = COPY.levers.groups[group.id]
         const blurbId = `${idPrefix}-${group.id}-blurb`
-        const shown = group.levers.filter(lever => shows(lever, current))
+        const shown = group.levers.filter(lever => shows(lever, current, landTaxAvailable))
         // A broken rule shows right after the last of its levers in view in this section.
         const after = lever => problems.filter(([key]) => {
           const tied = (PROBLEM_LEVERS[key] ?? []).filter(l => shown.includes(l))
@@ -189,6 +207,7 @@ export default function LeverEditor({ value, base = DEFAULT_POLICY, onChange, id
                   onPick={pick(lever)}
                   foodCreditAvailable={foodCreditAvailable}
                   foodCreditPending={foodCreditPending}
+                  households={households}
                 />
                 {lever === 'food_credit_policy' && foodCreditBudget && (
                   <div className="nx-lever">

@@ -12,7 +12,7 @@ const REQUIRED_METRICS = [
 
 // backend/policy_schema.py PROMPT_POLICY_LEVERS, with its value sets.
 const SCHEMA = {
-  wage_tax_rate: 'rate', profit_tax_rate: 'rate', investment_tax_rate: 'rate',
+  wage_tax_rate: 'rate', profit_tax_rate: 'rate', investment_tax_rate: 'rate', land_tax: 'rate',
   benefit_level: ['low', 'neutral', 'high', 'crisis'],
   food_credit_policy: ['off', 'on'],
   public_works: ['off', 'on'],
@@ -172,7 +172,7 @@ describe('the numbers sheet catalog', () => {
 })
 
 describe('LEVERS', () => {
-  test('names all 18 catalogued levers with a phrase for every value', () => {
+  test('names all 19 catalogued levers with a phrase for every value', () => {
     expect(Object.keys(LEVERS).sort()).toEqual(Object.keys(SCHEMA).sort())
     for (const [lever, values] of Object.entries(SCHEMA)) {
       expect(LEVERS[lever].name.length, lever).toBeGreaterThan(2)
@@ -232,7 +232,7 @@ describe('describePolicy', () => {
 describe('lever groups, help and question cards', () => {
   test('every lever appears in exactly one group, and every group has a title and a blurb', () => {
     const listed = LEVER_GROUPS.flatMap(group => group.levers)
-    expect(listed).toHaveLength(18)
+    expect(listed).toHaveLength(19)
     expect([...listed].sort()).toEqual(Object.keys(LEVERS).sort())
     expect(LEVER_GROUPS.map(group => group.id)).toEqual(['taxes', 'people', 'spending', 'business', 'prices'])
     for (const { id } of LEVER_GROUPS) {

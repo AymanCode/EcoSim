@@ -232,6 +232,9 @@ class Economy:
         self.government.supports_food_credit = self.payment_sequence == "income_first"
         if self.government.supports_food_credit:
             self.government.food_credit_weekly_budget = WEEKLY_GRANT * eligible_count(len(households))
+        self.government.supports_land_tax = (
+            self.payment_sequence == "income_first" and CONFIG.government.land_tax_all_businesses
+        )
         if CONFIG.payment_food_credit_enabled:
             self.government.set_lever("food_credit_policy", "on")
         # Inflation model (CONFIG.inflation.enabled): measurement state and one
@@ -758,6 +761,7 @@ class Economy:
             "wage_tax_rate": float(gov.wage_tax_rate),
             "profit_tax_rate": float(gov.profit_tax_rate),
             "investment_tax_rate": float(gov.investment_tax_rate),
+            "land_tax": float(gov.land_tax),
             "benefit_level": str(gov.benefit_level),
             "unemployment_benefit_level": float(gov.unemployment_benefit_level),
             "public_works_toggle": str(gov.public_works_toggle),
@@ -2647,6 +2651,10 @@ class Economy:
         self._reset_household_tick_visibility()
         if not self.in_warmup:
             self._activate_queued_firms()
+        if self.government.supports_land_tax:
+            # Firms learn this week's land tax before they plan. One that enters at the week's end pays from the next.
+            for firm in self.firms:
+                firm.land_tax_rate = self.government.land_tax
 
         self.last_regime_events = []
         self.last_health_diagnostics = {}
@@ -3533,6 +3541,9 @@ class Economy:
                 price_ceiling_tax_by_firm_id[firm.firm_id] = price_ceiling_tax
             if property_tax > 0:
                 firm.cash_balance -= property_tax
+                if self.government.supports_land_tax:
+                    # A cost like wages: it lowers profit, and raises the reserves that count weeks of costs.
+                    firm.last_tick_total_costs += property_tax
 
             self._remember_profit_tax(firm, profit_tax)
 
@@ -3878,6 +3889,7 @@ class Economy:
                 hid: sum(float(cost) for name, cost in costs.items() if name in food_names)
                 for hid, costs in self.payment_book.household_purchase_cost.items()
             }
+            land_taxes = tick.tax_plan["property_taxes"] if self.government.supports_land_tax else {}
             self.payment_state["prior_settled_firm_operating_cashflow"] = {
                 firm.firm_id: (
                     float(self.payment_book.receipts.get(firm.firm_id, {}).get("revenue", 0.0))
@@ -3886,6 +3898,7 @@ class Economy:
                     - float(self.payment_book.funded_wages_by_firm.get(firm.firm_id, 0.0))
                     - float(firm.last_tick_operating_cash_cost_nonwage)
                     - float(self.payment_book.funded_ceo.get(firm.firm_id, 0.0))
+                    - float(land_taxes.get(firm.firm_id, 0.0))
                 ) for firm in self.firms
             }
             self._payment_fiscal_close(
@@ -6528,7 +6541,8 @@ class Economy:
             # Note: Other variable costs would be included here if tracked
 
             # Profit = revenue - wage_bill - price_ceiling_tax (simplified)
-            profit_before_tax = revenue - wage_bill - price_ceiling_tax
+            land_tax = firm.land_tax_due() if self.government.supports_land_tax else 0.0
+            profit_before_tax = revenue - wage_bill - price_ceiling_tax - land_tax
 
             snapshots.append({
                 "firm_id": firm.firm_id,
@@ -6539,6 +6553,7 @@ class Economy:
                     "property_tax_rate": float(firm.property_tax_rate),
                     "max_rental_units": int(firm.max_rental_units),
                     "price": float(firm.price)} if self.payment_sequence != "legacy" else {}),
+                **({"land_tax": land_tax} if self.government.supports_land_tax else {}),
             })
         return snapshots
 
@@ -7842,6 +7857,7 @@ class Economy:
             occupied = occupied_by_firm.get(firm.firm_id, 0)
             projected_units = firm.max_rental_units + units_to_build
             projected_rev = firm.price * min(occupied + units_to_build, projected_units) * vacancy_buf
+            projected_rev -= firm.land_tax_rate * projected_units
             if projected_new_pmt > 0 and projected_rev / projected_new_pmt < min_dscr:
                 firm.needs_housing_expansion_loan = False
                 firm.housing_expansion_loan_amount = 0.0
@@ -7917,6 +7933,7 @@ class Economy:
 
         _, payroll, existing_dues = firm._service_pricing_costs()
         payroll += max(0.0, slots_added) * firm._effective_base_wage_cost()
+        existing_dues += max(0.0, slots_added) * firm.land_tax_rate
         weeks = firm._expansion_runway_gate_ticks()
         reserve = weeks * (payroll + existing_dues)
         cash = max(0.0, firm.cash_balance)
@@ -8005,6 +8022,7 @@ class Economy:
         apply, evaluation = evaluate_recurring_overflow(
             rows, n=n, k=k, y=y, w=w, project_cost=project_cost, annual_rate=annual_rate,
             term_ticks=term_ticks, depreciation_rate=cfg.capital_depreciation_rate,
+            land_cost=k * firm.land_tax_rate,
         )
         trace.update(evaluation)
         trace.update(apply=apply, annual_rate=annual_rate)
@@ -10119,6 +10137,9 @@ class Economy:
         # Government metrics — lever settings (action space)
         gov = self.government
         metrics["gov_investment_tax_rate"] = gov.investment_tax_rate
+        if gov.supports_land_tax:
+            metrics["gov_land_tax"] = gov.land_tax
+            metrics["land_spaces"] = sum(firm.land_spaces() for firm in self.firms)
         metrics["gov_benefit_level"] = gov.benefit_level
         metrics["gov_public_works"] = gov.public_works_toggle
         metrics["gov_surplus_distribution"] = gov.surplus_distribution
