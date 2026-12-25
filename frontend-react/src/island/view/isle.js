@@ -2499,6 +2499,13 @@ export function bootIsle(onReady) {
           if (i === 60) ((g = [X, Y]), (gt = t))
         }
       }
+      // a stall right under the finger counts before the shop that stands behind it
+      if (bz) {
+        const f = Land.stallAt(I, x, y, 0),
+          at = f && Land.stallSpot(I, f),
+          t = at ? dot(sub([at.x * U, at.h, at.y * U], R[0]), R[1]) : 1e9
+        if (t < bt) ((bz = { f, kind: 'shop' }), (bt = Math.min(t, gt)))
+      }
       if (sh) {
         let near_ = null,
           nd = 15,

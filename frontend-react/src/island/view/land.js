@@ -1443,9 +1443,9 @@ precision highp float;void main(){}`,
       l = b[0] - b[2]
     return [(l + r) / 2, b[1], (r - l) / 2, b[3]]
   }
-  const stallAt = (I, x, y) => {
+  const stallAt = (I, x, y, finger) => {
     for (const m of I.fair || []) {
-      const f = m.pick(x, y, { cam: I.cam, f: I.f })
+      const f = m.pick(x, y, { cam: I.cam, f: I.f, finger })
       if (f) return f
     }
     return null

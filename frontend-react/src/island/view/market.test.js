@@ -188,6 +188,8 @@ describe('tapping, walking and naming', () => {
     const [x, y] = screen(end.x, end.y, 8)
     expect(market.pick(x + 15, y, { cam: cam(8), f: 1 }).id).toBe(end.id)
     expect(market.pick(x + 60, y, { cam: cam(8), f: 1 })).toBe(null)
+    expect(market.pick(x, y, { cam: cam(8), f: 1, finger: 0 }).id).toBe(end.id)
+    expect(market.pick(x + 15, y, { cam: cam(8), f: 1, finger: 0 })).toBe(null)
   })
 
   it('leaves the counter front and the place behind it free to stand on', () => {
