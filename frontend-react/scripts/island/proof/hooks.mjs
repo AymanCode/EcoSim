@@ -150,7 +150,7 @@ export function install() {
     // Follows every person and every shop from one frame to the next.
     watch(id) {
       const was = new Map(), land = new Map(), keys = new Map(), W = { stop: false }
-      const S = { frames: 0, slow: 0, gaps: [], steps: 0, bins: new Uint32Array(4000), far: [], areas: [], hops: [], from: clock.t, moved: 0 }
+      const S = { frames: 0, slow: 0, gaps: [], steps: 0, bins: new Uint32Array(4000), far: [], areas: [], fastest: 0, hops: [], from: clock.t, moved: 0 }
       const top = (list, v, more) => {
         if (list.length < 8 || v > list[7].v) { list.push({ v: +v.toFixed(4), ...more }); list.sort((a, b) => b.v - a.v); list.length = Math.min(8, list.length) }
       }
@@ -179,10 +179,13 @@ export function install() {
           for (const s of I.shops) {
             const o = land.get(s.f.id)
             if (o && o.area && s.area) {
-              top(S.areas, Math.abs(s.area - o.area) / (all[s.f.k] || 1), { shop: s.f.n, of: +(s.area / (all[s.f.k] || 1)).toFixed(3), readings: s.share && Array.from(s.share).slice(0, last(id) + 1).slice(-6), newest: last(id), week: +clock.t.toFixed(2), weeks: +(clock.t - lastT).toFixed(3), ms: Math.round(ms) })
+              // What the readings call for since the last frame is no jump, however fast: a shop can lose half its sales in four weeks.
+              const v = Math.abs(s.area - o.area) / (all[s.f.k] || 1), due = Math.abs((s.A || 0) - (o.A || 0))
+              S.fastest = Math.max(S.fastest, v)
+              top(S.areas, Math.max(0, v - due), { moved: +v.toFixed(4), due: +due.toFixed(4), shop: s.f.n, of: +(s.area / (all[s.f.k] || 1)).toFixed(3), readings: s.share && Array.from(s.share).slice(0, last(id) + 1).slice(-6), newest: last(id), week: +clock.t.toFixed(2), weeks: +(clock.t - lastT).toFixed(3), ms: Math.round(ms) })
               top(S.hops, Math.hypot(s.bx - o.x, s.by - o.y), { shop: s.f.n, week: +clock.t.toFixed(2), weeks: +(clock.t - lastT).toFixed(3), ms: Math.round(ms) })
             }
-            land.set(s.f.id, { area: s.area, x: s.bx, y: s.by })
+            land.set(s.f.id, { area: s.area, A: s.A, x: s.bx, y: s.by })
           }
           lastT = clock.t
         }
@@ -196,7 +199,7 @@ export function install() {
         const at = (q) => { let left = S.steps * q; for (let i = 0; i < 4000; i++) { left -= S.bins[i]; if (left <= 0) return i / 1000 } return 4 }
         return {
           frames: S.frames, middle: g[g.length >> 1], slowest: g[g.length - 1], long: g.filter((v) => v > 100).length,
-          people: was.size, steps: S.steps, usual: at(0.999), far: S.far, areas: S.areas, hops: S.hops,
+          people: was.size, steps: S.steps, usual: at(0.999), far: S.far, areas: S.areas, fastest: S.fastest, hops: S.hops,
           places: I.folk.filter((p) => keys.get(p.i) !== p.key + '|' + p.tent).length,
           landChanged: Object.keys({ ...start, ...end }).filter((f) => Math.abs((end[f] || 0) - (start[f] || 0)) > 0.05 * (start[f] || 1)).length,
           shops: Object.keys(end).length, body: I.p,
