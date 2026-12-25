@@ -920,7 +920,7 @@ export function bootIsle(onReady) {
     if (I.city) {
       City.sea(I, B, t)
       City.trains(I, B, t)
-    } else if (cam.s < 60) City.sea(I, B, t, words.length ? (p) => aside(cam, p) : undefined)
+    } else if (cam.s < 60) City.sea(I, B, t, words.length || names.length ? (p) => aside(cam, p) : undefined)
     if (!full) return B.send()
     // harvesters work up and down a giant's corn
     const b = I.boss
@@ -2290,12 +2290,13 @@ export function bootIsle(onReady) {
     const at = (a, b) => cam.px([a * U, 0, b * U]),
       p = at(x, y)
     let dy = 0
-    for (const l of words) {
+    for (const l of [...words, ...names]) {
       const top = l.y - 16,
         end = l.y + (l.h || (/data-n/.test(l.html) ? 48 : 26)) + 16,
-        up = end < G.h * 0.4, // over the island the way out is up, under it down
-        mid_ = l.x + l.w / 2,
-        near_ = 1 - smooth(l.w / 2 + 12, l.w / 2 + 80, Math.abs(p[0] - mid_)),
+        up = names.includes(l) || end < G.h * 0.4, // over the island the way out is up, under it down
+        w_ = Math.min(l.w, 200),
+        mid_ = l.x + w_ / 2,
+        near_ = 1 - smooth(w_ / 2 + 12, w_ / 2 + 80, Math.abs(p[0] - mid_)),
         // a boat well on the land side of the words is somewhere else on its way round
         by = up ? 1 - smooth(end, end + 70, p[1]) : smooth(top - 70, top, p[1]),
         go_ = up ? Math.min(0, top - p[1]) : Math.max(0, end - p[1])

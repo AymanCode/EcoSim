@@ -14,7 +14,7 @@ function Weeks({ state, week, weeks, adding }) {
   const lived = week ? Math.min(1, week / weeks) : 0
   const stopped = lived > 0 && lived < 1
   return (
-    <div className={`weeks ${state}${adding ? ' adding' : ''}`} aria-hidden="true">
+    <div className={adding ? 'weeks adding' : 'weeks'} aria-hidden="true">
       <div className="span">
         <i className="lived" style={{ width: `${lived * 100}%` }} />
         {marks.map(year => <i key={year} className={year / years <= lived ? 'year on' : 'year'} style={{ left: `${(year / years) * 100}%` }} />)}

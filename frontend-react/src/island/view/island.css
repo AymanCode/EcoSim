@@ -19,6 +19,9 @@
 .island header {
   z-index: 3;
 }
+.island #labels u:empty {
+  margin: 0;
+}
 .island #labels em {
   font-style: normal;
 }
