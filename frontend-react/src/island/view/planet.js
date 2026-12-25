@@ -822,10 +822,12 @@ void main(){vec3 up=normalize(vP),n=normalize(vN);float h=vA.x,n1=vn(vL*.9+3.),n
     (f._b ||= (() => {
       const F = T(id).firms.filter((z) => z.k === f.k && !z.b),
         best = () => F.length && F.reduce((a, b) => (Math.max(...b.sh.slice(8, 40)) > Math.max(...a.sh.slice(8, 40)) ? b : a)),
+        // a shop that opened with the reading still coming in has no share of sales written down yet
+        sold = (z) => z.sh?.[T(id).k] ?? 0,
         // a growing town has no such weeks yet: the one that sells most when the page first draws a shop of its trade
         top = T(id).recorded
           ? best()
-          : ((T(id).top_ ||= {})[f.k] ||= F.length && F.reduce((a, b) => (b.sh[T(id).k] > a.sh[T(id).k] ? b : a))),
+          : ((T(id).top_ ||= {})[f.k] ||= F.length && F.reduce((a, b) => (sold(b) > sold(a) ? b : a))),
         i = F.indexOf(f)
       if (f.b) return { wall: '#cfc6b4', awn: '#8a8578', ink: '#4d4a44', type: 1 }
       if (f === top)

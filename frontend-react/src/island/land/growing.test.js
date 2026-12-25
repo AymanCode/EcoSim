@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { Geo } from './geo.js'
-import { BOARDED, between, boarded, castOf, freeSlot, landBanks, roomFor, windowAt } from './growing.js'
+import { BOARDED, MOST, between, boarded, castOf, freeSlot, landAt, landBanks, roomFor, stepTo, windowAt } from './growing.js'
+import { createLandPlan } from './plan.js'
 
 const shop = (from_, z, share) => ({ f: { from_, z }, share, bays: new Map() })
 
@@ -91,5 +92,87 @@ describe('room for the shop itself', () => {
       }
       was = { at, fit }
     }
+  })
+})
+
+describe('land while a reading lands', () => {
+  // A small town where a big shop closes at reading 3 and its neighbours take over.
+  const usual = [[32, 32, 32, 0, 0, 0, 0], [28, 28, 28, 40, 42, 41, 40], [22, 22, 22, 33, 31, 32, 34], [18, 18, 18, 27, 27, 27, 26]]
+  // The same with a shop that has most of the bank, and a second upset right after: harder than a real town gets.
+  const hard = [[60, 60, 60, 0, 0, 0, 0], [20, 22, 20, 75, 80, 78, 30], [12, 10, 12, 15, 10, 12, 60], [8, 8, 8, 10, 10, 10, 10]]
+  const patches = Geo.banks('home')
+  function growing(sales) {
+    const plan = createLandPlan({ banks: patches, form: 'home', steps: sales[0].length })
+    const shops = new Map()
+    const read = k => {
+      plan.extend(k, sales.map((row, i) => {
+        const rv = row.slice(0, k + 1)
+        return { id: i + 1, k: 'Food', from_: 0, rv, z: rv.map(v => (v ? 'y' : 'x')).join('') }
+      }))
+      for (const [id, site] of Object.entries(plan.sites)) {
+        if (!shops.has(id)) shops.set(id, { x: site.x, y: site.y, w: site.w, share: site.a })
+      }
+    }
+    return { read, banks: () => [{ patch: patches.Food, shops: [...shops.values()] }] }
+  }
+  const biggest = (a, b) => Math.max(...[...new Set([...a.keys(), ...b.keys()])].map(s => Math.abs((a.get(s) || 0) - (b.get(s) || 0))))
+
+  // Plays the town with the clock three weeks a second, a new reading landing each time the clock gets to the newest one.
+  function play(dt, eased, sales = usual) {
+    const town = growing(sales), end = sales[0].length - 1
+    town.read(0); town.read(1)
+    let last = 1, clock = 0, drawn = 0, most = 0, behind = 0, arrival = 0
+    let land = landAt(town.banks(), 0, last)
+    for (let i = 0; i < 60 / dt && drawn < end * 4 - 1.02; i++) {
+      if (clock >= last * 4 - 1 && last < end) {
+        const before = landAt(town.banks(), drawn, last)
+        town.read(++last)
+        arrival = Math.max(arrival, biggest(before, landAt(town.banks(), drawn, last)))
+      }
+      clock = Math.min(last * 4 - 1, clock + dt * 3)
+      const next = Math.abs(clock - drawn) < 0.02 ? clock : drawn + (clock - drawn) * (1 - Math.exp(-dt * 9))
+      drawn = eased ? stepTo(drawn, next, clock, t => landAt(town.banks(), t, last)) : next
+      const now = landAt(town.banks(), drawn, last)
+      most = Math.max(most, biggest(land, now))
+      behind = Math.max(behind, clock - drawn)
+      land = now
+    }
+    return { most, behind, arrival, drawn }
+  }
+
+  it('does not change because the reading came', () => {
+    expect(play(1 / 60, true).arrival).toBeLessThan(1e-6)
+  })
+  it('would jump if the land just followed the clock', () => {
+    expect(play(1 / 30, false).most).toBeGreaterThan(0.01)
+  })
+  it('never moves more than half a hundredth of the bank in one picture, and still gets there', () => {
+    for (const dt of [1 / 60, 1 / 30]) {
+      const r = play(dt, true)
+      expect(r.most, `${dt}`).toBeLessThan(0.005)
+      expect(r.behind).toBeLessThan(6)
+      expect(r.drawn).toBeGreaterThan(22.9)
+    }
+  })
+  it('lets go a little faster rather than fall ever further behind', () => {
+    expect(play(1 / 60, true, hard).most).toBeLessThan(0.005)
+    const slow = play(1 / 30, true, hard)
+    expect(slow.behind).toBeLessThan(12)
+    expect(slow.most).toBeLessThan(play(1 / 30, false, hard).most / 3)
+    expect(slow.drawn).toBeGreaterThan(22.9)
+  })
+  it('goes back through it just as gently', () => {
+    const town = growing(hard)
+    hard[0].forEach((_, k) => town.read(k))
+    const at = t => landAt(town.banks(), t, hard[0].length - 1)
+    let t = 20, land = at(t), most = 0, steps = 0
+    while (t > 0.02 && steps++ < 5000) {
+      t = stepTo(t, Math.max(0, t - 0.15), t, at)
+      const now = at(t)
+      most = Math.max(most, biggest(land, now))
+      land = now
+    }
+    expect(steps).toBeLessThan(5000)
+    expect(most).toBeLessThanOrEqual(MOST * 1.05)
   })
 })

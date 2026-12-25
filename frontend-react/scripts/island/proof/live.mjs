@@ -210,7 +210,8 @@ async function follow(row, note, id, seconds, { quiet = false } = {}) {
   row('people who went to another place', m.places, 'some', m.places > 0)
   row('shops whose land changed', `${m.landChanged} of ${m.shops}`, 'some', m.landChanged > 0)
   row('longest step of a person in one frame', `${m.far[0]?.v ?? 0}, 999 of 1,000 under ${m.usual} (${m.steps.toLocaleString('en-US')} steps)`, `under ${LIMIT.step}`, m.steps > 0 && (m.far[0]?.v ?? 0) < LIMIT.step)
-  row('biggest change of land in one frame', `${((m.areas[0]?.v ?? 0) * 100).toFixed(2)}% of the bank`, `under ${LIMIT.area * 100}%`, m.areas.length > 0 && m.areas[0].v < LIMIT.area)
+  note('fastest change of land in one frame', `${(m.fastest * 100).toFixed(2)}% of the bank`)
+  row('land that moved more than its sales did, in one frame', `${((m.areas[0]?.v ?? 0) * 100).toFixed(2)}% of the bank`, `under ${LIMIT.area * 100}%`, m.areas.length > 0 && m.areas[0].v < LIMIT.area)
   row('furthest a shop building moved in one frame', m.hops[0]?.v ?? 0, `under ${LIMIT.hop}`, m.hops.length > 0 && m.hops[0].v < LIMIT.hop)
   const bad = { people: m.far.filter((v) => v.v >= LIMIT.step), land: m.areas.filter((v) => v.v >= LIMIT.area), buildings: m.hops.filter((v) => v.v >= LIMIT.hop) }
   for (const [k, list] of Object.entries(bad)) if (list.length) note(`${k} that jumped`, JSON.stringify(list.slice(0, 4)))

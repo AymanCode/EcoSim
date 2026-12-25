@@ -22,6 +22,8 @@ import {
   route,
   setSize,
   size,
+  settled,
+  SETTLED,
   stepOf,
   wk,
 } from './core.js'
@@ -270,6 +272,11 @@ export function bootIsle(onReady) {
         : Math.abs(want - was) < 0.02
           ? want
           : near(was, want, dt, clock.on && Math.abs(want - was) < 3 ? 9 : 5)
+    // A jump along the timeline is a jump. While the weeks just run on, no fence may skip ahead.
+    if (first || old || Math.abs(want - I.goal) > 0.5) I.leap = true
+    else if (Math.abs(want - was) < 0.5) I.leap = false
+    I.goal = want
+    if (!I.leap && !T(I.id).recorded && I.lt !== was) I.lt = Land.ease(I, was, I.lt, want)
     const moved = first || Math.abs(I.lt - was) > 1e-4
     I.mood = first ? mood01(I.id, t) : near(I.mood, mood01(I.id, t), dt, 3)
     const top = giant(I.id, stepOf(I.lt))
@@ -2301,6 +2308,8 @@ export function bootIsle(onReady) {
         : put(c, 'o', 'too ill to work', () => dig({ care: 1, id: I.id })),
     ]
   }
+  // the player may have changed the rules a town started with
+  const ruleNow = (id) => P(id).rule + (!T(id)?.recorded && decisionsOf(id).length ? ', changed since' : '')
   const shopsAt = (id, k) => T(id).firms.filter((f) => sells(f) && alive(f, k) && f.sh[k] > 0.002).length,
     topS = (id, t) => Math.round((giant(id, stepOf(t))?.sh[stepOf(t)] || 0) * 100),
     sick = (id, t) => sickN(id, t).reduce((a, b) => a + b)
@@ -2553,7 +2562,7 @@ export function bootIsle(onReady) {
       v === 'places'
         ? ['Whose land is it?', 'More sales, more land']
         : v === 'place'
-          ? [P(a).name, cityNow() ? P(a).rule.replace('Small town, c', 'C') : P(a).rule]
+          ? [P(a).name, cityNow() ? P(a).rule.replace('Small town, c', 'C') : ruleNow(a)]
           : v === 'leaders'
             ? a
               ? [P(a).name, P(a).rule]
@@ -2725,7 +2734,7 @@ export function bootIsle(onReady) {
           L_ = [
             {
               x: nw ? clamp(nw[0] - 60, s.x0 + 16, s.x1 - 130) : Math.max(s.x0 + 16, z.ax - r),
-              y: nw ? Math.max(s.y0 + 2, nw[1] - 34) : Math.max(s.y0 + 2, z.ay - r * 0.84),
+              y: nw ? Math.max(s.y0 + 2, nw[1] - 34) : Math.max(s.y0 + 2, z.ay - r * 0.84 - 16),
               w: 120,
               cls: 'bank',
               html: '<span style="color:var(--ink)">Food shops</span>',
@@ -2756,7 +2765,9 @@ export function bootIsle(onReady) {
     },
     beat: () => q + (rel() > 2),
     num: (k, id, t_, t = weekOf(id)) =>
-      k === 'l'
+      route.v === 'compare' && 'nx'.includes(k) && !settled(id, t)
+        ? (k === 'x' ? `joins in week ${SETTLED + 1}` : '')
+        : k === 'l'
         ? times(id, onShore(id, t, LOOKING))
         : k === 'o'
           ? times(id, onShore(id, t, UNABLE))
@@ -2817,7 +2828,8 @@ export function bootIsle(onReady) {
                 : (x) => topS(x, t),
           d = f(a) - f(b),
           n = P(d > 0 ? a : b).name,
-          g = giant(d > 0 ? a : b, k)
+          late = pair.find((x) => !settled(x, t))
+        if (late) return `${esc(P(late).name)} can be compared from week ${SETTLED + 1}`
         return !d
           ? 'The same on both, this week'
           : q === 'health'

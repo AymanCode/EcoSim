@@ -162,10 +162,10 @@ const build = () => {
       }
   }
   // the simulator needs a few weeks to set a town up. Until then a graph says when its line begins
-  function early(g, y1) {
+  function early(g, y) {
     if (clock.live > FIRST) return
     const s = `The line starts in week ${FIRST + 1}`
-    text(g.c, s, (g.x0 + g.x1) / 2, y1 / 2 + 5, INK, FONT, 'center')
+    text(g.c, s, (g.x0 + g.x1) / 2, y, INK, FONT, 'center')
   }
   // the moment you are looking at
   function moment(g, t, y1) {
@@ -180,7 +180,7 @@ const build = () => {
   function edge(g, y1, ty) {
     const c = g.c,
       x = xOf(g, clock.live)
-    if (clock.live <= FIRST) return early(g, y1)
+    if (clock.live <= FIRST) return early(g, Math.min(ty, y1 / 2 + 5)) // on a person's four rows, inside the first one
     if (g.x1 - x < 12) return
     c.fillStyle = 'rgba(253,248,234,.7)'
     for (let y = 1; y < y1 - 2; y += 7) c.fillRect(x - 0.75, y, 1.5, 3.5)
