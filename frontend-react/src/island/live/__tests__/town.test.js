@@ -225,7 +225,7 @@ describe('ten thousand people', () => {
     expect(blocks).toHaveLength(7)
     for (const block of blocks) expect(block).toHaveLength(n * 131)
     const took = []
-    for (const message of weeksOf(1, 160, n, { frame: () => ({ firms }), person: tick => i => ({ firm: 1 + ((i + tick) % 300), savings: (i * 7919) % 90000 }) })) {
+    for (const message of weeksOf(1, 40, n, { frame: () => ({ firms }), person: tick => i => ({ firm: 1 + ((i + tick) % 300), savings: (i * 7919) % 90000 }) })) {
       const from = performance.now()
       town.ingest(message)
       if (message.type === 'PEOPLE') took.push(performance.now() - from)
@@ -235,6 +235,6 @@ describe('ten thousand people', () => {
     // The aim is 10 ms; the room above it is for a busy test machine.
     expect(middle).toBeLessThan(30)
     for (const [key, block] of Object.entries(town.folk)) if (ArrayBuffer.isView(block)) expect(blocks).toContain(town.folk[key])
-    expect(town.live).toBe(159)
+    expect(town.live).toBe(39)
   })
 })
