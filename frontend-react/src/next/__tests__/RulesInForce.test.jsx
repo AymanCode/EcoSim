@@ -86,6 +86,19 @@ describe('RulesInForce', () => {
     expect(screen.queryByRole('rowheader', { name: /^Tax on land/ })).toBeNull()
   })
 
+  test('sharing spare money shows for towns that report it, and is not assumed off for older recordings', () => {
+    draw()
+    expect(screen.queryByRole('rowheader', { name: /^Sharing spare money/ })).toBeNull()
+    const towns = [createArm({ ...TOWN_A }), createArm({ ...TOWN_B })]
+    ingest(towns[0], { tick: 1, metrics: { governmentPolicy: { surplus_distribution: 'off' } } })
+    ingest(towns[1], { tick: 1, metrics: { governmentPolicy: { surplus_distribution: 'on' } }, events: [{ id: 'p', type: 'policy_changed', tick: 1, text: 'surplus_distribution=on' }] })
+    cleanup()
+    draw({ arms: towns, tick: 1 })
+    const cells = within(row('Sharing spare money')).getAllByRole('cell')
+    expect(cells[0]).toHaveTextContent('off')
+    expect(cells[1]).toHaveTextContent('on')
+  })
+
   test('compares the recorded grocery caps in dollars and does not invent earlier values', () => {
     const towns = [
       createArm({ ...TOWN_A, setup: { payment_sequence: 'income_first' } }),

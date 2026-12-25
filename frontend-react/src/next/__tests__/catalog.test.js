@@ -15,6 +15,7 @@ const SCHEMA = {
   wage_tax_rate: 'rate', profit_tax_rate: 'rate', investment_tax_rate: 'rate', land_tax: 'rate',
   benefit_level: ['low', 'neutral', 'high', 'crisis'],
   food_credit_policy: ['off', 'on'],
+  surplus_distribution: ['off', 'on'],
   public_works: ['off', 'on'],
   minimum_wage_policy: ['low', 'neutral', 'high'],
   sector_subsidy_target: ['none', 'food', 'housing', 'services', 'healthcare'],
@@ -172,7 +173,7 @@ describe('the numbers sheet catalog', () => {
 })
 
 describe('LEVERS', () => {
-  test('names all 19 catalogued levers with a phrase for every value', () => {
+  test('names all 20 catalogued levers with a phrase for every value', () => {
     expect(Object.keys(LEVERS).sort()).toEqual(Object.keys(SCHEMA).sort())
     for (const [lever, values] of Object.entries(SCHEMA)) {
       expect(LEVERS[lever].name.length, lever).toBeGreaterThan(2)
@@ -232,7 +233,7 @@ describe('describePolicy', () => {
 describe('lever groups, help and question cards', () => {
   test('every lever appears in exactly one group, and every group has a title and a blurb', () => {
     const listed = LEVER_GROUPS.flatMap(group => group.levers)
-    expect(listed).toHaveLength(19)
+    expect(listed).toHaveLength(20)
     expect([...listed].sort()).toEqual(Object.keys(LEVERS).sort())
     expect(LEVER_GROUPS.map(group => group.id)).toEqual(['taxes', 'people', 'spending', 'business', 'prices'])
     for (const { id } of LEVER_GROUPS) {
@@ -274,6 +275,8 @@ describe('lever groups, help and question cards', () => {
     expect(LEVERS.infrastructure_spending.help).toBe('Sets how much the town hall spends on roads and buildings in each week it has the cash to cover it.')
     expect(LEVERS.technology_spending.help).toBe('Sets how much the town hall spends on new technology in each week it has the cash to cover it.')
     expect(LEVERS.social_spending.help).toBe('Sets how much the town hall spends each week on community programmes, up to the cash it has.')
+    // make_investments and the misc pool: 12% of the cash above $50,000 a week, to at most 50 drawn households.
+    expect(LEVERS.surplus_distribution.help).toBe('When on, the town hall hands out part of any cash it holds above $50,000 each week, to about 50 families picked at random.')
     expect(LEVERS.public_works.help).toBe('When on, the town hall runs its own business and hires people to work in it, if it can afford to start one.')
     expect(QUESTIONS.map(question => question.blurb).join(' ')).not.toMatch(/\bfirms\b/)
   })

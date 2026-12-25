@@ -310,10 +310,13 @@ function lastChanges(arm, tick) {
   return last
 }
 
-// Whether a town has a land tax: recordings from before it do not name one.
-// A town on another payment sequence cannot charge it.
-const hasLandTax = arm => (arm?.setup?.payment_sequence ?? 'income_first') === 'income_first'
-  && (arm?.policy?.land_tax !== undefined || arm?.setup?.initial_policy?.land_tax !== undefined)
+// Older recordings do not name every lever, and an assumed value could be wrong.
+const names = (arm, lever) => arm?.policy?.[lever] !== undefined || arm?.setup?.initial_policy?.[lever] !== undefined
+// A town on another payment sequence cannot charge the land tax.
+const LISTED_WHEN = {
+  land_tax: arm => (arm?.setup?.payment_sequence ?? 'income_first') === 'income_first' && names(arm, 'land_tax'),
+  surplus_distribution: arm => names(arm, 'surplus_distribution'),
+}
 
 // The rules in force at `tick` in every town, by LEVER_GROUPS group:
 // [{ group, same, rows: [{ lever, values, differs, changedAt, was, changes }] }].
@@ -327,7 +330,7 @@ export function rulesTable(arms, tick) {
   const rules = towns.map(arm => rulesAt(arm, tick))
   const changes = towns.map(arm => lastChanges(arm, tick))
   return LEVER_GROUPS.map(({ id, levers }) => {
-    const named = levers.filter(lever => lever !== 'land_tax' || towns.some(hasLandTax))
+    const named = levers.filter(lever => !LISTED_WHEN[lever] || towns.some(LISTED_WHEN[lever]))
     const withBudget = named.flatMap(lever => lever === 'food_credit_policy' ? [lever, 'food_credit_weekly_budget'] : [lever])
     const rows = withBudget.map(lever => {
       const values = lever === 'food_credit_weekly_budget'

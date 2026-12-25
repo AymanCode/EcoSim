@@ -422,6 +422,12 @@ export const LEVERS = {
     values: { off: 'off', on: 'on' },
     policy: { off: 'no new grocery benefit awards', on: 'grocery benefit awards' },
   },
+  surplus_distribution: {
+    name: 'sharing spare money',
+    help: 'When on, the town hall hands out part of any cash it holds above $50,000 each week, to about 50 families picked at random.',
+    values: { off: 'off', on: 'on' },
+    policy: { off: 'no sharing of spare money', on: 'spare money shared with 50 families' },
+  },
   public_works: {
     name: 'public works jobs',
     help: 'When on, the town hall runs its own business and hires people to work in it, if it can afford to start one.',
@@ -534,6 +540,7 @@ export const DEFAULT_POLICY = {
   land_tax: 0.04,
   benefit_level: 'neutral',
   food_credit_policy: 'off',
+  surplus_distribution: 'off',
   public_works: 'off',
   minimum_wage_policy: 'neutral',
   sector_subsidy_target: 'none',
@@ -569,6 +576,7 @@ export const LEVER_OPTIONS = {
   rent_stabilization_level: ['off', 'monitor', 'soft', 'strict'],
   bailout_policy: ['off', 'sector', 'all'],
   bailout_budget: [0, 5000, 10000, 25000, 50000],
+  surplus_distribution: ['off', 'on'],
   public_works: ['off', 'on'],
   sector_subsidy_target: ['none', 'food', 'housing', 'services', 'healthcare'],
   price_stabilization_target: ['none', 'food', 'services', 'healthcare'],
@@ -579,7 +587,7 @@ export const LEVER_OPTIONS = {
 // Titles and blurbs are in COPY.levers.groups.
 export const LEVER_GROUPS = [
   { id: 'taxes', levers: ['wage_tax_rate', 'profit_tax_rate', 'investment_tax_rate', 'land_tax'] },
-  { id: 'people', levers: ['minimum_wage_policy', 'benefit_level', 'food_credit_policy', 'social_spending'] },
+  { id: 'people', levers: ['minimum_wage_policy', 'benefit_level', 'food_credit_policy', 'surplus_distribution', 'social_spending'] },
   { id: 'spending', levers: ['public_works', 'infrastructure_spending', 'technology_spending'] },
   { id: 'business', levers: ['sector_subsidy_target', 'sector_subsidy_level', 'bailout_policy', 'bailout_target', 'bailout_budget'] },
   { id: 'prices', levers: ['price_stabilization_target', 'price_stabilization_level', 'rent_stabilization_level'] },
@@ -796,7 +804,7 @@ export const COPY = {
     moments: { closed: 'Closed', opened: 'Opened', lost: n => `−${n} jobs`, gained: n => `+${n} jobs`, badLoans: amount => `Unpaid loans ${amount}` },
     banner: {
       minimum_wage_policy: 'NEW MIN. WAGE', benefit_level: 'NEW BENEFITS', food_credit_policy: 'GROCERY BENEFIT', food_credit_weekly_budget: 'GROCERY BENEFIT', wage_tax_rate: 'NEW WAGE TAX', profit_tax_rate: 'NEW PROFIT TAX',
-      investment_tax_rate: 'NEW INVEST. TAX', land_tax: 'NEW LAND TAX', public_works: 'PUBLIC WORKS', sector_subsidy_target: 'SUBSIDIES', sector_subsidy_level: 'SUBSIDIES',
+      investment_tax_rate: 'NEW INVEST. TAX', land_tax: 'NEW LAND TAX', surplus_distribution: 'SPARE MONEY', public_works: 'PUBLIC WORKS', sector_subsidy_target: 'SUBSIDIES', sector_subsidy_level: 'SUBSIDIES',
       price_stabilization_target: 'PRICE CONTROLS', price_stabilization_level: 'PRICE CONTROLS', rent_stabilization_level: 'RENT CONTROLS',
       infrastructure_spending: 'NEW SPENDING', technology_spending: 'NEW SPENDING', social_spending: 'NEW SPENDING',
       bailout_policy: 'BAILOUTS', bailout_target: 'BAILOUTS', bailout_budget: 'BAILOUTS', many: 'NEW RULES',
@@ -1236,6 +1244,7 @@ export const COPY = {
         benefit_level: 'Help for people out of work',
         food_credit_policy: 'Grocery benefit',
         food_credit_weekly_budget: 'Grocery benefit weekly cap',
+        surplus_distribution: 'Sharing spare money',
         social_spending: 'Social spending',
         public_works: 'Public works jobs',
         infrastructure_spending: 'Spending on roads and buildings',
