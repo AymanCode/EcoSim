@@ -3,7 +3,7 @@
 import { City } from './city.js'
 import { GX } from './gl.js'
 import { Geo } from '../land/geo.js'
-import { between, boarded as closedLately, castOf, edgeOf, freeSlot, landBanks, windowAt } from '../land/growing.js'
+import { between, boarded as closedLately, castOf, edgeOf, freeSlot, landBanks, roomFor, windowAt } from '../land/growing.js'
 import { MARKET_GLSL, createMarket } from './market.js'
 import { Planet } from './planet.js'
 import { Solid } from './solid.js'
@@ -1004,8 +1004,15 @@ precision highp float;void main(){}`,
   }
   // The front shop stands wholly inside its own fence. Where the land has shrunk too far for that, the shop is drawn a little smaller.
   function seat(I, s) {
-    const m = (I.hs * lerp(1, 1.3, s.g)) / U,
-      try_ = (k) => Geo.seats(s.P, 0.62 * m * k + 1.05, 1.27 * m * k + 1.05, 0.4 * m * k + 1.15)
+    const m = (I.hs * lerp(1, 1.3, s.g)) / U
+    if (!T(I.id).recorded) {
+      const { fit, spots } = roomFor(s.P, m)
+      s.fit = I.city ? Math.max(fit, 0.66) : fit
+      ;[s.bx, s.by] = Geo.nearest(spots, s.bx, s.by)
+      s.last = [s.bx, s.by]
+      return
+    }
+    const try_ = (k) => Geo.seats(s.P, 0.62 * m * k + 1.05, 1.27 * m * k + 1.05, 0.4 * m * k + 1.15)
     let k = 1,
       Q = try_(1)
     if (!Q.length) {
