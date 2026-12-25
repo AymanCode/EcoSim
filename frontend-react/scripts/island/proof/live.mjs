@@ -168,15 +168,15 @@ async function begin({ towns, people, years }, { second = false } = {}) {
   await nap(700)
   await picture(second ? 'second-setup' : 'setup')
   if (towns === 2) await press('secondTown', PRESS.secondTown)
-  await press('choosePeople', PRESS.choosePeople, dialog)
-  await nap(300)
+  // a wide screen shows people and years at once, a phone has a tab for each
+  const tab = async (key) => { if (await sees(PRESS[key], 0, dialog)) { await press(key, PRESS[key], dialog); await nap(300) } }
+  await tab('choosePeople')
   // A size the start screen does not offer is handed over when the town starts; the press is the nearest smaller one.
   if (!(await sees(PRESS.people(people), 300, dialog))) {
     await ask('people', people)
     await press('people 100', PRESS.people(100), dialog)
   } else await press(`people ${people}`, PRESS.people(people), dialog)
-  await press('chooseYears', PRESS.chooseYears, dialog)
-  await nap(300)
+  await tab('chooseYears')
   await press(`years ${years}`, PRESS.years(years), dialog)
   await nap(300)
   await picture(second ? 'second-plan' : 'plan')
@@ -300,6 +300,12 @@ async function unchanged(row, what, id, then) {
   const apart = await ask('landApart', then.land, await ask('land', id)), same = (await ask('history', id, then.k)) === then.sum
   row(what, `${same ? 'same' : 'OTHER'} people and shops, land ${(apart * 100).toFixed(2)}% apart`, `the same, land under ${LIMIT.same * 100}%`, same && apart < LIMIT.same)
 }
+// Waits until the land has reached the week on the slider.
+async function landed(id) {
+  const t0 = Date.now()
+  await until('the land to reach its week', 15000, async () => (await ask('landBehind', id)) < 0.01)
+  return `${((Date.now() - t0) / 1000).toFixed(1)} s`
+}
 async function past(row, note, id) {
   // there has to be something to look back at
   if ((await state(id)).t < 24) await until('some weeks to look back at', 30000, async () => (await state(id)).t >= 24)
@@ -310,7 +316,8 @@ async function past(row, note, id) {
   await page.mouse.down()
   await page.mouse.move(x(before.t * 0.5), y, { steps: 12 })
   await page.mouse.up()
-  await nap(900)
+  await nap(300)
+  note('land reached the week after', await landed(id))
   const a = await state(id), sum = await ask('history', id, a.k), land = await ask('land', id)
   row('dragged back', `week ${before.week} to ${a.week}`, 'earlier', a.t < before.t - 2)
   await picture('looking-back')
@@ -325,10 +332,11 @@ async function past(row, note, id) {
   return { t: a.t, k: a.k, sum, land }
 }
 // The week looked at before, looked at again much later.
-async function samePast(row, id, then) {
+async function samePast(row, note, id, then) {
   const now = await state(id)
   await ask('goTo', then.t)
-  await nap(900)
+  await nap(300)
+  note('land reached the week after', await landed(id))
   await unchanged(row, `week ${Math.floor(then.t)} looked at again from week ${now.week}`, id, then)
   await ask('goTo', now.t)
 }
@@ -418,7 +426,7 @@ async function finish(row, note, id, then) {
   const a = await state(id)
   if (!a.on) await play()
   await ask('hurry', 8)
-  const b = await until('the last week', 90000, async () => { const s = await state(id); return s.t >= s.horizon - 1.5 && s })
+  const b = await until('the last week', 90000, async () => { const s = await state(id); return s.t >= s.horizon - 1.01 && s })
   await ask('hurry', 1)
   row('played to the end', `week ${b.week + 1}`, `week ${a.horizon}`, b.week + 1 >= a.horizon - 1)
   const turn = await ask('turnover', id, 2, b.k)
@@ -427,10 +435,10 @@ async function finish(row, note, id, then) {
   const nth = +(/x(\d+)$/.exec(id)?.[1] ?? 0), sent = [...wire.closed].filter(([k, week]) => +k.split(' ')[0] === nth && week <= b.k * 4).length
   if (nth) row('shops closed, against what the server said', `${turn.closed}, the server said ${sent}`, 'the same', turn.closed === sent)
   else row('shops that closed', turn.closed, 'some', turn.closed > 0)
-  if (then) await samePast(row, id, then)
   await picture('finished')
   await nap(1200)
   await picture('finished-settled')
+  if (then) await samePast(row, note, id, then)
   return b
 }
 async function another(row, note, id, b) {
