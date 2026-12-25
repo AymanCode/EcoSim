@@ -108,7 +108,7 @@ The town view disables the **Test an AI mayor** card and labels it **No AI model
 Open http://localhost:5173/?view=island to see a town as a small 3D island. A shop's land is its share of sales, everyone in the town walks on it, and you can tap anything to look inside.
 
 - **Recorded towns** ship with the app and play without a backend.
-- **Your own town** runs on the backend. Start one or two towns, with up to 10,000 people shared between them, for 1 to 10 years.
+- **Your own town** runs on the backend. Start one or two towns, with up to 10,000 people shared between them, for 1, 2, 5 or 10 years.
 - **Change rules** while your town runs. A change lands within a few weeks and joins the town's list of decisions.
 - **Leaders** are recorded for now. You can see what a leader decided in a recorded town, but you cannot put one in charge of your own.
 

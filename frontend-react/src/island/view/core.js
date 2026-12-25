@@ -34,6 +34,10 @@ export const money = (v) =>
 
 export const P = (id) => PLACES.find((p) => p.id === id) || LEADERS.find((p) => p.id === id) || towns.get(id)
 export const FIRST = 12 // weeks 1 to 8 are the simulator setting itself up
+// Weeks 1 to 10 of a recorded place give everyone work, so it would say that nobody wants a job.
+// Its numbers count from the first week whose four-week average holds none of those weeks.
+export const SETTLED = 13
+export const settled = (id, t) => !T(id)?.recorded || t >= SETTLED
 export const stepOf = (t) => readingOf(t, Infinity) // people and shops are read every 4 weeks. The clock never runs past what a town has
 export const stepF = (t) => Math.max(0, (t + 1) / PEOPLE_EVERY)
 // How many people the island shows, 0 for everyone in the town. A bigger town is the same one several times over, a smaller one is a part of it.
@@ -400,15 +404,19 @@ export function timebar(host) {
         const x = clamp((p / 100) * w, h, Math.max(h, w - h))
         pill.style.left = x + 'px'
         const yw = (52 / (long + 1)) * w,
-          every = Math.ceil(years.length / 5)
+          every = Math.ceil(years.length / 5),
+          wide = years.map((n) => n.offsetWidth),
+          hidden = (i) => {
+            const a = i * yw,
+              b = a + wide[i]
+            return i % every > 0 || (i > 0 && b > w + 6) || (a < x + h + 3 && b > x - h - 3)
+          },
+          tight = !hidden(0) && every * yw < wide[0] + 10
+        // Settled in one go: hiding a label again after showing it would restart its fade, and it would never go.
         years.forEach((n, i) => {
-          const a = i * yw,
-            b = a + n.offsetWidth
           n.style.left = `${((i * 52) / (long + 1)) * 100}%`
-          n.classList.toggle('off', i % every > 0 || (i > 0 && b > w + 6) || (a < x + h + 3 && b > x - h - 3))
+          n.classList.toggle('off', hidden(i) || (tight && i === every))
         })
-        if (!years[0].classList.contains('off') && every * yw < years[0].offsetWidth + 10)
-          years[every]?.classList.add('off')
         trk.setAttribute('aria-valuemax', Math.floor(clock.live) + 1)
         trk.setAttribute('aria-valuenow', Math.floor(clock.t) + 1)
         trk.setAttribute('aria-valuetext', s)

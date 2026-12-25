@@ -107,7 +107,10 @@ function Who({ rule, rules, draft, active, locked, onWho }) {
   )
 }
 
-function Rule({ rule, rules, draft, people, active, took, locked, onChange, onActive }) {
+function Rule({ rule, rules, draft, people, active, took, note, locked, onChange, onActive }) {
+  // The words stay while the line folds away.
+  const [said, setSaid] = useState(note)
+  if (note && note !== said) setSaid(note)
   const text = valueOf(rule, draft, people), off = rule.zero && stepOf(rule, draft) === 0
   // The drawing hops each time the value moves, whoever moved it.
   const [seen, setSeen] = useState(text)
@@ -138,6 +141,7 @@ function Rule({ rule, rules, draft, people, active, took, locked, onChange, onAc
       <span className="ru-name">{rule.name}</span>
       <Value text={text} off={off} />
       {rule.toggle ? <Switch {...shared} onStep={onStep} /> : <Scale {...shared} text={text} onStep={onStep} />}
+      <p className={`ru-fold ru-note${note ? ' ru-open' : ''}`}><span key={said}>{said}</span></p>
       {rule.who && <Who {...shared} active={active} onWho={who => send(patchWho(rule, who, draft))} />}
     </div>
   )
@@ -145,7 +149,7 @@ function Rule({ rule, rules, draft, people, active, took, locked, onChange, onAc
 
 // The editor alone. `rules` are in force, `draft` is what is shown, `onChange` gets the levers to change.
 // `people` is how many live in the town, for the one amount that depends on it.
-export function RuleBoard({ rules, draft, onChange, people, locked = false, took = NOTHING }) {
+export function RuleBoard({ rules, draft, onChange, people, locked = false, took = NOTHING, noteOf }) {
   const [tab, setTab] = useState(0)
   const [active, setActive] = useState(null)
   const id = useId(), tabs = useRef([])
@@ -187,7 +191,7 @@ export function RuleBoard({ rules, draft, onChange, people, locked = false, took
             {g.rules.map(rule => (
               <Rule
                 key={rule.id} rule={rule} rules={rules} draft={draft} people={people} locked={locked}
-                active={rule.id === active} took={took.includes(rule.id)} onChange={onChange} onActive={setActive}
+                active={rule.id === active} took={took.includes(rule.id)} note={noteOf?.(rule)} onChange={onChange} onActive={setActive}
               />
             ))}
           </div>
@@ -221,7 +225,8 @@ function Changes({ list }) {
 }
 
 // Rules for a town that is running: the board, a draft, and the way to start it.
-export default function Rules({ town, rules, pending, onApply }) {
+// `notes` says for a lever that was changed since when that holds.
+export default function Rules({ town, rules, pending, notes = {}, onApply }) {
   const [mine, setMine] = useState(() => pending?.changes ?? {})
   const [sent, setSent] = useState(() => pending?.changes ?? null)
   const [heard, setHeard] = useState(() => JSON.stringify(pending ?? null))
@@ -279,6 +284,10 @@ export default function Rules({ town, rules, pending, onApply }) {
     if (waiting && foot.current?.contains(document.activeElement)) foot.current.focus({ preventScroll: true })
   }, [waiting])
 
+  const noteOf = rule => waiting && rule.levers.some(lever => lever in pending.changes)
+    ? 'Starts next week'
+    : rule.levers.map(lever => notes[lever]).find(Boolean)
+
   const change = patch => {
     setQuiet(true)
     setSent(null)
@@ -297,7 +306,7 @@ export default function Rules({ town, rules, pending, onApply }) {
   }
   return (
     <section className={`ru-panel${open ? ' ru-drafting' : ''}`} ref={box} aria-label={town?.name ? `Rules of ${town.name}` : 'Rules'}>
-      <RuleBoard rules={rules} draft={draft} people={town?.n} onChange={change} locked={waiting} took={took} />
+      <RuleBoard rules={rules} draft={draft} people={town?.n} onChange={change} locked={waiting} took={took} noteOf={noteOf} />
       <div className="ru-foot" ref={foot} tabIndex={-1} inert={!open} aria-hidden={!open || undefined}>
         <p className={`ru-refused${refused ? ' ru-on' : ''}`} role="alert">{refused ? 'The town hall could not make this change.' : ''}</p>
         <div className="ru-do">

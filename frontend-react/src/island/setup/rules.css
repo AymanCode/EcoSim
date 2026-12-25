@@ -46,6 +46,9 @@
 .island .ru-pic { grid-row: 1 / 3; align-self: center; width: 46px; height: 46px; margin-top: -6px; }
 .island .ru-hop0 { animation: ru-hop-a .34s var(--ru-ease); }
 .island .ru-hop1 { animation: ru-hop-b .34s var(--ru-ease); }
+.island .ru-note { grid-column: 2 / 4; margin: 0; font-size: 16px; line-height: 1.3; font-weight: 500; color: var(--ru-acc); }
+.island .ru-note span { overflow: hidden; animation: ru-settle .3s var(--ru-ease); }
+.island .ru-note.ru-open span { padding-bottom: 6px; }
 .island .ru-took { animation: ru-took .7s var(--ru-ease); }
 .island .ru-name { font-weight: 600; font-size: 17px; line-height: 1.2; }
 .island .ru-value { text-align: right; white-space: nowrap; font-size: 16px; color: var(--ru-acc); }
