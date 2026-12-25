@@ -36,7 +36,7 @@ describe('the people of a growing town', () => {
     for (let k = town.k + 1; k <= Math.min(end, 14); k++) {
       const was = I.folk.map((p) => [p.x, p.y])
       land(k)
-      stage.clock().t = town.live
+      stage.catchUp(town)
       stage.pass(1.5, () => {
         I.folk.forEach((p, i) => {
           const d = Math.hypot(p.x - was[i][0], p.y - was[i][1])
@@ -69,7 +69,7 @@ describe('the people of a growing town', () => {
     put(0, 200, LOOKING, NO_HOME)
     put(200, 280, UNABLE, 0)
     land(k)
-    stage.clock().t = town.live
+    stage.catchUp(town)
     stage.pass(6)
     expect(I.sand.length).toBeGreaterThanOrEqual(200 - I.queue)
     seats.forEach((s, i) => expect([I.sand[i][0], I.sand[i][1]]).toEqual(s))
@@ -88,7 +88,7 @@ test('in a city word goes round over several frames, and everybody hears', async
   const k = run.town.k + 1
   run.upTo(k)
   stage.towns.grew('big')
-  stage.clock().t = run.town.live
+  stage.catchUp(run.town)
   stage.pass(1 / 30)
   expect(I.todo).toBeGreaterThan(0)
   stage.pass(3)

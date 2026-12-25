@@ -59,7 +59,10 @@ export async function openStage() {
       this.pass(0.1)
       return Isle().isl[town.id]
     },
-    clock: () => view.clock,
+    // straight to the newest week, without playing up to it
+    catchUp(town) {
+      view.clock.live = view.clock.t = town.live
+    },
     pass(sec, each) {
       for (let n = Math.round(sec * 30); n > 0; n--) {
         ms += 1000 / 30
