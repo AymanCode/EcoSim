@@ -36,7 +36,12 @@ function byHand() {
   performance.now = () => t
   window.requestAnimationFrame = (f) => (due.push([++id, f]), id)
   window.cancelAnimationFrame = (n) => (due = due.filter((d) => d[0] !== n))
+  let steps = 0
+  // boats, clouds and people depend on how long the page has run, so both sides go on to the same frame
+  window.__steps = () => steps
+  window.__stepTo = (n) => window.__step(Math.max(0, n - steps))
   window.__step = async (n) => {
+    steps += Math.ceil(n / 4) * 4
     for (let i = 0; i < n; i += 4) {
       await new Promise(real)
       for (let j = 0; j < 4; j++) {
@@ -55,7 +60,8 @@ async function shoot(browser, url, [, hash, card], at) {
   try {
     // let everything load, a frame at a time, before counting
     const names = hash === 'places' ? ['halden', 'salt'] : hash === 'compare' ? ['halden', 'verity'] : hash.startsWith('leaders') ? ['L_builder'] : [hash]
-    const wait = Promise.all(names.map((n) => ready(page, n)))
+    const small = !hash.includes('-') && !names.includes(hash) && hash !== 'compare'
+    const wait = Promise.all(names.map((n) => ready(page, n, 0, small)))
     let done = false
     wait.then(() => (done = true), () => (done = true))
     while (!done) {
@@ -64,7 +70,9 @@ async function shoot(browser, url, [, hash, card], at) {
     }
     await wait
     await page.evaluate(() => document.fonts.ready.then(() => {}))
-    await page.evaluate(() => { window.__chk.week(150); return window.__step(80) })
+    await page.evaluate(() => { window.__chk.week(150); return window.__stepTo(600) })
+    const ran = await page.evaluate(() => window.__steps())
+    if (ran > 600) throw new Error(`loading took ${ran} frames, too long to compare`)
     if (card)
       await page.evaluate(([id, card]) => {
         const { eco, T, isl } = window.__chk

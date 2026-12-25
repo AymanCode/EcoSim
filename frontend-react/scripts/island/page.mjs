@@ -88,13 +88,14 @@ export async function open(browser, url, hash, o = {}) {
   return { page, errors, close: () => context.close() }
 }
 
-export const ready = (page, town, n) =>
+// Among several small islands nobody bumps into anything, so there `small` leaves that part out.
+export const ready = (page, town, n, small = false) =>
   page.waitForFunction(
-    ([town, n]) => {
+    ([town, n, small]) => {
       const I = window.__chk.isl[town]
-      return I?.ready && I.a > 0.98 && I.folk?.length && I.solid && (!n || I.n === n)
+      return I?.ready && I.a > 0.98 && I.folk?.length && (small || I.solid) && (!n || I.n === n)
     },
-    [town, n || 0],
+    [town, n || 0, small],
     { timeout: 45000, polling: 200 },
   )
 

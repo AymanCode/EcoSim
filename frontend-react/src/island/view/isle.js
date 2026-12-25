@@ -83,6 +83,7 @@ import { People } from './people.js'
 import { Planet } from './planet.js'
 import { Record } from './record.js'
 import { Solid } from './solid.js'
+import { createSigns } from './signs.js'
 import { on, watchSize } from './lease.js'
 import { player } from './player.js'
 
@@ -206,7 +207,7 @@ export function bootIsle(onReady) {
     yield
     Land.wake(I.st)
     yield
-    yield* raising(I, true)
+    yield* raising(I, !!z.full)
     I.ready = 0
     const age = now - I.born
     yield
@@ -215,7 +216,7 @@ export function bootIsle(onReady) {
       k = stepOf(weekOf(I.id))
     let o
     do {
-      o = tend(I, 0, k, true, cam)
+      o = tend(I, 0, k, !!z.full, cam)
       yield
     } while (I.seeds)
     civic(I, 0, k, o)
@@ -957,7 +958,7 @@ export function bootIsle(onReady) {
     if (I.city) {
       City.sea(I, B, t)
       City.trains(I, B, t)
-    } else if (cam.s < 60) City.sea(I, B, t, words.length || names.length ? (p) => aside(cam, p) : undefined)
+    } else if (cam.s < 60) City.sea(I, B, t, wet.length || names.length ? (p) => aside(cam, p) : undefined)
     if (!full) return B.send()
     // harvesters work up and down a giant's corn
     const b = I.boss
@@ -2043,9 +2044,6 @@ export function bootIsle(onReady) {
     c.font = '500 15px "Figtree Variable"'
     return [w1, w1 + (sub ? c.measureText(sub).width + 7 : 0) + 20]
   }
-  // the sign that one of this width would lie on, if any
-  const inWay = (used, x, y, w) =>
-    used.find((u) => Math.abs(u[1] - y) < 34 && Math.abs(plateX(u[0], u[2] || 180) - plateX(x, w)) < (w + (u[2] || 180)) / 2 + 6)
   // the middle of a sign once it is kept on the screen
   const plateX = (x, w) => clamp(x, w / 2 + 6, G.w - w / 2 - 6)
   function plate(c, x, y, txt, bg, ink, a = 1, sub = '', side = 0) {
@@ -2111,7 +2109,16 @@ export function bootIsle(onReady) {
         used = [],
         me = here(I)
       let name_ = null
-      if (show_ > 0.02 && !split() && !me) {
+      // In a growing town the signs glide out of each other's way. A recorded one keeps the places it has always had.
+      const live = !T(I.id).recorded,
+        dt_ = clamp(now - (I.signedAt ?? now), 0, 0.1),
+        ease = (a, b) => near(a, b, dt_, 10),
+        aside = (key, x, y, w, o) => I.signs.place(key, { x: plateX(x, w), y, w, ...o }, used, ease)
+      I.signedAt = now
+      if (!(show_ > 0.02 && !split() && !me)) I.signs = null
+      else {
+        I.signs ||= createSigns()
+        I.signs.begin()
         const b = I.boss
         if (b && b.bays.size && (q === 'all' || q === 'biz')) {
           const p = cam.px(roofTop(I, b))
@@ -2126,7 +2133,7 @@ export function bootIsle(onReady) {
             name_ = () => seen > 0.02 && plate(c, x, y, b.f.n, '#ffd778', '#33240a', show_ * seen, '', side)
             if (seen > 0.3) {
               const w = plateSize(c, b.f.n)[1]
-              used.push([side ? x + side * (w / 2 + 8) : x, y, w])
+              used.push(live ? [plateX(side ? x + side * (w / 2 + 8) : x, w), y, w] : [x + side * 60, y])
             }
           }
         }
@@ -2141,7 +2148,12 @@ export function bootIsle(onReady) {
             at_ = clamp(p[0], 105, G.w - 105),
             gone = I.city && (p[0] < x0 - 8 || p[0] > x1 + 8 || p[1] < s.y0 + 24 || p[1] > s.y1 - 6),
             clash = (y) => used.find((u) => Math.abs(u[1] - y) < 34 && Math.abs(clamp(u[0], 75, G.w - 75) - at_) < 190)
-          let y = p[1] - 16
+          const word = fresh ? (T(I.id).ai && !d.mine ? 'AI leader' : 'New rule') : 'Town hall',
+            says = fresh ? low_(Record.says(d.list[0])) : money(wk(I.id, 'hall', t) * grow(I.id)),
+            wide_ = plateSize(c, word, says)[1]
+          let y = p[1] - 16,
+            to = y,
+            up = null
           if (I.city && !gone) {
             const q = Math.min(
               ...I.homes
@@ -2149,9 +2161,11 @@ export function bootIsle(onReady) {
                 .map((h) => cam.px([h.x * U, Land.height(I, h.x, h.y) + h.tall, h.y * U])[1]),
             )
             if (q < p[1]) {
-              y = Math.max(s.y0 + 40, q - 20)
-              const u = clash(y)
-              if (u) y = u[1] - 36 > s.y0 + 36 ? u[1] - 36 : u[1] + 36
+              y = to = Math.max(s.y0 + 40, q - 20)
+              const u = !live && clash(y)
+              up = s.y0 + 36
+              if (live) ({ y, to } = aside('hall', p[0], y, wide_, { up }))
+              else if (u) y = u[1] - 36 > s.y0 + 36 ? u[1] - 36 : u[1] + 36
               if (y < p[1] - 30) {
                 c.globalAlpha = show_ * 0.95
                 c.lineCap = 'round'
@@ -2171,32 +2185,35 @@ export function bootIsle(onReady) {
               }
             }
           }
-          for (const u of used) if (Math.abs(u[1] - y) < 34 && Math.abs(u[0] - p[0]) < 170) y = u[1] + 36
-          if (!gone) used.push([p[0], y])
+          if (live) {
+            if (!gone) {
+              if (up == null) ({ y, to } = aside('hall', p[0], y, wide_))
+              used.push([plateX(p[0], wide_), to, wide_])
+            }
+          } else {
+            for (const u of used) if (Math.abs(u[1] - y) < 34 && Math.abs(u[0] - p[0]) < 170) y = u[1] + 36
+            if (!gone) used.push([p[0], y])
+          }
           if (!gone)
             plate(
               c,
               p[0],
               y,
-              fresh ? (T(I.id).ai && !d.mine ? 'AI leader' : 'New rule') : 'Town hall',
+              word,
               fresh ? '#fff' : '#fff1cf',
               '#33240a',
               show_,
-              fresh ? low_(Record.says(d.list[0])) : money(wk(I.id, 'hall', t) * grow(I.id)),
+              says,
             )
         }
         name_?.()
         if (!me)
           for (const l of Land.stallNames(I, [x0, y0, x1, y1], c)) {
-            const w = plateSize(c, l.text, l.sub)[1],
-              x = plateX(l.x, w),
-              on = (y) => inWay(used, x, y, w)
-            let y = l.y
             // the market's own name steps below a sign that is in its way, a stall's name gives up its place
-            if (!l.firm) for (let i = 0, u; i < 3 && (u = on(y)); i++) y = u[1] + 36
-            if (on(y)) continue
-            if (!l.firm && l.a > 0.3) used.push([x, y, w])
-            plate(c, x, y, l.text, '#fff1cf', '#33240a', l.a * show_, l.sub)
+            const w = plateSize(c, l.text, l.sub)[1],
+              z = aside('m' + (l.firm ? l.firm.id : l.text), l.x, l.y, w, { stay: !!l.firm })
+            if (z.free && !l.firm && l.a > 0.3) used.push([plateX(l.x, w), z.to, w])
+            if (z.a > 0.02) plate(c, plateX(l.x, w), z.y, l.text, '#fff1cf', '#33240a', l.a * show_ * z.a, l.sub)
           }
         if (one_ && q === 'all')
           for (const z of (I.news || []).slice(-2)) {
@@ -2204,10 +2221,15 @@ export function bootIsle(onReady) {
             if (age < 0 || age > 9) continue
             const p = cam.px(roofTop(I, z.s))
             p[1] -= 22
-            for (const u of used) if (Math.abs(u[1] - p[1]) < 34 && Math.abs(u[0] - p[0]) < 210) p[1] = u[1] + 36
-            const w = plateSize(c, z.f.n, z.z ? 'opens' : 'closes')[1]
-            for (let i = 0, u; i < 4 && (u = inWay(used, p[0], p[1], w)); i++) p[1] = u[1] + 36
-            used.push([p[0], p[1], w])
+            if (live) {
+              const w = plateSize(c, z.f.n, z.z ? 'opens' : 'closes')[1],
+                { y, to } = aside(`n${z.f.id}:${z.w}`, p[0], p[1], w)
+              used.push([plateX(p[0], w), to, w])
+              p[1] = y
+            } else {
+              for (const u of used) if (Math.abs(u[1] - p[1]) < 34 && Math.abs(u[0] - p[0]) < 210) p[1] = u[1] + 36
+              used.push(p)
+            }
             plate(
               c,
               p[0],
@@ -2219,6 +2241,7 @@ export function bootIsle(onReady) {
               z.z ? 'opens' : 'closes',
             )
           }
+        I.signs.end()
       }
       // the simulator's own word for each shop: struggling, or growing and taking people on
       if (q === 'biz' && !me && show_ > 0.02)
@@ -2328,13 +2351,21 @@ export function bootIsle(onReady) {
       p = GX.camera({ ...z, clip: null }).px([Math.cos(a) * r * U, 0, Math.sin(a) * r * U])
     return { x: p[0] - 45, y: Math.min(s.y1 - 30, p[1] + (cityNow() ? 30 : 9)) }
   }
-  // The words that stand on the water of the town on screen. Boats sail round them, on the side away from the land.
-  let words = []
-  const onWater = (L) => (words = L)
+  // The words that stand on the water of my own town. Boats sail round them, on the side away from the land.
+  // In a recorded town boats and clouds go their usual way.
+  let wet = []
+  const onWater = (L) => {
+    wet = T(route.a).recorded ? [] : L
+    return L
+  }
   // How much of a cloud there may be at p: none over the name at the top, or over the words of a town.
   let names = []
+  const onNames = (L) => {
+    names = pair.every((id) => T(id).recorded) ? [] : L
+    return L
+  }
   const clearOf = ([x, y]) =>
-    [...words, ...names].reduce(
+    [...wet, ...names].reduce(
       (k, l) => {
         const dx = Math.max(l.x - x, x - l.x - Math.min(l.w, 160), 0),
           dy = Math.max(l.y - y, y - l.y - 48, 0)
@@ -2346,7 +2377,7 @@ export function bootIsle(onReady) {
     const at = (a, b) => cam.px([a * U, 0, b * U]),
       p = at(x, y)
     let dy = 0
-    for (const l of [...words, ...names]) {
+    for (const l of [...wet, ...names]) {
       const top = l.y - 16,
         end = l.y + (l.h || (/data-n/.test(l.html) ? 48 : 26)) + 16,
         up = names.includes(l) || end < G.h * 0.4, // over the island the way out is up, under it down
@@ -2702,7 +2733,8 @@ export function bootIsle(onReady) {
       flight(dt)
       const Z = camsFor(s),
         L = []
-      let made = 0
+      let made = 0,
+        warmed = false
       for (const id in isl) {
         const I = isl[id],
           z = Z[id]
@@ -2715,13 +2747,19 @@ export function bootIsle(onReady) {
           }
         } else {
           if ((!I.ready || I.n !== many(id)) && made++) continue
-          if (!I.ready && z.full && !T(id).recorded) {
+          if (!I.ready && !T(id).recorded) {
             I.setting ||= setUp(I, z)
             if (!I.setting.next().done) continue
           } else raise(I, z.full)
           I.setting = null
           if (!I.c) I.c = { ...z, L: [...z.L] }
           I.a = near(I.a || 0, 1, dt, 9)
+          // while the towns stand small beside each other, what opening one of them needs is made in the spare time
+          if (!z.full && I.a > 0.98 && !warmed && !I.warm) {
+            warmed = true
+            I.warming ||= Crowd.ground(I)
+            I.warm = I.warming.next().done
+          }
           glide(I.c, z, dt)
         }
         if (I.a > 0.02) L.push([I, !!z])
@@ -2761,7 +2799,7 @@ export function bootIsle(onReady) {
       over(c, s, L)
     },
     labels(s) {
-      words = names = []
+      wet = names = []
       const was_ = view_
       if (cityNow() && !sel) view_ = rest()
       try {
@@ -2806,7 +2844,7 @@ export function bootIsle(onReady) {
       if (v === 'compare')
         return sel && !wide
           ? []
-          : (names = pair.map((id, i) => ({
+          : onNames(pair.map((id, i) => ({
               x: wide ? s.x0 + (i * w) / 2 + 40 : 16,
               y: wide ? 24 : s.y0 + (i ? h / 2 + 6 : 6),
               w: wide ? 320 : 210,
@@ -2843,7 +2881,7 @@ export function bootIsle(onReady) {
           L_ = [
             {
               x: nw ? clamp(nw[0] - 60, s.x0 + 16, s.x1 - 130) : Math.max(s.x0 + 16, z.ax - r),
-              y: nw ? Math.max(s.y0 + 2, nw[1] - 34) : Math.max(s.y0 + 2, z.ay - r * 0.84 - 16),
+              y: nw ? Math.max(s.y0 + 2, nw[1] - 34) : Math.max(s.y0 + 2, z.ay - r * 0.84 - (T(route.a).recorded ? 0 : 16)),
               w: 120,
               cls: 'bank',
               html: '<span style="color:var(--ink)">Food shops</span>',
