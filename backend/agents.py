@@ -6759,8 +6759,6 @@ class GovernmentAgent(AgentMixin):
                 raise ValueError("Grocery credit requires income_first")
             self.food_credit_weekly_budget = budget
         elif lever in continuous_map:
-            if lever == "land_tax" and not self.supports_land_tax:
-                raise ValueError("The land tax requires income_first")
             field_name, (lo, hi) = continuous_map[lever]
             try:
                 numeric_value = round(float(value), 4)
@@ -6770,6 +6768,8 @@ class GovernmentAgent(AgentMixin):
                 raise ValueError(
                     f"Value {numeric_value} for lever '{lever}' out of range [{lo}, {hi}]"
                 )
+            if lever == "land_tax" and not self.supports_land_tax and numeric_value != self.land_tax:
+                raise ValueError("The land tax requires income_first")
             setattr(self, field_name, numeric_value)
             self.apply_policy_levers()
         elif lever in discrete_map:

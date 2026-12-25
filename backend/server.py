@@ -1574,7 +1574,8 @@ class SimulationManager:
             "wage_tax_rate": getattr(gov, "wage_tax_rate", 0.15),
             "profit_tax_rate": getattr(gov, "profit_tax_rate", 0.20),
             "investment_tax_rate": getattr(gov, "investment_tax_rate", 0.10),
-            **({"land_tax": gov.land_tax} if getattr(gov, "supports_land_tax", False) else {}),
+            # Zero where the landlord still pays the older property tax instead.
+            "land_tax": gov.land_tax if getattr(gov, "supports_land_tax", False) else 0.0,
             "benefit_level": getattr(gov, "benefit_level", "neutral"),
             "public_works": getattr(gov, "public_works_toggle", "off"),
             "surplus_distribution": getattr(gov, "surplus_distribution", "off"),

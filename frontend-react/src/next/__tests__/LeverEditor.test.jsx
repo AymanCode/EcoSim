@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { describe, expect, test, vi } from 'vitest'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import LeverEditor from '../components/LeverEditor.jsx'
 import { COPY, DEFAULT_POLICY, LEVER_GROUPS, LEVERS } from '../catalog.js'
 
@@ -30,7 +30,7 @@ const choose = (name, option) => fireEvent.click(within(screen.getByRole('group'
 const row = (container, lever) => container.querySelector(`[data-lever="${lever}"]`)
 
 describe('LeverEditor', () => {
-  test('all 18 levers render inside 5 fieldsets, in the catalog groups', () => {
+  test('all 19 levers render inside 5 fieldsets, in the catalog groups', () => {
     const { container } = editor({ value: SECTOR_BAILOUTS })
     const fieldsets = [...container.querySelectorAll('fieldset')]
     expect(fieldsets).toHaveLength(5)
@@ -39,7 +39,7 @@ describe('LeverEditor', () => {
       expect([...fieldsets[i].querySelectorAll('[data-lever]')].map(row => row.dataset.lever)).toEqual(group.levers)
     })
     for (const spec of Object.values(LEVERS)) expect(screen.getByText(spec.help)).toBeInTheDocument()
-    expect(screen.getAllByRole('slider')).toHaveLength(3)
+    expect(screen.getAllByRole('slider')).toHaveLength(4)
     // Every lever has five options or fewer, so each enum is a segmented group.
     expect(container.querySelectorAll('select')).toHaveLength(0)
     expect(container.querySelectorAll('[data-lever] [role="group"]')).toHaveLength(15)
@@ -55,6 +55,29 @@ describe('LeverEditor', () => {
     expect(slider).toHaveAttribute('aria-valuetext', '15%')
     expect(slider).toHaveAccessibleDescription(LEVERS.wage_tax_rate.help)
     expect(screen.getByRole('slider', { name: 'The tax on investment' })).toHaveAttribute('max', '0.3')
+  })
+
+  test('the land tax is in dollars and shows what each business would pay', () => {
+    const { container } = held({ ...DEFAULT_POLICY })
+    expect(container.querySelector('.nx-bills')).toBeNull()
+    cleanup()
+    const onChange = vi.fn()
+    const view = render(<LeverEditor value={{ ...DEFAULT_POLICY, land_tax: 2 }} base={DEFAULT_POLICY} onChange={onChange} idPrefix="t" households={1000} />)
+    const slider = screen.getByRole('slider', { name: 'The tax on land (changed)' })
+    expect(slider).toHaveAttribute('max', '5')
+    expect(slider).toHaveAttribute('aria-valuetext', '$2.00 a space')
+    const bills = view.container.querySelector('.nx-bills')
+    expect(bills).toHaveTextContent('$2,000 Landlord, 1,000 homes')
+    expect(bills).toHaveTextContent('$40.00 Services shop, 20 places')
+    expect(bills).toHaveTextContent('$40.00 Food shop, plot of 20')
+    expect(bills).toHaveTextContent('Town hall gets about $3,000 a week.')
+    fireEvent.change(slider, { target: { value: '0.5' } })
+    expect(onChange.mock.calls.at(-1)[0]).toEqual({ ...DEFAULT_POLICY, land_tax: 0.5 })
+  })
+
+  test('a town that cannot charge a land tax does not show it', () => {
+    const { container } = editor({ landTaxAvailable: false })
+    expect(row(container, 'land_tax')).toBeNull()
   })
 
   test('moving the wage tax slider sends the full vector with only that lever changed', () => {

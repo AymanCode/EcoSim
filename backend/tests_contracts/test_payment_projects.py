@@ -15,7 +15,7 @@ def _fixture():
     firm = SimpleNamespace(firm_id=3, good_category="Housing", cash_balance=3000.0,
                            current_tenants=[1], max_rental_units=1,
                            production_capacity_units=1.0, expected_sales_units=1.0,
-                           property_tax_rate=0.005)
+                           property_tax_rate=0.005, land_tax_rate=0.0)
     households = [SimpleNamespace(household_id=1, renting_from_firm_id=3, cash_balance=0.0,
                                   add_ledger_flow=lambda key, amount: None),
                   SimpleNamespace(household_id=2, renting_from_firm_id=None, cash_balance=0.0,

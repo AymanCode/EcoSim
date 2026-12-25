@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, test } from 'vitest'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import RulesInForce from '../numbers/RulesInForce.jsx'
 import { TOWN_COLORS } from '../catalog.js'
 import { createArm, ingest } from '../data/session.js'
@@ -65,6 +65,20 @@ describe('RulesInForce', () => {
       expect(group(title).querySelector('th')?.textContent ?? '').not.toContain(title)
       expect(within(group(title)).getByRole('heading', { level: 4, name: title })).toBeInTheDocument()
     }
+  })
+
+  test('the land tax shows for towns that report one, and not for older recordings', () => {
+    draw()
+    fireEvent.click(screen.getByRole('button', { name: 'Show Taxes' }))
+    expect(screen.queryByRole('rowheader', { name: /^Tax on land/ })).toBeNull()
+    const towns = [createArm({ ...TOWN_A }), createArm({ ...TOWN_B })]
+    ingest(towns[0], { tick: 1, metrics: { governmentPolicy: { land_tax: 0.04 } } })
+    ingest(towns[1], { tick: 1, metrics: { governmentPolicy: { land_tax: 1 } }, events: [{ id: 'p', type: 'policy_changed', tick: 1, text: 'land_tax=1.0' }] })
+    cleanup()
+    draw({ arms: towns, tick: 1 })
+    const cells = within(row('Tax on land')).getAllByRole('cell')
+    expect(cells[0]).toHaveTextContent('$0.04 a space')
+    expect(cells[1]).toHaveTextContent('$1.00 a space')
   })
 
   test('compares the recorded grocery caps in dollars and does not invent earlier values', () => {

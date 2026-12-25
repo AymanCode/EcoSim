@@ -112,7 +112,7 @@ All keys of the previous frame are unchanged (the `lean` profile omits the ones 
     neither are the sales of a firm that closes during the tick. The same total as `metrics.gdp`, in
     currency instead of millions.
   - `townHallIncome`: four taxes the government collected this tick, currency: wage tax, profit tax
-    (including the price-ceiling levy), property tax and investment tax. The same value as
+    (including the price-ceiling levy), property tax (the land tax on `income_first`) and investment tax. The same value as
     `metrics.govRevenue`, in currency. It is not every tax. Not included: the levy on miscellaneous-firm
     receipts; under the newer payment sequences, the exit tax on a completed services project's receipt when
     its firm closes; and loan repayments to the government.

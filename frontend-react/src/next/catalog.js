@@ -160,7 +160,7 @@ export const METRICS = {
   },
   townHallIncome: {
     name: 'Taxes collected this week',
-    meaning: 'The taxes on wages, profits, property and investment that the town hall collected this week.',
+    meaning: 'The taxes on wages, profits, land and investment that the town hall collected this week.',
     format: 'money',
     better: null,
   },
@@ -375,6 +375,7 @@ const controlPolicy = subject => ({
 // against the backend code that reads it (backend/agents.py GovernmentAgent and
 // backend/economy.py); it names the mechanism, never an outcome.
 // Rate levers take any value within their bounds, so they phrase it as a percent.
+// The land tax ('perSpace') is an amount of money for each space a week.
 export const LEVERS = {
   wage_tax_rate: {
     name: 'the tax on wages',
@@ -396,6 +397,13 @@ export const LEVERS = {
     kind: 'rate',
     values: {},
     policy: rate => `a ${percent(rate)} tax on investment`,
+  },
+  land_tax: {
+    name: 'the tax on land',
+    help: "Every business except the clinic pays this each week for the space it uses: each home, each place for a worker in a services shop, or a food shop's plot.",
+    kind: 'perSpace',
+    values: {},
+    policy: dollars => `a land tax of ${formatMoneyCents(Number(dollars))} a space`,
   },
   benefit_level: {
     name: 'help for people out of work',
@@ -523,6 +531,7 @@ export const DEFAULT_POLICY = {
   wage_tax_rate: 0.15,
   profit_tax_rate: 0.2,
   investment_tax_rate: 0.1,
+  land_tax: 0.04,
   benefit_level: 'neutral',
   food_credit_policy: 'off',
   public_works: 'off',
@@ -548,6 +557,7 @@ export const LEVER_OPTIONS = {
   wage_tax_rate: { min: 0, max: 0.5 },
   profit_tax_rate: { min: 0, max: 0.5 },
   investment_tax_rate: { min: 0, max: 0.3 },
+  land_tax: { min: 0, max: 5 },
   benefit_level: ['low', 'neutral', 'high', 'crisis'],
   food_credit_policy: ['off', 'on'],
   minimum_wage_policy: ['low', 'neutral', 'high'],
@@ -568,7 +578,7 @@ export const LEVER_OPTIONS = {
 // The lever editor's sections, in order; every lever sits in exactly one.
 // Titles and blurbs are in COPY.levers.groups.
 export const LEVER_GROUPS = [
-  { id: 'taxes', levers: ['wage_tax_rate', 'profit_tax_rate', 'investment_tax_rate'] },
+  { id: 'taxes', levers: ['wage_tax_rate', 'profit_tax_rate', 'investment_tax_rate', 'land_tax'] },
   { id: 'people', levers: ['minimum_wage_policy', 'benefit_level', 'food_credit_policy', 'social_spending'] },
   { id: 'spending', levers: ['public_works', 'infrastructure_spending', 'technology_spending'] },
   { id: 'business', levers: ['sector_subsidy_target', 'sector_subsidy_level', 'bailout_policy', 'bailout_target', 'bailout_budget'] },
@@ -593,6 +603,25 @@ export function capitalise(text) {
   return `${value.charAt(0).toUpperCase()}${value.slice(1)}`
 }
 
+// What a land tax costs each week: three example businesses, and the whole town.
+// A town has about one home per family and, over its first years, about half as
+// much space again in shops (measured in towns of 1,000 to 3,000 families).
+const EXAMPLE_PLACES = 20
+const FOOD_PLOT = 20 // config.py food_shop_land_spaces
+const SPACES_PER_HOUSEHOLD = 1.5
+
+export function landTaxBills(rate, households) {
+  const amount = value => (value < 100 ? formatMoneyCents(value) : formatMoney(value))
+  return {
+    bills: [
+      { id: 'landlord', amount: amount(rate * households), who: COPY.levers.landTax.landlord(households) },
+      { id: 'services', amount: amount(rate * EXAMPLE_PLACES), who: COPY.levers.landTax.services(EXAMPLE_PLACES) },
+      { id: 'food', amount: amount(rate * FOOD_PLOT), who: COPY.levers.landTax.food(FOOD_PLOT) },
+    ],
+    town: formatMoney(rate * households * SPACES_PER_HOUSEHOLD),
+  }
+}
+
 export function leverName(lever) {
   if (lever === 'food_credit_weekly_budget') return 'the grocery benefit weekly cap'
   return LEVERS[lever]?.name ?? String(lever).replace(/_/g, ' ')
@@ -602,6 +631,7 @@ export function leverValuePhrase(lever, value) {
   if (lever === 'food_credit_weekly_budget') return value == null ? 'not recorded' : formatMoneyCents(Number(value))
   const spec = LEVERS[lever]
   if (spec?.kind === 'rate') return percent(value)
+  if (spec?.kind === 'perSpace') return `${formatMoneyCents(Number(value))} a space`
   return spec?.values?.[String(value)] ?? String(value)
 }
 
@@ -766,7 +796,7 @@ export const COPY = {
     moments: { closed: 'Closed', opened: 'Opened', lost: n => `−${n} jobs`, gained: n => `+${n} jobs`, badLoans: amount => `Unpaid loans ${amount}` },
     banner: {
       minimum_wage_policy: 'NEW MIN. WAGE', benefit_level: 'NEW BENEFITS', food_credit_policy: 'GROCERY BENEFIT', food_credit_weekly_budget: 'GROCERY BENEFIT', wage_tax_rate: 'NEW WAGE TAX', profit_tax_rate: 'NEW PROFIT TAX',
-      investment_tax_rate: 'NEW INVEST. TAX', public_works: 'PUBLIC WORKS', sector_subsidy_target: 'SUBSIDIES', sector_subsidy_level: 'SUBSIDIES',
+      investment_tax_rate: 'NEW INVEST. TAX', land_tax: 'NEW LAND TAX', public_works: 'PUBLIC WORKS', sector_subsidy_target: 'SUBSIDIES', sector_subsidy_level: 'SUBSIDIES',
       price_stabilization_target: 'PRICE CONTROLS', price_stabilization_level: 'PRICE CONTROLS', rent_stabilization_level: 'RENT CONTROLS',
       infrastructure_spending: 'NEW SPENDING', technology_spending: 'NEW SPENDING', social_spending: 'NEW SPENDING',
       bailout_policy: 'BAILOUTS', bailout_target: 'BAILOUTS', bailout_budget: 'BAILOUTS', many: 'NEW RULES',
@@ -885,6 +915,14 @@ export const COPY = {
   },
   // The lever editor (components/LeverEditor.jsx).
   levers: {
+    // Under the land tax slider: what it costs each week at this rate.
+    landTax: {
+      landlord: homes => `Landlord, ${grouped.format(homes)} homes`,
+      services: places => `Services shop, ${places} places`,
+      food: plot => `Food shop, plot of ${plot}`,
+      before: 'Town hall gets about ',
+      after: ' a week.',
+    },
     groups: {
       taxes: { title: 'Taxes', blurb: 'How the town hall raises money.' },
       people: { title: 'Families and work', blurb: 'Pay, help for people out of work, and community programmes.' },
@@ -1193,6 +1231,7 @@ export const COPY = {
         wage_tax_rate: 'Tax on wages',
         profit_tax_rate: 'Tax on profits',
         investment_tax_rate: 'Tax on investment',
+        land_tax: 'Tax on land',
         minimum_wage_policy: 'Minimum wage',
         benefit_level: 'Help for people out of work',
         food_credit_policy: 'Grocery benefit',

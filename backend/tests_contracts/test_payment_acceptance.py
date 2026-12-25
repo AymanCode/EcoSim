@@ -19,6 +19,7 @@ from config import clone_config, use_config
 
 def _one_worker(factory, monkeypatch, timing, performance_mode=False):
     cfg = clone_config()
+    cfg.government.land_tax_all_businesses = False  # exact cash is checked without a land tax
     cfg.payment_sequence = timing
     cfg.payment_care_mode = "patient_pay"
     cfg.payment_assistance = "reserve"

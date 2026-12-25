@@ -19,6 +19,7 @@ from tools.runners.run_large_simulation import create_large_economy
 @pytest.fixture
 def research_config():
     cfg = clone_config()
+    cfg.government.land_tax_all_businesses = False  # exact cash is checked without a land tax
     cfg.firms.quality_research_model = "project_outcome"
     with use_config(cfg):
         yield cfg

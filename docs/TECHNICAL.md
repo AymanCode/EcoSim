@@ -82,6 +82,7 @@ Continuous tax levers:
 - `wage_tax_rate`: `0.0` to `0.50`, max change `0.05` per LLM decision
 - `profit_tax_rate`: `0.0` to `0.50`, max change `0.05` per LLM decision
 - `investment_tax_rate`: `0.0` to `0.30`, max change `0.05` per LLM decision
+- `land_tax`: `0.0` to `5.0` dollars per space a week, max change `0.50` per LLM decision (`income_first` only)
 
 Discrete levers:
 

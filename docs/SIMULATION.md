@@ -75,7 +75,7 @@ The authoritative lifecycle is `Economy.step()` in [`backend/economy.py`](../bac
 16. Housing rental market clears, repairs apply, housing firms consider unit expansion, and bank-backed housing expansion loans may be offered.
 17. Miscellaneous revenue is redistributed through the internal misc firm path.
 18. Healthcare firms process queued visits up to effective capacity; households pay with cash/deposits, subsidies, or medical loans where available. With `CONFIG.households.healthcare_food_first_reserve` (default on; off is main's behavior), a queued household's weekly consumption budget holds back the visit's expected out-of-pocket cost (`Economy.expected_healthcare_out_of_pocket_all()`) after minimum food: the claim order is rent and loan installments, minimum food (priced at the highest posted price among Food sellers with stock, or among all active Food firms when none have stock), the visit (capped at what is left), then the rest, on every payment sequence. The budget is the flag-off budget capped at liquidity less the reserve. Nothing is charged before service.
-19. Government assesses firm profit/property taxes from sales. Household tax and benefit totals retain the earlier assessment.
+19. Government assesses firm profit and property taxes from sales (on `income_first`, the land tax takes the place of the property tax). Household tax and benefit totals retain the earlier assessment.
 20. Firms receive sales revenue, pay taxes, and apply price/wage updates.
 21. Bank loan repayments are collected after wages and sales are available.
 22. Household purchases, remaining medical fallback payments and consumption receipts are applied; income already received is skipped.
@@ -140,6 +140,14 @@ Baseline firms are protected from bankruptcy and provide a safety-net floor. Pub
 - The business keeps a cushion first: 8 weeks of its costs and loan payments for the boldest owner, 28 for the most cautious (`owner_cushion_weeks_range`, read from `risk_tolerance`), and never under $10,000 (`owner_cushion_min`). Costs include the manager's pay, and after a quiet week the costs it plans for fall by at most 5%, so one week without staff does not empty the till. This week's equipment and expansion are already paid by then, and what a research project still has to be paid stays in the business.
 - Each owner has an equal share of what is above the cushion and takes 5% of it a week, or 10% while they have less saved than they want.
 - Clinics, businesses that owe wages, businesses in survival mode and businesses without an owner pay nothing extra.
+
+**Land tax** (`CONFIG.government.land_tax_all_businesses`, default on, `income_first` only). Every business but the clinic pays the government for the land it uses, each week. It replaces the landlord's property tax.
+
+- A landlord has one space per home and a Services business one per worker place. A Food shop has a fixed 20 (`firms.food_shop_land_spaces`). A town uses about 1.4 to 1.6 spaces per household.
+- The rate is the government lever `land_tax`, in dollars per space a week: 0 to 5, starting at 0.04. That start raises about what the landlord's property tax raised.
+- The tax comes off taxable profit. Businesses count it as a cost when they set prices and rents, and a landlord or Services business counts it before building more space.
+- The player sets it under taxes, with the weekly bills shown beside the slider. The LLM government can move it by up to $0.50 a decision. The scripted government in `tools/llm/run_government_control_compare.py` raises it while the treasury is in the red and lowers it back afterwards.
+- With the switch off, or on `income_late` and `legacy`, the lever cannot be set and landlords pay the earlier property tax.
 
 ## Labor Market
 

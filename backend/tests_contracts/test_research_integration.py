@@ -13,6 +13,7 @@ from tools.benchmarks.panel_money import total_money_net_of_injections
 def research_world(factory, monkeypatch, sequence, model, *, price=1000.0,
                    worker=False, ceo=False):
     cfg = clone_config()
+    cfg.government.land_tax_all_businesses = False  # exact cash is checked without a land tax
     cfg.payment_sequence = sequence
     cfg.firms.quality_research_model = model
     with use_config(cfg):
