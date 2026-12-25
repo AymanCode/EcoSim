@@ -75,7 +75,7 @@ describe('the panel', () => {
     const { rerender } = render(<Rules {...props} rules={DEFAULT_POLICY} pending={null} />)
     expect(note()).toBeUndefined()
     rerender(<Rules {...props} rules={DEFAULT_POLICY} pending={{ changes: high, error: null }} />)
-    expect(note()).toBe('Starts next week')
+    expect(note()).toBe('Starts soon')
     rerender(<Rules {...props} rules={{ ...DEFAULT_POLICY, ...high }} pending={null} notes={{ minimum_wage_policy: 'Since week 8' }} />)
     expect(note()).toBe('Since week 8')
   })
@@ -83,10 +83,10 @@ describe('the panel', () => {
   it('sends only what differs', () => {
     const onApply = vi.fn()
     render(<Rules town={town} rules={DEFAULT_POLICY} pending={null} onApply={onApply} />)
-    expect(screen.queryByRole('button', { name: 'Start next week' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Start this rule' })).toBeNull()
     slide('Tax on paychecks', 5)
     slide('Shop loans', 2)
-    press('Start next week')
+    press('Start this rule')
     expect(onApply).toHaveBeenCalledExactlyOnceWith({ wage_tax_rate: 0.25, bailout_policy: 'all', bailout_budget: 10000 })
   })
 
@@ -102,11 +102,11 @@ describe('the panel', () => {
     const rules = { ...DEFAULT_POLICY, sector_subsidy_target: 'services', sector_subsidy_level: 25 }
     render(<Rules town={town} rules={rules} pending={null} onApply={() => {}} />)
     slide('Discount at shops', 0)
-    expect(screen.getByRole('button', { name: 'Start next week' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Start this rule' })).toBeInTheDocument()
     slide('Discount at shops', 2)
     fireEvent.click(screen.getByRole('tab', { name: 'Gives' }))
     expect(screen.getByRole('radio', { name: 'Services', checked: true })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Start next week' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Start this rule' })).toBeNull()
   })
 
   it('moves by key from between two steps', () => {
@@ -146,9 +146,9 @@ describe('the panel', () => {
     const show = (rules, pending) => <Rules town={{ ...town }} rules={rules} pending={pending} onApply={onApply} />
     const { rerender, container } = render(show(DEFAULT_POLICY, null))
     slide('Tax on paychecks', 5)
-    press('Start next week')
+    press('Start this rule')
     rerender(show(DEFAULT_POLICY, { changes, error: null }))
-    expect(screen.getByRole('status')).toHaveTextContent('From next week')
+    expect(screen.getByRole('status')).toHaveTextContent('Starts soon')
     expect(screen.getByLabelText('Tax on paychecks')).toBeDisabled()
     rerender(show(DEFAULT_POLICY, { changes: { ...changes }, error: null }))
     rerender(show({ ...DEFAULT_POLICY, ...changes }, null))
@@ -172,6 +172,6 @@ describe('the panel', () => {
     slide('Tax on paychecks', 6)
     rerender(show({ changes: { ...changes }, error: 'wage_tax_rate rejected' }))
     expect(screen.getByLabelText('Tax on paychecks')).toHaveAttribute('aria-valuetext', '30%')
-    expect(screen.getByRole('button', { name: 'Start next week' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Start this rule' })).toBeInTheDocument()
   })
 })
