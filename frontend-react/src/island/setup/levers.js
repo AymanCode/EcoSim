@@ -65,12 +65,12 @@ export const GROUPS = [
   {
     id: 'takes', name: 'Takes', help: 'Money the town hall collects.',
     rules: [
-      tax('wage_tax_rate', 'Tax on pay', 'Tax on paychecks', 'Comes out of every paycheck. Bigger paychecks give a bigger share.'),
-      tax('profit_tax_rate', 'Tax on profits', 'Tax on shop profits', 'Comes out of what a shop has left after its costs. Small profits pay less.'),
-      tax('investment_tax_rate', 'Tax on new ideas', 'Tax on shop upgrades', 'Paid when a shop spends money to make better goods.'),
+      tax('wage_tax_rate', 'Tax on pay', 'Tax on paychecks', 'Bigger paychecks give a bigger share.'),
+      tax('profit_tax_rate', 'Tax on profits', 'Tax on shop profits', 'From what a shop has left after its costs.'),
+      tax('investment_tax_rate', 'Tax on new ideas', 'Tax on shop upgrades', 'Paid when a shop makes its goods better.'),
       {
         id: 'land_tax', kind: 'Tax on land', name: 'Tax on land', levers: ['land_tax'], zero: true,
-        help: 'Paid each week for the space a business uses. Doctors pay nothing.',
+        help: 'Paid for the space a business uses.',
         steps: [0, 0.04, 0.1, 0.25, 0.5, 1], words: policy => space(get(policy, 'land_tax')),
       },
     ],
@@ -78,12 +78,12 @@ export const GROUPS = [
   {
     id: 'gives', name: 'Gives', help: 'Money the town hall hands out.',
     rules: [
-      pick('benefit_level', 'Weekly help', 'Jobless pay', 'Paid each week to people without a job.'),
-      toggle('food_credit_policy', 'Grocery card', 'Food money for the poor', 'For each of the poorest 1 in 5, to spend on food.', ['None', foodMoney]),
-      toggle('surplus_distribution', 'Spare money', 'Sharing spare money', 'When the town hall has over $50,000, about 50 families share some of the rest.', ['Kept', 'Shared']),
+      pick('benefit_level', 'Weekly help', 'Jobless pay', 'Paid to people without a job.'),
+      toggle('food_credit_policy', 'Grocery card', 'Food money for the poor', 'For each of the poorest 1 in 5.', ['None', foodMoney]),
+      toggle('surplus_distribution', 'Spare money', 'Sharing spare money', 'Above $50,000, about 50 families get a share.', ['Kept', 'Shared']),
       {
         id: 'sector_subsidy', kind: 'Shop help', name: 'Discount at shops', levers: ['sector_subsidy_target', 'sector_subsidy_level'], zero: true,
-        help: 'The town hall pays that part of the bill, up to a weekly limit.',
+        help: 'The town hall pays part of the bill.',
         steps: LEVER_OPTIONS.sector_subsidy_level,
         read: policy => (get(policy, 'sector_subsidy_target') === 'none' ? 0 : get(policy, 'sector_subsidy_level')),
         words: policy => {
@@ -92,7 +92,7 @@ export const GROUPS = [
         },
         // The simulator only takes the discount off at these two.
         who: ['food', 'services'],
-        idle: 'Homes and doctors never get the discount, so this does nothing.',
+        idle: 'Does nothing: homes and doctors never get it.',
         target: policy => get(policy, 'sector_subsidy_target'),
         write: (level, target) => ({ sector_subsidy_target: level ? target : 'none', sector_subsidy_level: level }),
       },
@@ -117,18 +117,18 @@ export const GROUPS = [
     ],
   },
   {
-    id: 'limits', name: 'Limits', help: 'Lines that shops and landlords may not cross.',
+    id: 'limits', name: 'Limits', help: 'Lines shops and landlords may not cross.',
     rules: [
-      pick('minimum_wage_policy', 'Minimum wage', 'Minimum wage', 'The least a shop may pay someone for a week of work.'),
+      pick('minimum_wage_policy', 'Minimum wage', 'Minimum wage', 'The least a shop may pay for a week of work.'),
       {
         id: 'rent_stabilization_level', kind: 'Rent cap', name: 'Rent rises', levers: ['rent_stabilization_level'], zero: true,
-        help: 'The most a landlord may add to the rent in a year.',
+        help: 'The most a landlord may add in a year.',
         steps: LIMITS, words: policy => RENT_RISE[get(policy, 'rent_stabilization_level')],
         watched: policy => get(policy, 'rent_stabilization_level') === 'monitor',
       },
       {
         id: 'price_stabilization', kind: 'Price cap', name: 'Price rises', levers: ['price_stabilization_target', 'price_stabilization_level'], zero: true,
-        help: 'The most a shop may add to its price in a week.',
+        help: 'The most a shop may add to a price in a week.',
         steps: LIMITS,
         read: policy => (get(policy, 'price_stabilization_target') === 'none' ? 'off' : get(policy, 'price_stabilization_level')),
         words: policy => PRICE_RISE[get(policy, 'price_stabilization_target') === 'none' ? 'off' : get(policy, 'price_stabilization_level')],
@@ -140,9 +140,9 @@ export const GROUPS = [
     ],
   },
   {
-    id: 'builds', name: 'Builds', help: 'Things the town hall pays for so everyone can use them.',
+    id: 'builds', name: 'Builds', help: 'Things that are there for everyone.',
     rules: [
-      toggle('public_works', 'Public jobs', 'Town hall hires people', 'The town hall gives people work itself, if it can afford to.', ['Not hiring', 'Hiring']),
+      toggle('public_works', 'Public jobs', 'Town hall hires people', 'Work from the town hall, if it can pay.', ['Not hiring', 'Hiring']),
       pick('infrastructure_spending', 'Roads and tools', 'Better roads', 'Everyone gets a little more done at work.', { zero: true }),
       pick('technology_spending', 'New technology', 'Better goods', 'Slowly makes everything in the shops better.', { zero: true }),
       pick('social_spending', 'Community life', 'Parks and events', 'Lifts everyone’s mood a little.', { zero: true }),
@@ -190,7 +190,7 @@ export const patchWho = (rule, who, policy) => rule.write(raw(rule, policy), who
 
 // One line on what the rule does, or on why it does nothing where it stands.
 export function ruleHelp(rule, policy) {
-  if (isWatched(rule, policy)) return 'The town hall only watches. Nothing is limited.'
+  if (isWatched(rule, policy)) return 'The town hall only watches. No limit yet.'
   const who = whoOf(rule, policy)
   return rule.idle && who && !rule.who.includes(who) ? rule.idle : rule.help
 }
