@@ -562,6 +562,11 @@ const build = () => {
         const n = $('.yet', road),
           s = first()
         if (n && n.textContent !== s) n.textContent = s
+        if (R[0]) {
+          const b = R[0].n.firstChild,
+            v = `${Math.round(wk(id, 'out', 0))}`
+          if (b.textContent !== v) b.textContent = v
+        }
       }
       if (t !== last && !hold) {
         last = t
