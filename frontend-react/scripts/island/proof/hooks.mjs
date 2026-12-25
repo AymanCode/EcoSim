@@ -75,7 +75,7 @@ export function install() {
 
   const clock = eco.clock
   const lerp = (a, b, u) => a + (b - a) * u
-  const last = (id) => (town(id).steps ?? 66) - 1
+  const last = (id) => town(id).k ?? 65 // the newest reading; the arrays are longer than that while a town runs
   const reading = (id, t) => (t < 3 ? 0 : Math.min(last(id), Math.floor((t + 1) / 4)))
   const money = (v) => (v < 0 ? '-' : '') + '$' + (Math.abs(v) >= 1e6 ? (Math.abs(v) / 1e6).toFixed(1) + 'm'
     : Math.abs(v) >= 1e4 ? Math.round(Math.abs(v) / 1e3) + 'k' : Math.round(Math.abs(v)).toLocaleString('en-US'))
@@ -97,7 +97,12 @@ export function install() {
       }
     },
     // The insides are allowed to be hurried, so that two years do not take two minutes.
-    hurry(pace) { clock.pace = pace },
+    // A live town replays the weeks it already has at `speed`; a recorded one moves its newest week at `pace`.
+    hurry(times) {
+      proof.usual ??= [clock.speed, clock.pace]
+      clock.speed = proof.usual[0] * times
+      clock.pace = proof.usual[1] * times
+    },
     goTo(t) { clock.set(t, true) },
 
     // everything that is known up to reading k, as one number
@@ -227,7 +232,7 @@ export function install() {
       } else if (z.hall) {
         kind = 'hall'
         const H = Z.w.hall, i = Math.floor(t)
-        value = money(lerp(H[i], H[Math.min(i + 1, H.length - 1)] ?? H[i], t - i))
+        value = money(lerp(H[i], H[Math.min(i + 1, Z.live ?? H.length - 1)] ?? H[i], t - i))
         if (document.querySelector('#sheet [data-v=money]')?.getAttribute('aria-selected') !== 'false') need('the money', value)
       }
       return { kind, value, wrong, says: says.slice(0, 120), week: Math.floor(t), id }
