@@ -326,14 +326,14 @@ const build = () => {
                 : t[1]
                   ? box(x, y, t[0] * k, t[1] * k, yaw, 'yard')
                   : disc(x, y, t[0] * k, 'yard'),
-        { o: s.slot, s, kd: kind, v: -1, on: false },
+        { o: s.slot, shop: s, kd: kind, v: -1, on: false },
       ),
     )
   }
   const shown = (I, b) => {
     if (b.v === I.paintV) return b.on
     b.v = I.paintV
-    const s = b.s,
+    const s = b.shop,
       big = b.kd === 'glass' ? 1.2 : 0
     b.on = false
     if (s.P.length < 3 || !inside(s.P, b.x, b.y) || depth(s.P, b.x, b.y) < 1.75 + big) return false

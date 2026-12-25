@@ -93,6 +93,11 @@ describe('the people of a growing town', () => {
     expect(I.now.M[5]).toBe(mood)
   })
 
+  test('every crate and tree keeps its own outline, so people stand clear of it', () => {
+    expect(I.yardL.length).toBeGreaterThan(0)
+    for (const b of I.yardL) expect(b.c * b.c + b.s * b.s).toBeCloseTo(1)
+  })
+
   test('workers of a stall stand behind its counter', () => {
     const p = I.folk.find((q) => q.key[0] === 'S' && q.slot === 0 && !I.by[q.key.slice(1)]?.P.length)
     if (!p) return
