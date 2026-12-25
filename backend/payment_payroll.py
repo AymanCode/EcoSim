@@ -6,9 +6,48 @@ import math
 from fractions import Fraction
 from typing import Any
 
+import numpy as np
+
 from config import CONFIG
 from firm_hiring import weakest_first
+from household_cushion import trait_position
 from payments import MONEY_EPS
+
+
+def workers_quit_when_unpaid(economy: Any) -> bool:
+    """Whether this town follows ``CONFIG.households.quit_when_unpaid`` this week."""
+    return (economy.payment_sequence == "income_first" and CONFIG.households.quit_when_unpaid
+            and not economy.in_warmup)
+
+
+def leave_unpaid_jobs(economy: Any, firm_labor_outcomes: dict, household_labor_outcomes: dict) -> None:
+    """Let workers who have waited long enough for full pay walk out, before this week's work."""
+    if not workers_quit_when_unpaid(economy):
+        return
+    cfg = CONFIG.households
+    shortest, longest = sorted(cfg.unpaid_weeks_range)
+    since_warmup = economy.current_tick - economy.warmup_ticks
+    for hid, streak in sorted(economy.payment_state["unpaid_streaks"].items()):
+        hh = economy.household_lookup.get(hid)
+        firm = economy.firm_lookup.get(hh.employer_id) if hh is not None and hh.employer_id is not None else None
+        if (firm is None or hid not in firm.employees or hh.medical_training_status in {"resident", "doctor"}
+                or hid in firm_labor_outcomes[firm.firm_id].get("hired_households_ids", ())):
+            continue
+        patience = float(trait_position(np.array([hh.frugality]), cfg.frugality_range)[0])
+        if min(streak, since_warmup) < round(shortest + patience * (longest - shortest)):
+            continue
+        economy.last_labor_events.append({
+            "tick": int(economy.current_tick + 1), "household_id": int(hid), "firm_id": int(firm.firm_id),
+            "event_type": "layoff", "actual_wage": float(hh.wage), "wage_offer": float(firm.wage_offer),
+            "reservation_wage": float(hh.reservation_wage), "skill_level": float(hh.skills_level),
+            "reason_code": "unpaid",
+        })
+        firm.employees.remove(hid)
+        firm.actual_wages.pop(hid, None)
+        firm._invalidate_wage_bill_cache()
+        hh.employer_id = None
+        hh.wage = 0.0
+        household_labor_outcomes[hid] = {"employer_id": None, "wage": 0.0, "employer_category": None}
 
 
 def is_private_payroll_firm(economy: Any, firm: Any) -> bool:

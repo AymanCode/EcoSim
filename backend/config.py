@@ -182,6 +182,14 @@ class HouseholdBehaviorConfig:
     know_your_worth: bool = True
     trade_change_raise: float = 1.5  # changing trade takes this many times that raise
 
+    # quit_when_unpaid (income_first only; off: people keep working for a shop
+    #   that does not pay them). After warm-up, a worker who has gone this many
+    #   weeks in a row without full pay leaves and looks for other work. The
+    #   least patient wait the shortest. What they are owed stays owed. Nobody
+    #   applies to a business that owes wages. Doctors and residents stay.
+    quit_when_unpaid: bool = True
+    unpaid_weeks_range: Tuple[int, int] = (2, 6)  # least patient, most patient
+
     # train_when_worth_it (income_first only; off: anyone out of work with a
     #   skill below 0.5 and over $300 in cash buys a lesson every week).
     #   A person buys a lesson only when the extra pay it brings covers its

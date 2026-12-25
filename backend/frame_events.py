@@ -196,7 +196,8 @@ class TickEventCollector:
             if hid in tracked_household_ids:
                 fid = int(event["firm_id"])
                 household.append(_event(tick, kind, f"{hid}:{index}", householdId=hid, firmId=fid,
-                                        firmName=self.firm_name(fid), value=_num(event.get("actual_wage"))))
+                                        firmName=self.firm_name(fid), value=_num(event.get("actual_wage")),
+                                        text="unpaid" if event.get("reason_code") == "unpaid" else None))
 
         for index, event in enumerate(getattr(economy, "last_healthcare_events", []) or []):
             etype = str(event.get("event_type", ""))

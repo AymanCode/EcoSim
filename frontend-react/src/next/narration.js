@@ -281,6 +281,7 @@ export function eventSentence(event, names = {}) {
     case 'hired':
       return firm ? `${who} started work at ${firm}.` : `${who} found a job.`
     case 'laid_off':
+      if (event.text === 'unpaid') return `${who} left ${firm ?? 'their job'} after weeks without full pay.`
       return firm ? `${who} lost their job at ${firm}.` : `${who} lost their job.`
     case 'care_denied':
       return `${who} could not afford a doctor.`

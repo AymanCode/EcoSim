@@ -140,6 +140,7 @@ describe('eventSentence', () => {
     [ev('firm_closed', { firmId: 5, firmName: 'FoodCo1' }), 'F5 closed.'],
     [ev('hired', { householdId: 56, firmId: 1, firmName: 'BaselineFood' }), 'H56 started work at F1.'],
     [ev('laid_off', { householdId: 13, firmId: 1, firmName: 'BaselineFood' }), 'H13 lost their job at F1.'],
+    [ev('laid_off', { householdId: 13, firmId: 1, firmName: 'BaselineFood', text: 'unpaid' }), 'H13 left F1 after weeks without full pay.'],
     [ev('care_denied', { householdId: 25 }), "H25 could not afford a doctor."],
     [ev('care_completed', { householdId: 25, firmId: 4 }), 'H25 saw a doctor.'],
     [ev('policy_changed', { text: 'benefit_level=high' }), 'The town hall set help for people out of work to high.'],
