@@ -143,7 +143,7 @@ export const sickN = (id, t) => {
   return [a, b]
 }
 // people counted on the page: the ones in the town, times how often they are repeated in a bigger one
-const crowdOf = folkOf,
+const crowdOf = (id) => folkOf(id),
   said = (id, n) => Math.round(n * grow(id)).toLocaleString('en-US')
 export const sells = (f) => f.k === 'Food' || f.k === 'Services',
   share = (f, k) => (sells(f) ? f.sh[k] : 0),
