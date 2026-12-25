@@ -3,10 +3,13 @@ import { canRule, myTowns, session } from './game.js'
 import { Status } from './play/Status.jsx'
 import { mountRules } from './rules.js'
 import StartTown from './setup/StartTown.jsx'
+import { provideRules } from './view/hall.js'
 import { mountIsland } from './view/mount.js'
 import { player, resetPlayer } from './view/player.js'
 import { towns } from './view/towns.js'
 import './app.css'
+
+provideRules((host, town) => (canRule(town.id) ? mountRules(host, town) : null))
 
 const addressOf = (ids) => (ids.length > 1 ? `compare-${ids[0]}-${ids[1]}` : ids[0])
 const idsNow = () => session.current().towns.map((t) => t.id)
@@ -57,8 +60,6 @@ export default function IslandApp() {
       at: (id) => session.at(id),
       week: (t) => session.shown(t),
       dock: (px) => status.current?.style.setProperty('--play-bottom', `${px}px`),
-      canRule,
-      rules: mountRules,
     })
     // After a reload the towns in the address are gone, and a new one may get the same id.
     const gone = location.hash.slice(1).split('-').some((id) => /^live\d+x\d+$/.test(id) && !towns.get(id))
