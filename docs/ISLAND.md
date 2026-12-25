@@ -81,6 +81,8 @@ A firm is only ever added at the end of the list, because people point at it by 
 | `mid` `lo` `hi` `top` `bot` | Savings: middle, poorest tenth, richest tenth, share held by the richest tenth and the poorer half |
 
 The last three rows come from the people readings. Weeks between two readings are drawn on a straight line.
+`out` is the server's own `peopleOutOfWorkPer100` at a reading: a few people keep a job while they are marked unable to
+work, and only the server can leave them out.
 
 `g`: `C.townHallIncome`, `C.familySupportPaid`, `eventCounts.hired`, `eventCounts.laidOff`,
 `P.rent.evictions_this_tick`, `P.care.funding_denials + eventCounts.careDenied`, `eventCounts.careCompleted`,
@@ -142,3 +144,7 @@ run.pause() run.resume() run.setRules(i, changes) run.extend(weeks) run.finish()
 
 `setRules` lands within those few weeks. Its receipt becomes an entry in `ai` with `mine: true`, so the list of
 decisions shows what the player did in the same place as what a leader did.
+
+`run.kind` says what went wrong: `full`, `unreachable`, `setup`, `dropped`, `lost`, `crashed` or `unreadable`. A run that
+ends on a week that does not divide by 4 stays at its last full reading. A leader's decision comes without a short
+version, so `short` is the first sentence of its reason.
