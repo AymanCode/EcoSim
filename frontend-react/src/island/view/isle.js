@@ -2280,7 +2280,7 @@ export function bootIsle(onReady) {
         : spot_(CARE[0] - CR[0] * 0.2, CARE[1] + CR[1] * 1.15),
       put = (p, n, txt, go_) => ({
         x: clamp(p[0], s.x0 + 14, s.x1 - W - 8),
-        y: clamp(p[1], s.y0 + 4, s.y1 - 44),
+        y: clamp(p[1], s.y0 + 4, s.y1 - 58),
         w: W,
         cls: 'bank',
         css: 'text-align:left',
