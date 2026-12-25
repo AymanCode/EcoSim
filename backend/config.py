@@ -837,6 +837,9 @@ class FirmBehaviorConfig:
     # Annual property tax rate on a housing firm's assessed value (units x rent x 52),
     # set once the firm builds its first unit; building more units grows the base only.
     housing_property_tax_rate: float = 0.005
+    # Land one Food shop uses, in the spaces the land tax counts (land_tax_all_businesses).
+    # Homes and Services worker places count one space each; clinics pay nothing.
+    food_shop_land_spaces: int = 20
     # Share of a random supply shock's deviation from 1.0 that fades each tick.
     supply_shock_decay_per_tick: float = 0.5
 
@@ -853,6 +856,9 @@ class GovernmentPolicyConfig:
     default_wage_tax_rate: float = 0.15
     default_profit_tax_rate: float = 0.20
     default_investment_tax_rate: float = 0.10  # Tax on R&D and capital investments
+    # Every business but the clinic pays the government's land_tax lever, dollars per
+    # space a week, in place of the landlord's property tax (income_first only).
+    land_tax_all_businesses: bool = True
     default_unemployment_benefit: float = 15.0  # Reduced from 30.0 to incentivize work over welfare
     default_min_cash_threshold: float = 100.0
     default_transfer_budget: float = 10000.0

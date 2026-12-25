@@ -130,6 +130,7 @@ def start_payment_mortgage_project(economy, firm):
     live_pmt = sum(l.pmt_per_tick for l in firm.housing_active_loans)
     occupied = len(firm.current_tenants)
     projected_revenue = firm.price * min(occupied + units, firm.max_rental_units + units) * cfg.housing_vacancy_buffer
+    projected_revenue -= firm.land_tax_rate * (firm.max_rental_units + units)
     if live_pmt + pmt > EPS and projected_revenue / (live_pmt + pmt) < cfg.housing_min_dscr:
         clear()
         return False

@@ -43,7 +43,7 @@ from household_banking import money_in_reach
 from household_liquidity import accessible_liquidity
 from owned_bank import lending_rate, savings_rate
 from policy_schema import (
-    ORDERED_LEVERS as POLICY_ORDERED_LEVERS, SIMPLE_ENUM_LEVERS, TAX_LIMITS, VALID_LEVERS,
+    LAND_TAX_DEFAULT, ORDERED_LEVERS as POLICY_ORDERED_LEVERS, SIMPLE_ENUM_LEVERS, TAX_LIMITS, VALID_LEVERS,
     normalize_food_credit_budget,
 )
 
@@ -2278,6 +2278,7 @@ class FirmAgent(AgentMixin):
     max_rental_units: int = 0  # Maximum number of tenants (0-50 for housing firms)
     current_tenants: List[int] = field(default_factory=list)  # household_ids renting
     property_tax_rate: float = 0.0  # Annual property tax rate based on units
+    land_tax_rate: float = 0.0  # Government's land tax this week, dollars per space (land_tax_all_businesses)
     age_in_ticks: int = 0
     burn_mode: bool = False
     high_inventory_streak: int = 0
@@ -2736,8 +2737,23 @@ class FirmAgent(AgentMixin):
         self.service_unmet_demand_window.clear()
         self.service_space_history = []
 
+    def land_spaces(self) -> int:
+        """Spaces the land tax counts: homes, Services worker places, or a Food shop's fixed plot."""
+        category = self.good_category.lower()
+        if category == "housing":
+            return max(0, int(self.max_rental_units))
+        if category == "food":
+            return self._firm_config().food_shop_land_spaces
+        if self._is_generic_services_firm():
+            return max(0, int(self.production_capacity_units))
+        return 0
+
+    def land_tax_due(self) -> float:
+        """This week's land tax; zero unless the government taxes all business land."""
+        return self.land_tax_rate * self.land_spaces() if self.land_tax_rate > 0.0 else 0.0
+
     def _service_pricing_costs(self) -> tuple[float, float, float]:
-        """Return throughput, payroll and scheduled repayments for planned quotes."""
+        """Return throughput, payroll, and scheduled repayments plus land tax for planned quotes."""
         workers = max(1, len(self.employees) + int(self.planned_hires_count or 0)
                       - len(self.planned_layoffs_ids or []))
         capacity = max(0.0, float(self.last_units_produced))
@@ -2756,7 +2772,7 @@ class FirmAgent(AgentMixin):
                        max(0.0, float(self.bank_loan_remaining)))
         treasury_due = min(max(0.0, float(self.loan_payment_per_tick)),
                            max(0.0, float(self.government_loan_remaining)))
-        return max(capacity, 1.0), wage_bill, bank_due + treasury_due
+        return max(capacity, 1.0), wage_bill, bank_due + treasury_due + self.land_tax_due()
 
     def _refresh_service_weak_demand_streak(self) -> float:
         """Update the Services weak-demand streak once per tick.
@@ -4569,7 +4585,7 @@ class FirmAgent(AgentMixin):
             capacity = max(1, int(self.max_rental_units) if self.max_rental_units else 1)
             wage_bill = self._current_wage_bill()
             debt_service = self._debt_service_per_tick()  # mortgages are in the bank mirror
-            obligations = max(0.0, wage_bill + debt_service)
+            obligations = max(0.0, wage_bill + debt_service + self.land_tax_due())
 
             if obligations > 0.0:
                 # Spread obligations across full capacity, not just occupied units.
@@ -4736,7 +4752,10 @@ class FirmAgent(AgentMixin):
                 # Inflate the 5% margin floor so after-tax cushion still clears 5%.
                 cost_floor_gross_margin = 0.05 / max(1.0 - self._gross_up_profit_tax_rate(profit_tax_rate), 0.10)
                 variable_cost_floor = self.pricing_operating_unit_cost * (1.0 + cost_floor_gross_margin)
-                full_cost_floor = (self.pricing_operating_unit_cost + unit_depreciation) * (1.0 + cost_floor_gross_margin)
+                unit_land_tax = self.land_tax_due() / stable_throughput
+                full_cost_floor = (
+                    self.pricing_operating_unit_cost + unit_depreciation + unit_land_tax
+                ) * (1.0 + cost_floor_gross_margin)
 
                 # Demand validation signals
                 expected_sales = max(self.expected_sales_units, 1.0)
@@ -6517,6 +6536,8 @@ class GovernmentAgent(AgentMixin):
     wage_tax_rate: float = 0.15               # [0.0, 0.50] — fraction of wages taxed
     profit_tax_rate: float = 0.20             # [0.0, 0.50] — fraction of firm profits taxed
     investment_tax_rate: float = 0.10         # [0.0, 0.30] — fraction of R&D/investment taxed
+    land_tax: float = LAND_TAX_DEFAULT        # [0.0, 5.0] — dollars per business space a week
+    supports_land_tax: bool = field(default=False, init=False)
     benefit_level: str = "neutral"            # {low, neutral, high, crisis}
     public_works_toggle: str = "off"          # {off, on}
     surplus_distribution: str = "off"        # {off, on}
@@ -6636,6 +6657,9 @@ class GovernmentAgent(AgentMixin):
             raise ValueError(f"profit_tax_rate must be in [0,0.50], got {self.profit_tax_rate}")
         if not (0.0 <= self.investment_tax_rate <= 0.30):
             raise ValueError(f"investment_tax_rate must be in [0,0.30], got {self.investment_tax_rate}")
+        land_low, land_high = TAX_LIMITS["land_tax"]
+        if not (land_low <= self.land_tax <= land_high):
+            raise ValueError(f"land_tax must be in [{land_low}, {land_high}], got {self.land_tax}")
         if self.surplus_distribution not in self.VALID_SURPLUS_DISTRIBUTION:
             raise ValueError(f"Invalid surplus_distribution: {self.surplus_distribution}")
         if self.unemployment_benefit_level < 0:
@@ -6707,6 +6731,7 @@ class GovernmentAgent(AgentMixin):
             "wage_tax_rate": ("wage_tax_rate", self.VALID_TAX_RATE_RANGE),
             "profit_tax_rate": ("profit_tax_rate", self.VALID_TAX_RATE_RANGE),
             "investment_tax_rate": ("investment_tax_rate", self.VALID_INVESTMENT_TAX_RANGE),
+            "land_tax": ("land_tax", TAX_LIMITS["land_tax"]),
         }
         # Discrete levers (fixed option sets)
         discrete_map = {
@@ -6734,6 +6759,8 @@ class GovernmentAgent(AgentMixin):
                 raise ValueError("Grocery credit requires income_first")
             self.food_credit_weekly_budget = budget
         elif lever in continuous_map:
+            if lever == "land_tax" and not self.supports_land_tax:
+                raise ValueError("The land tax requires income_first")
             field_name, (lo, hi) = continuous_map[lever]
             try:
                 numeric_value = round(float(value), 4)
@@ -6952,6 +6979,7 @@ class GovernmentAgent(AgentMixin):
             "wage_tax_rate": self.wage_tax_rate,
             "profit_tax_rate": self.profit_tax_rate,
             "investment_tax_rate": self.investment_tax_rate,
+            "land_tax": self.land_tax,
             "benefit_level": self.benefit_level,
             "public_works": self.public_works_toggle,
             "surplus_distribution": self.surplus_distribution,
@@ -7467,11 +7495,14 @@ class GovernmentAgent(AgentMixin):
                 firms, taxable, weekly_profit_assessment=weekly_profit_assessment,
             )
 
-        # Calculate property taxes for housing firms
+        # Land tax on every business, or the older property tax on housing firms
         property_taxes = {}
         for firm in firms:
             firm_id = firm["firm_id"]
-            if firm.get("good_category") == "Housing" and firm.get("property_tax_rate", 0.0) > 0:
+            if "land_tax" in firm:
+                if firm["land_tax"] > 0.0:
+                    property_taxes[firm_id] = firm["land_tax"]
+            elif firm.get("good_category") == "Housing" and firm.get("property_tax_rate", 0.0) > 0:
                 # Property tax based on assessed property value (rent × units), not cash balance.
                 # Annual rate divided by 52 for weekly payment.
                 rental_units = firm.get("max_rental_units", 0)
@@ -7504,7 +7535,7 @@ class GovernmentAgent(AgentMixin):
             total_wage_taxes: Sum of all wage taxes collected
             total_profit_taxes: Sum of all profit taxes collected
             total_transfers: Sum of all transfers paid out (unemployment benefits, etc.)
-            total_property_taxes: Sum of all property taxes collected (from housing firms)
+            total_property_taxes: Sum of all property taxes or land taxes collected
 
         Side Effects:
             - Increases self.cash_balance by (total_wage_taxes + total_profit_taxes + total_property_taxes)

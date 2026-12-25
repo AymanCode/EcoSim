@@ -237,6 +237,8 @@ class SetupConfig(BaseModel):
         grocery_budget = self.initial_policy.get("food_credit_weekly_budget", 0)
         if self.payment_sequence != "income_first" and (opens_food_credit or grocery_budget):
             raise ValueError("grocery credit requires income_first")
+        if self.payment_sequence != "income_first" and "land_tax" in self.initial_policy:
+            raise ValueError("the land tax requires income_first")
         if self.payment_renewal_strict_cap > self.payment_renewal_soft_cap:
             raise ValueError("strict renewal cap cannot exceed soft cap")
         return self
@@ -1572,6 +1574,7 @@ class SimulationManager:
             "wage_tax_rate": getattr(gov, "wage_tax_rate", 0.15),
             "profit_tax_rate": getattr(gov, "profit_tax_rate", 0.20),
             "investment_tax_rate": getattr(gov, "investment_tax_rate", 0.10),
+            **({"land_tax": gov.land_tax} if getattr(gov, "supports_land_tax", False) else {}),
             "benefit_level": getattr(gov, "benefit_level", "neutral"),
             "public_works": getattr(gov, "public_works_toggle", "off"),
             "surplus_distribution": getattr(gov, "surplus_distribution", "off"),

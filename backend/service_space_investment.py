@@ -12,8 +12,12 @@ def _added_units(demand, base_output, added_output):
 
 def evaluate_recurring_overflow(
     rows, *, n, k, y, w, project_cost, annual_rate, term_ticks, depreciation_rate,
+    land_cost=0.0,
 ):
-    """Score one whole quote on five already-validated settlements."""
+    """Score one whole quote on five already-validated settlements.
+
+    ``land_cost`` is the weekly land tax on the added places.
+    """
     from payment_loans import v2_payment
 
     rows = [dict(row) for row in rows]
@@ -46,7 +50,7 @@ def evaluate_recurring_overflow(
     repeat_inbound_cap = min(rows[-1]["price_adjusted_inbound"], supported_inbound)
 
     added_output = k * y
-    staff_cost = k * w
+    fixed_cost = k * w + land_cost
     for row in rows:
         # Paid overflow can keep existing output occupied. New work comes
         # from the seller's own funded orders that remained unserved.
@@ -54,7 +58,7 @@ def evaluate_recurring_overflow(
         repeat_inbound = min(row["price_adjusted_inbound"], repeat_inbound_cap)
         base_output = max(row["Q"], n * y)
         capped_price = min(row["p"], newest_net_price) if newest_price > 0.0 else 0.0
-        incremental_cost = staff_cost + added_output * row["c"]
+        incremental_cost = fixed_cost + added_output * row["c"]
         demand = own_demand + repeat_inbound
         units = _added_units(demand, base_output, added_output)
         row.update(
