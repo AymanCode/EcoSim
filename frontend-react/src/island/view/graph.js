@@ -1,9 +1,10 @@
 // The graphs that open with a card. All of them read the same way: years along the bottom, a white line for the moment you are looking at with its date on it, solid before it, faint from there to the newest week, which is the right-hand edge. The big number on the card is the value at the white line, so there is no scale to read.
-import { FIRST, RM, clamp, clock, easeOut, lerp, money, ramp, stepF, stepOf, when, yearWeek } from './core.js'
+import { FIRST, RM, clamp, clock, easeOut, lerp, money, ramp, route, stepF, stepOf, when, yearWeek } from './core.js'
 import { LOOKING, NOT_WORKING, UNABLE } from '../codes.js'
 import { Planet } from './planet.js'
 import { endOf, lastOf, niceTop, readAt, snug as snug_ } from './scale.js'
-import { SICK, TEMP, app, disc, hp, mixh, moodWord, rr, upd, wide } from './kit.js'
+import { SICK, TEMP, app, disc, hp, mixh, moodWord, pair, rr, upd, wide } from './kit.js'
+import { T } from './towns.js'
 
 export let Graph = null
 export const bootGraph = () => (Graph = build())
@@ -259,7 +260,17 @@ const build = () => {
     return (g.tall = e < 1 ? lerp(g.tall0, 1 / top, e) : 1 / top)
   }
 
-  // one thing over the years. o: key, col, unit(v) for the numbers, full for a scale with a natural top, others, from, to, start, end
+  // Two towns side by side are read against each other, so both graphs are as high as the higher one needs.
+  function beside(g, o) {
+    if (!o.of || !growing() || route.v !== 'compare') return null
+    const z = pair.find((q) => q !== o.id),
+      t = z && T(z)
+    if (!t) return null
+    const v = [z, o.key, t.k, t.steps].join('|')
+    if (g.beside?.v !== v) g.beside = { v, s: o.of(z) }
+    return g.beside.s
+  }
+  // one thing over the years. o: key, col, unit(v) for the numbers, full for a scale with a natural top, others, from, to, start, end, and in a comparison id and of(id), which gives the same thing for the other town
   function line(g, series, t, o) {
     const c = g.c,
       H = g.h - AXIS,
@@ -268,7 +279,7 @@ const build = () => {
       [ht, hv_] = top_(series, a, b),
       // a growing line may still be on its way up to its next reading
       tip = growing() && weekAt(a) <= clock.live && b >= stepOf(clock.live) ? at(series, clock.live) : 0,
-      hi = Math.max(hv_, tip, ...[o.others, ...(o.beside || [])].map((z) => (z ? top_(z, a, b)[1] : 0))),
+      hi = Math.max(hv_, tip, ...[o.others, beside(g, o)].map((z) => (z ? top_(z, a, b)[1] : 0))),
       top = o.full || snug(hi)
     c.clearRect(0, 0, g.w, g.h)
     g.x0 = 5
