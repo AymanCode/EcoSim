@@ -132,6 +132,11 @@ export function install() {
       return h
     },
     land: (id) => Object.fromEntries(islands()[id].shops.filter((s) => s.area > 0).map((s) => [s.f.id, +s.area.toFixed(2)])),
+    // After a long way along the slider the land glides to its week. How many weeks it still has to go.
+    landBehind(id) {
+      const { lt } = islands()[id]
+      return lt == null ? 0 : Math.abs(lt - clock.t)
+    },
     // How much two pictures of the land differ: the biggest change of one shop, as a share of all land.
     landApart(was, now) {
       const all = Object.values(was).reduce((a, v) => a + v, 0) || 1

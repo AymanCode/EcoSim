@@ -480,7 +480,7 @@ const build = () => {
           Hm = T(id).recorded
             ? Math.max(...T(id).w.hall.slice(0, 150))
             : Math.max(1, ...T(id).w.hall.slice(0, T(id).live + 1))
-        put_($('.then>p', host), w < 1 ? 'Starts next week' : `${w} week${w === 1 ? '' : 's'} later`)
+        put_($('.then>p', host), w < 1 ? (d.mine ? 'Starts this week' : 'Starts next week') : `${w} week${w === 1 ? '' : 's'} later`)
         // each row: the weeks before the decision, the decision, and the weeks since. Only weeks that have been lived
         $$('.then>div', host).forEach((n, j) => {
           const [k, good, span, f] = [

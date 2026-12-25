@@ -209,7 +209,7 @@ const build = () => {
       I.mapping = null
       for (const _ of yards(I, C, (I.plot ||= new Uint8Array(M * M))));
       I.fresh = (I.fresh || 0) + 1
-    } else if (I.mapping) I.mapLate = 1
+    } else if (I.mapping || (I.n > 2500 && Math.abs(now - I.mapAt) < 1.6)) I.mapLate = 1
     else {
       I.cost2 ||= new Uint8Array(M * M)
       I.plot2 ||= new Uint8Array(M * M)
@@ -217,15 +217,16 @@ const build = () => {
     }
   }
   function mapOn(I, ms) {
+    if (!I.mapping && I.mapLate) {
+      I.mapLate = 0
+      terrain(I)
+    }
     if (!I.mapping || !within(I.mapping, ms)) return
     ;[I.cost, I.cost2] = [I.cost2, I.cost]
     ;[I.plot, I.plot2] = [I.plot2, I.plot]
     I.fresh++
     I.mapping = null
-    if (I.mapLate) {
-      I.mapLate = 0
-      terrain(I)
-    }
+    I.mapAt = now
   }
   // the land of the shops, their fences, gates and buildings, drawn over the wild ground
   function* yards(I, C, PL) {
@@ -611,6 +612,7 @@ const build = () => {
         nope: 0,
         stuck: 0,
         trip: 0,
+        rest: -1,
         look: rnd(i * 2.9) * 0.5, // seconds until they check what stands around them
         new_: 0,
         path: null,
@@ -1681,6 +1683,14 @@ const build = () => {
   const STAND = { work: 1, wait: 1, sit: 1, queue: 1, counter: 1 }
   // one person, one moment
   function live(I, p, dt) {
+    if (!p.fade && !I.cutS) {
+      // out of sight behind a door, or asleep: nothing to work out until something changes
+      if ((p.st === 'in' || p.st === 'home') && p.size === 0 && p.t > dt && !p.vs) {
+        p.t -= dt
+        return
+      }
+      if (p.st === 'lie' && p.size === 1 && p.md === 3 && p.bl === 1 && p.dress >= 0 && p.rest === I.k && !(now < I.shift)) return
+    }
     const body = I.p / U,
       tall = body * (I.look || 1),
       v = well(I, p)
@@ -1895,7 +1905,7 @@ const build = () => {
             a = o[0] - nx,
             b = o[1] - ny,
             l = Math.hypot(a, b),
-            k = l > 0.12 * body ? Math.min(1, (dt * Math.max(body * 3, 1.6)) / l) : 1
+            k = l > 0.12 * body ? Math.min(1, (dt * Math.max(body * (I.moves ? 7 : 3), 1.6)) / l) : 1
           nx += a * k
           ny += b * k
           if (!Solid.land(I, nx, ny) && Solid.land(I, p.x, p.y)) {
@@ -2013,7 +2023,7 @@ const build = () => {
           p.off = null
           p.new_ = now
         } else if ((p.look -= dt) < 0) {
-          p.look = p.key[0] !== 'S' && now - (p.new_ || 0) > 3 ? 0.5 : p.on ? 0.06 : 0.26
+          p.look = p.key[0] !== 'S' && now - (p.new_ || 0) > 3 ? 0.5 : p.on && (I.n < 2500 || I.tall > 3) ? 0.06 : 0.26
           const o = Solid.push(I, p.x, p.y, body * 0.15, p.i),
             l = Math.hypot(o[0] - p.x, o[1] - p.y)
           if (l > 0.3 * body && !RM) {
@@ -2021,7 +2031,11 @@ const build = () => {
             send(I, p, o[0], o[1], null, t)
             p.path = [[o[0], o[1], 0]]
             p.ghost = 1
-          } else if (l > 0.004) p.off = o
+          } else if (l > 0.004) {
+            p.off = o
+            // a border that is still moving would catch up with them
+            if (I.moves) p.look = 0
+          }
           else if (now - (p.new_ || 0) < 3) p.off = apart(I, p, body)
         }
       }
@@ -2029,7 +2043,7 @@ const build = () => {
         const a = p.off[0] - p.x,
           b = p.off[1] - p.y,
           d = Math.hypot(a, b),
-          k = Math.min(1, (dt * body * 1.5) / (d || 1))
+          k = Math.min(1, (dt * body * (I.moves ? 6 : 1.5)) / (d || 1))
         p.x += a * k
         p.y += b * k
         if (k === 1) p.off = null
@@ -2048,6 +2062,8 @@ const build = () => {
           p.y += (b[1] - p.y) * u
         }
         md = turnTo(p, 0, dt, 9) < 0.05 ? 3 : 0
+        // settled when the head and the arms have come to rest too
+        p.rest = p.bl === 1 && Math.abs(p.hd) + Math.abs(p.hy) + Math.abs(p.lean) + p.a < 0.004 ? I.k : -1
         hd = 0
         hy = 0
         lean = 0
@@ -2174,6 +2190,8 @@ const build = () => {
   }
   function step(I, dt, k, snap, lim = 1e9, full = true) {
     I.calm = !full
+    // the borders of a growing town are on the move nearly all the time, those of a recorded one keep their old pace
+    I.moves = !!I.spare
     I.frame = (I.frame || 0) + 1
     k = Math.min(k, T(I.id).k)
     if (T(I.id).hh !== I.hh) {
@@ -2199,7 +2217,7 @@ const build = () => {
       Solid.sync(I)
       I.floods = 1
       if (I.frame === 5 || (snap && I.frame > 5)) settle(I)
-      if (I.n < 2500 || I.frame & 1 || !I.hood) hood(I)
+      if (I.n < 2500 || I.frame % (I.tall > 3 ? 2 : 4) === 1 || !I.hood) hood(I)
     }
     if (full && !snap && S.length > 2500) return tides(I, dt, S, lim)
     const many = S.length > 2500 && !I.close,

@@ -285,7 +285,7 @@ export default function Rules({ town, rules, pending, notes = {}, onApply }) {
   }, [waiting])
 
   const noteOf = rule => waiting && rule.levers.some(lever => lever in pending.changes)
-    ? 'Starts next week'
+    ? 'Starts soon'
     : rule.levers.map(lever => notes[lever]).find(Boolean)
 
   const change = patch => {
@@ -313,13 +313,13 @@ export default function Rules({ town, rules, pending, notes = {}, onApply }) {
           <Changes list={open ? list : kept} />
           {waiting ? (
             <p className="ru-wait" role="status">
-              <b>From next week</b>
+              <b>Starts soon</b>
               <span aria-hidden="true">{[0, 1, 2, 3, 4, 5, 6].map(day => <i key={day} style={{ animationDelay: `${day * 0.18}s` }} />)}</span>
             </p>
           ) : (
             <>
               <button type="button" className="ru-undo" aria-label="Undo" onClick={undo}><Undo /></button>
-              <button type="button" className="ru-start" onClick={start}>{refused ? 'Try again' : 'Start next week'}</button>
+              <button type="button" className="ru-start" onClick={start}>{refused ? 'Try again' : 'Start this rule'}</button>
             </>
           )}
         </div>
