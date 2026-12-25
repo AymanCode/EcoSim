@@ -110,11 +110,41 @@ export function stepTo(from, to, clock, at) {
 // which can be far away a moment later.
 const SPARE = 0.9
 const SMALLEST = 0.2
-export function roomFor(P, m) {
-  const seats = q => {
-    const k = Math.max(q, SMALLEST), e = Math.min(1, q / SMALLEST)
-    return Geo.seats(P, (0.62 * m * k + 1.05) * e, (1.27 * m * k + 1.05) * e, (0.4 * m * k + 1.15) * e)
+
+// Where the shore bends inwards, a wall along each piece of it would rule out most of the land behind it. This gives the
+// land with one straight line across such a bend instead, as far in as the bend goes. Other land stays as it is.
+export function straight(P) {
+  const n = P.length
+  let turn = 0
+  for (let i = 0; i < n; i++) turn += P[i][0] * P[(i + 1) % n][1] - P[(i + 1) % n][0] * P[i][1]
+  const way = Math.sign(turn)
+  // how far point c lies to the inside of the line from a to b
+  const inward = (a, b, c) => way * ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / (Math.hypot(b[0] - a[0], b[1] - a[1]) || 1)
+  let out = P.map((_, i) => i)
+  for (let again = true; again && out.length > 3;) {
+    const kept = out.filter((p, i) => inward(P[out.at(i - 1)], P[out[(i + 1) % out.length]], P[p]) < 1e-9)
+    again = kept.length < out.length
+    if (again) out = kept
   }
+  if (out.length === n || out.length < 3) return P
+  let Q = out.map(i => P[i])
+  out.forEach((i, e) => {
+    const j = out[(e + 1) % out.length], a = P[i], b = P[j]
+    let bend = 0
+    for (let v = (i + 1) % n; v !== j; v = (v + 1) % n) bend = Math.max(bend, inward(a, b, P[v]))
+    if (bend < 1e-9) return
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]), nx = -way * (b[1] - a[1]) / l, ny = way * (b[0] - a[0]) / l
+    Q = Geo.cut(Q, -nx, -ny, -(a[0] * nx + a[1] * ny + bend))
+  })
+  return Q.length > 2 ? Q : P
+}
+const seatsAt = (P, m, q) => {
+  const k = Math.max(q, SMALLEST), e = Math.min(1, q / SMALLEST)
+  return Geo.seats(P, (0.62 * m * k + 1.05) * e, (1.27 * m * k + 1.05) * e, (0.4 * m * k + 1.15) * e)
+}
+export function roomFor(land, m) {
+  const P = straight(land)
+  const seats = q => seatsAt(P, m, q)
   if (seats(1 / SPARE).length) return { fit: 1, spots: seats(1) }
   let lo = 0, hi = 1 / SPARE
   for (let i = 0; i < 14; i++) {
@@ -123,4 +153,48 @@ export function roomFor(P, m) {
     else hi = q
   }
   return { fit: Math.max(SMALLEST, lo * SPARE), spots: seats(lo * SPARE) }
+}
+
+// How far a shop may walk in one picture, in map units, and how much its size may change.
+export const STRIDE = 0.35
+const SWELL = 0.04
+// Where the shop stands in this picture, and how big it is drawn. It wants to be at `to`, or as near as its land allows.
+// On land that is running out that spot can move faster than any building should, or turn up at the other end. So from
+// where it stood, `was` ({ at, fit }), the shop walks there, as big as it can be on the way: a smaller shop has more
+// room, and all the room of a bigger one is part of it, so the way there is always open. Without `was` it is put there
+// at once.
+export function standNear(land, m, to, was) {
+  const P = straight(land)
+  const { fit, spots } = roomFor(P, m)
+  const goal = Geo.nearest(spots, to[0], to[1])
+  if (!was) return { at: goal, fit }
+  const [x, y] = was.at
+  const gap = Math.hypot(goal[0] - x, goal[1] - y)
+  const most = Math.min(fit, was.fit + SWELL)
+  if (gap <= STRIDE && most >= was.fit - SWELL) return { at: goal, fit: most }
+  // the room at this size, if it starts within `reach` of the shop
+  const near = (q, reach) => {
+    const room = seatsAt(P, m, q)
+    if (!room.length) return null
+    const c = Geo.nearest(room, x, y)
+    return Math.hypot(c[0] - x, c[1] - y) <= reach ? room : null
+  }
+  let size = most, room = near(most, STRIDE)
+  if (!room) {
+    // a longer step is better than a shop that shrinks all at once
+    size = Math.min(most, was.fit - SWELL)
+    room = size > SMALLEST ? near(size, 2 * STRIDE) : null
+  }
+  if (!room) {
+    let lo = 0, hi = most
+    for (let i = 0; i < 12; i++) {
+      const q = (lo + hi) / 2, r = near(q, 2 * STRIDE)
+      if (r) { lo = q; room = r }
+      else hi = q
+    }
+    size = lo
+  }
+  const part = Math.min(1, STRIDE / (gap || 1))
+  const next = [x + (goal[0] - x) * part, y + (goal[1] - y) * part]
+  return { at: Geo.nearest(room || P, next[0], next[1]), fit: Math.max(SMALLEST, size) }
 }
