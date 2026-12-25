@@ -59,6 +59,51 @@ export function landBanks(form, n) {
 // Where a bank ends, counted from the river: the line the ground picture needs.
 export const edgeOf = patch => Math.max(...patch.map(([x, y]) => y + Geo.SLOPE * x + 1.5))
 
+// How much of its bank each shop has in a week, 0 to 1: the same land the borders draw. `banks` holds the ground and
+// its shops, `[{ patch, shops }]`, and a shop has its place `x, y`, its land `share` and its pull `w` per reading.
+export function landAt(banks, t, last) {
+  const { k, k1, u } = between(t, last)
+  const out = new Map()
+  for (const { patch, shops } of banks) {
+    const on = shops.filter(s => s.share[k] > 0 || s.share[k1] > 0)
+    const S = on.map(s => [s.x, s.y, s.w[k] + (s.w[k1] - s.w[k]) * u])
+    const all = Geo.area(patch)
+    on.forEach((s, i) => {
+      const P = Geo.cell(patch, S, i)
+      out.set(s, P.length > 2 ? Geo.area(P) / all : 0)
+    })
+  }
+  return out
+}
+
+// The most of its bank that a shop may gain or lose in one picture.
+export const MOST = 0.004
+// Weeks the land may trail the clock before it is let go faster, and the least it moves, so it always gets there.
+const TRAIL = 6
+const CREEP = 0.004
+
+const biggest = (a, b) => {
+  let most = 0
+  for (const [s, v] of a) most = Math.max(most, Math.abs(v - (b.get(s) || 0)))
+  for (const [s, v] of b) if (!a.has(s)) most = Math.max(most, v)
+  return most
+}
+
+// The week to draw next on the way from one week to another. A shop that closes or doubles can hand over a fifth of
+// the bank in a week, and one slow picture would show that as a jump. So the land takes the busy part in smaller steps
+// and catches up after it. `clock` is the week it is really in, `at` gives the land for a week.
+export function stepTo(from, to, clock, at) {
+  const most = MOST * Math.max(1, Math.abs(clock - from) / TRAIL)
+  const was = at(from)
+  let d = to - from
+  for (let i = 0; i < 6 && Math.abs(d) > CREEP; i++) {
+    const jump = biggest(was, at(from + d))
+    if (jump <= most) break
+    d = Math.sign(d) * Math.max(CREEP, Math.abs(d) * Math.min(0.9, (0.95 * most) / jump))
+  }
+  return from + d
+}
+
 // Where the front shop may stand on its land, and how big it is drawn (1 is full size). `m` is the size of a house.
 // On tight land the shop gets smaller first and then the free ground round it, so there is always a spot and nothing
 // jumps when the land gets a little tighter. It stops a bit short of the biggest that fits: that one has a single spot,
