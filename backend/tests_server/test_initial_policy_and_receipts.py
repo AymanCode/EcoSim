@@ -184,7 +184,12 @@ def test_a_town_without_the_land_tax_refuses_every_value_of_it(monkeypatch):
     client, _ = _client(monkeypatch)
     with client.websocket_connect("/ws") as ws:
         _session(ws)
-        assert setup(ws, {**SMALL, "payment_sequence": "income_late"})["type"] == "SETUP_COMPLETE"
+        late = {**SMALL, "payment_sequence": "income_late"}
+        reply = setup(ws, late)
+        assert reply["type"] == "SETUP_COMPLETE"
+        # The rules a town reports can start the next one.
+        reply = setup(ws, {**late, "initial_policy": reply["config"]["applied_policy"]})
+        assert reply["type"] == "SETUP_COMPLETE", reply
         for value in (0.04, 0.0, 1.0):
             receipt = _config(ws, {"land_tax": value})
             assert "land_tax" not in receipt["applied"] and "land_tax" in receipt["rejected"]
