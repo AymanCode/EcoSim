@@ -408,7 +408,13 @@ const build = () => {
         K[2].hidden = -b.gap / unit <= 0.25
         row(C[0], b.in / unit, 0, Math.max(0, -b.gap) / unit)
         row(C[1], b.help / unit, b.other / unit, 0)
-        Graph.line(g, S(), t, { key: 'hall', col: GOLD, unit: money })
+        Graph.line(g, S(), t, {
+          key: 'hall',
+          col: GOLD,
+          unit: money,
+          id,
+          of: (z) => months(z, (w) => T(z).w.hall[w] * grow(z))(),
+        })
         Graph.spoken(cv_, t, `${money(b.have)} in the town hall`)
       }
     },
@@ -596,7 +602,13 @@ const build = () => {
         const t = clock.t,
           k = stepOf(t)
         tick()
-        Graph.line(g, S(), t, { key: 'out', col: RED, unit: num })
+        Graph.line(g, S(), t, {
+          key: 'out',
+          col: RED,
+          unit: num,
+          id,
+          of: (z) => months(z, (w) => Math.round(sum(z, 'out', w) * grow(z)))(),
+        })
         const key = k + '|' + wkOf(id, t)
         if (key === was) return
         was = key

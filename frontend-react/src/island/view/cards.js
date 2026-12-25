@@ -609,7 +609,7 @@ const build = () => {
         s = (S[o.w] ||= month(id, o.w))(),
         v = avg(id, o.w, t)
       tick()
-      Graph.line(g, s, t, { ...o, key: town_ })
+      Graph.line(g, s, t, { ...o, key: town_, id, of: (z) => month(z, o.w)() })
       Graph.spoken(cv_, t, o.unit(v))
       B.style.color = o.col
       const a = '' + o.big(v),
@@ -652,7 +652,13 @@ const build = () => {
       tick = reel(),
       most = folkOf(id).length,
       counts = series(id, (k) => many_(id, howMany(id, k, o.in, most)))
-    const O = { key: o.title, col: o.col, unit: count_ }
+    const O = {
+      key: o.title,
+      col: o.col,
+      unit: count_,
+      id,
+      of: (z) => series(z, (k) => many_(z, howMany(z, k, o.in, folkOf(z).length)))(),
+    }
     g.canPeek = true
     Graph.hands(cv_, g, `${o.title}, week by week`)
     let was = ''
