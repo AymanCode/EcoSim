@@ -5,7 +5,7 @@
 export const PRESS = {
   // Places, and the screen that starts a town
   startTown: ['button', /^new town$/i],
-  startDialog: '.st[role=dialog]',
+  startDialog: '.start-town[role=dialog]',
   secondTown: '.st-add',
   choosePeople: ['button', /^people$/i],
   people: (n) => ['button', new RegExp(`^\\s*${n.toLocaleString('en-US')}\\b`)],

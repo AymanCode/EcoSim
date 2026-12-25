@@ -152,7 +152,7 @@ export default function StartTown({ onStart, onClose, onCancel, onDone, status =
   const paneAt = PANES.findIndex(([id]) => id === pane)
 
   return (
-    <div className={`st${two ? ' two' : ''}${board ? ' board' : ''}${busy ? ' busy' : ''}${trouble ? ' off' : ''}${leaving ? ' leaving' : ''}`} role="dialog" aria-modal="true" aria-label="Start a town" tabIndex={-1} ref={root} onKeyDown={onKeyDown}>
+    <div className={`start-town${two ? ' two' : ''}${board ? ' board' : ''}${busy ? ' busy' : ''}${trouble ? ' off' : ''}${leaving ? ' leaving' : ''}`} role="dialog" aria-modal="true" aria-label="Start a town" tabIndex={-1} ref={root} onKeyDown={onKeyDown}>
       <div className="st-sea" />
       <header className="st-top">
         <button type="button" className="st-back" aria-label={waiting ? 'Stop' : 'Back'} onClick={back}><Icon d={BACK} /></button>
