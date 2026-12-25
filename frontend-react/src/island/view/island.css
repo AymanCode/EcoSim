@@ -1329,3 +1329,67 @@
 .island .lost .go {
   pointer-events: auto;
 }
+/* before the first picture */
+.island .water {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #14343d;
+  pointer-events: none;
+  transition: opacity 0.35s var(--ease);
+  opacity: 0;
+}
+.island.waiting .water {
+  opacity: 1;
+}
+.island .water svg {
+  width: min(560px, 90vw);
+  fill: none;
+  stroke: #4f8791;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  overflow: visible;
+}
+.island .water path {
+  opacity: 0.35;
+  animation: island-swell 2.8s calc(var(--i) * -0.7s) ease-in-out infinite alternate;
+}
+.island .water p {
+  position: absolute;
+  margin: 0;
+  bottom: 24%;
+  font-size: 17px;
+  color: var(--soft);
+}
+@keyframes island-swell {
+  from {
+    opacity: 0.12;
+    translate: -5px 0;
+  }
+  to {
+    opacity: 0.6;
+    translate: 5px 0;
+  }
+}
+.island header,
+.island #dock,
+.island #labels {
+  transition: opacity 0.35s var(--ease);
+}
+.island #dock {
+  transition:
+    opacity 0.35s var(--ease),
+    background-color 0.8s linear;
+}
+.island.waiting header,
+.island.waiting #dock,
+.island.waiting #labels {
+  opacity: 0;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .island .water path {
+    animation: none;
+  }
+}
