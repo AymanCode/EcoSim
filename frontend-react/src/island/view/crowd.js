@@ -15,46 +15,47 @@ import { near, now, rnd, staff } from './kit.js'
 // In a big town a person gets a turn only every few pictures, and then makes the whole way at once. Seen from close by
 // that is a hop, so the way is shared out over the pictures until the next turn, which starts where this one really ended.
 const FAR = 3 // further than anybody gets in one turn: put somewhere else, not walked
+// `p.glide` is made once for each person and used again, so thousands of turns leave nothing to clean up. It is under
+// way while `left` is above 0.
 export function inTurn(p, turns, live) {
   const g = p.glide,
     fromX = p.x,
     fromY = p.y,
     out = p.fade || p.size < 0.05
-  // moved by something else in the meantime: then that is where they are
-  if (g && p.x === g.x && p.y === g.y) {
-    p.x = g.toX
-    p.y = g.toY
+  if (g && g.left > 0) {
+    // moved by something else in the meantime: then that is where they are
+    if (fromX === g.x && fromY === g.y) {
+      p.x = g.toX
+      p.y = g.toY
+    }
+    g.left = 0
   }
-  p.glide = null
-  live()
+  live(p)
   const dx = p.x - fromX,
     dy = p.y - fromY,
-    way = Math.hypot(dx, dy)
-  if (turns < 2 || out || p.fade || way < 1e-3 || way > FAR) return
-  p.glide = { x: fromX, y: fromY, toX: p.x, toY: p.y, dx: dx / turns, dy: dy / turns, left: turns }
-  p.x = fromX
-  p.y = fromY
+    way = dx * dx + dy * dy
+  if (turns < 2 || out || p.fade || way < 1e-6 || way > FAR * FAR) return
+  const n = g || (p.glide = { x: 0.5, y: 0.5, toX: 0.5, toY: 0.5, dx: 0.5, dy: 0.5, left: 0 })
+  n.toX = p.x
+  n.toY = p.y
+  n.dx = dx / turns
+  n.dy = dy / turns
+  n.left = turns
+  p.x = n.x = fromX
+  p.y = n.y = fromY
   glideOn(p)
 }
 export function glideOn(p) {
   const g = p.glide
-  if (!g) return
+  if (!g || g.left <= 0) return
   if (p.x !== g.x || p.y !== g.y) {
-    p.glide = null
+    g.left = 0
     return
   }
-  if (--g.left > 0) {
-    p.x += g.dx
-    p.y += g.dy
-  } else {
-    p.x = g.toX
-    p.y = g.toY
-  }
-  g.x = p.x
-  g.y = p.y
-  if (g.left <= 0) p.glide = null
+  g.left--
+  p.x = g.x = g.left > 0 ? g.x + g.dx : g.toX
+  p.y = g.y = g.left > 0 ? g.y + g.dy : g.toY
 }
-
 
 export let Crowd = null
 export const bootCrowd = () => (Crowd = build())
@@ -2293,6 +2294,8 @@ const build = () => {
     const near_ = I.tall > 26 ? 1 : I.tall > 11 ? 2 : I.tall > 6 ? 3 : I.tall > 3 ? 4 : 8,
       f = I.frame,
       full = I.spare ? performance.now() + 10 : Infinity // finding a place for somebody new takes longest: the rest come in the next pictures
+    let span = 0
+    const turn = (p) => live(I, p, span)
     for (let i = 0, n = Math.min(lim, S.length); i < n; i++) {
       const p = S[i]
       if (p.fade === 2 && now - I.born < 0.15 + ((i * 37) % 101) / 72) continue
@@ -2304,7 +2307,8 @@ const build = () => {
         continue
       }
       p.dl = 0
-      inTurn(p, z, () => live(I, p, Math.min(t, 0.3)))
+      span = Math.min(t, 0.3)
+      inTurn(p, z, turn)
     }
   }
   // hand the visible ones to the painter
