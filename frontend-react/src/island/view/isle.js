@@ -121,7 +121,7 @@ export function bootIsle(onReady) {
     closeA = 0
   const split = () => route.v === 'leaders' && route.a && route.a !== 'L_fixed',
     lensNow = () => (q === 'all' || q === 'old' || q === 'home' ? '' : q),
-    many = (id) => (route.v === 'place' && size) || T(id).hh.length,
+    many = (id) => (route.v === 'place' && T(id).recorded && size) || T(id).hh.length,
     onIsle = (id) => sel && (split() ? id === route.a || id === 'L_fixed' : sel.id === id),
     twin = (h, id) => T(id).hh[T(sel.id).hh.indexOf(h)]
   const cityNow = () => (route.v === 'place' && size ? City.of(route.a, size) : 0),

@@ -3,13 +3,14 @@ import { City } from './city.js'
 import { FID, T } from './towns.js'
 import { Folk } from './folk.js'
 import { GONE, LOOKING, NOT_WORKING, UNABLE } from '../codes.js'
+import { Peaks, Reading } from './everyone.js'
 import { GX } from './gl.js'
 import { Geo } from '../land/geo.js'
 import { Land } from './land.js'
 import { People } from './people.js'
-import { RM, clamp, count, lerp } from './core.js'
+import { RM, clamp, lerp } from './core.js'
 import { Solid } from './solid.js'
-import { hp, near, now, rnd, staff } from './kit.js'
+import { near, now, rnd, staff } from './kit.js'
 
 export let Crowd = null
 export const bootCrowd = () => (Crowd = build())
@@ -21,6 +22,15 @@ const build = () => {
     SPANS = Geo.SPANS,
     bridges = (I) => SPANS.filter((x) => Math.hypot(x, midY(x)) < outR(I.st, Math.atan2(midY(x), x)) * 0.93),
     BIT = People.BIT
+  // does a bit of a long job, true when it is finished
+  const within = (job, ms) => {
+    const end = performance.now() + ms
+    do if (job.next().done) return true
+    while (performance.now() < end)
+    return false
+  }
+  // health of somebody in the week on screen: 2 well, 1 poorly, 0 too ill to work
+  const well = (I, p) => I.now.well(p.n)
   // a bridge runs from the top of one bank to the top of the other, with a small arch
   const REACH = 4.7,
     ends = {},
@@ -193,13 +203,45 @@ const build = () => {
         fillBox(B, M, cs, CARE[0], CARE[1] - CR[1] * 0.62, ...City.ward(I), 0)
       }
     }
-    const PL = I.plot?.length === M * M ? I.plot.fill(0) : (I.plot = new Uint8Array(M * M))
+    I.cs = cs
+    // the first map is made at once; after that a new one is made beside the old one, a few rows a frame
+    if (!base || I.calm || !I.plot) {
+      I.mapping = null
+      for (const _ of yards(I, C, (I.plot ||= new Uint8Array(M * M))));
+      I.fresh = (I.fresh || 0) + 1
+    } else if (I.mapping) I.mapLate = 1
+    else {
+      I.cost2 ||= new Uint8Array(M * M)
+      I.plot2 ||= new Uint8Array(M * M)
+      I.mapping = yards(I, I.cost2, I.plot2)
+    }
+  }
+  function mapOn(I, ms) {
+    if (!I.mapping || !within(I.mapping, ms)) return
+    ;[I.cost, I.cost2] = [I.cost2, I.cost]
+    ;[I.plot, I.plot2] = [I.plot2, I.plot]
+    I.fresh++
+    I.mapping = null
+    if (I.mapLate) {
+      I.mapLate = 0
+      terrain(I)
+    }
+  }
+  // the land of the shops, their fences, gates and buildings, drawn over the wild ground
+  function* yards(I, C, PL) {
+    const M = I.M,
+      cs = (2 * E) / M,
+      at = (i) => (i + 0.5) * cs - E,
+      // as they stand now: borders may move on before the map is finished
+      shops = I.shops.map((s) => ({ ...s, box: s.box && [...s.box] }))
+    PL.fill(0)
     C.set(I.wild)
     for (const kind of ['Food', 'Services']) {
-      const S = I.shops.filter((s) => s.f.k === kind && s.P.length)
+      const S = shops.filter((s) => s.f.k === kind && s.P.length && s.box)
       if (!S.length) continue
       const up = kind === 'Food'
       for (let j = 0; j < M; j++) {
+        if (j % 4 === 3) yield
         const y = at(j)
         for (let i = 0; i < M; i++) {
           const q = j * M + i
@@ -254,9 +296,10 @@ const build = () => {
             i++
           )
             if (Land.under(s, at(i), at(j), 0.1)) C[j * M + i] = 0
+      yield
     }
     if (I.city)
-      for (const s of I.shops)
+      for (const s of shops)
         if (s.deps) {
           const r = Math.hypot(s.dep.w, s.dep.d)
           for (const [a, b] of s.deps)
@@ -264,7 +307,7 @@ const build = () => {
               for (let i = Math.max(0, Math.floor((a - r + E) / cs)); i <= Math.min(M - 1, (a + r + E) / cs); i++)
                 if (City.inYard(s, at(i), at(j), 0.1)) C[j * M + i] = 0
         }
-    for (const s of I.shops)
+    for (const s of shops)
       if (s.shut > 0.5) fillBox(C, M, cs, s.bx, s.by - (0.6 * I.hs) / U, (0.55 * I.hs) / U, (0.55 * I.hs) / U, 0)
     for (const [x, y, sx, sy, l] of I.rails || [])
       for (let v = -l / 2; v <= l / 2; v += cs * 0.45) {
@@ -288,8 +331,6 @@ const build = () => {
           )
             C[j * M + i] = Math.max(C[j * M + i], 200)
     }
-    I.cs = cs
-    I.fresh = (I.fresh || 0) + 1
   }
   const fillBox = (C, M, cs, x, y, w, d, v, soft) => {
     for (let j = Math.max(0, Math.floor((y - d + E) / cs)); j <= Math.min(M - 1, (y + d + E) / cs); j++)
@@ -409,6 +450,7 @@ const build = () => {
   function field(I, key) {
     const F = (I.ways ||= new Map()),
       f = F.get(key)
+    if (f) f.used = now
     if (f && (f.v === I.fresh || !I.may || now - f.at < 3.5)) return f.D
     if (!I.may) {
       I.need = 1
@@ -417,17 +459,37 @@ const build = () => {
     I.may--
     const g = goalOf(I, key)
     if (!g) return null
-    const D = spread(I, g[0], g[1], f?.D)
-    F.set(key, { D, v: I.fresh, at: now + rnd(F.size) })
+    let old = f?.D
+    // shops come and go for ten years: the way nobody has asked for the longest makes room
+    if (!f && F.size > 99) {
+      let last = null
+      for (const [key_, w] of F) if (!last || w.used < last[1].used) last = [key_, w]
+      F.delete(last[0])
+      old = last[1].D
+    }
+    const D = spread(I, g[0], g[1], old)
+    F.set(key, { D, v: I.fresh, at: now + rnd(F.size), used: now })
     return D
   }
 
   // ---- places that belong to someone
   function setup(I, n) {
-    const STEPS = T(I.id).steps,
-      H = T(I.id).hh,
+    const H = T(I.id).hh,
       N = H.length
     I.n = n
+    I.hh = H
+    I.now ||= new Reading()
+    I.now.take(T(I.id), Math.max(0, I.k ?? 0))
+    I.peaks = new Peaks()
+    I.peaks.read(T(I.id))
+    // A recorded town is laid out for the worst week it ever has. A growing one has not had it yet, so it starts
+    // with some room to spare and makes more when that runs out.
+    I.spare = T(I.id).recorded ? null : { seek: 0.15, tent: 0.1, ill: 0.06 }
+    I.todo = 0
+    I.low = {}
+    I.mapping = I.making = I.pitch = null
+    I.mapLate = 0
+    I.full = false
     I.hood = null
     I.movers = []
     I.vans = []
@@ -445,7 +507,145 @@ const build = () => {
     I.ways = null
     I.dg = null
     I.coats = null
+    I.sand = finish(sands(I, wanted(I, 'seek') + 8, []))
+    I.shoreAt = (j) => {
+      const b = PIER - 0.7 + j * 0.42,
+        r = outR(I.st, b) * 0.985
+      return [Math.cos(b) * r, Math.sin(b) * r]
+    }
+    // where very many lose their homes the tents are smaller and stand in three rows, so they still fit between the river and the farms
+    {
+      const t = I.spare ? wanted(I, 'tent') : (I.peaks.tent * n) / N
+      I.tentMax = t
+      I.tentShare = I.spare ? 1 : 0
+      I.tentK = t > 104 / ((I.p / U) * 1.62) ? 0.74 : 1
+    }
+    ;[I.beds, I.bedK] = bedsFor(I, wanted(I, 'ill') + 6)
+    I.bedTo = I.bedK
+{
+      const step = Math.max(1, Math.floor(I.homes.length / 12))
+      I.hub = []
+      for (let i = Math.floor(step / 2); i < I.homes.length; i += step) I.hub.push(i)
+      I.homes.forEach((h) => {
+        let b = 1e9
+        I.hub.forEach((z, i) => {
+          const o = I.homes[z],
+            d = Math.hypot(o.x - h.x, (o.y - h.y) * 2)
+          if (d < b) {
+            b = d
+            h.hub = i
+          }
+        })
+      })
+    }
+    I.slots = {}
+    I.folk = Array.from({ length: n }, (_, i) => {
+      const h = H[i % N],
+        g = I.addr ? I.addr[i] : Math.floor(rnd(i * 1.31 + 3) * I.homes.length)
+      return {
+        i,
+        n: i % N,
+        h,
+        age: h.age,
+        home: g,
+        x: 0,
+        y: 0,
+        z: 0,
+        yaw: rnd(i) * 6,
+        v: 0,
+        u: rnd(i * 2.1),
+        a: 0,
+        md: 0,
+        bl: 0,
+        lean: 0,
+        al: 0,
+        ar: 0,
+        el: 0.15,
+        hd: 0,
+        hy: 0,
+        size: 0,
+        key: null,
+        slot: -1,
+        tent: -1,
+        st: 'new',
+        t: rnd(i * 3.7) * 6,
+        tx: 0,
+        ty: 0,
+        way: null,
+        bits: 0,
+        act: 0,
+        dress: -1,
+        wears: -1,
+        gait: 0.9 + rnd(i * 4.3) * 0.25,
+        side: rnd(i * 5.9) - 0.5,
+        fade: 0,
+        scale: lerp(0.88, 1.1, clamp((Folk.look(h).tall - 0.9) / 0.16, 0, 1)),
+        on: undefined,
+        grp: undefined,
+        dl: 0,
+        far: 0,
+        fall: 0,
+        ride: 0,
+        want: 0,
+        vs: 0,
+        rw: 0,
+        ghost: 0,
+        up: 0,
+        sure: 0,
+        nope: 0,
+        stuck: 0,
+        trip: 0,
+        new_: 0,
+        path: null,
+        enter: undefined,
+        room: null,
+        off: null,
+        then: undefined,
+        kind: undefined,
+        job: undefined,
+        face: undefined,
+        q: undefined,
+        px: undefined,
+        bits2: undefined,
+        run_: undefined,
+      }
+    })
+    I.byHome = null
+    I.crowd ||= new People.Crowd(64)
+    I.kk = -1
+  }
+  // how many places of one kind to lay out: seats on the sand, tents, beds
+  const wanted = (I, what) => {
+    const most = (I.peaks[what] * I.n) / I.hh.length
+    return Math.ceil(I.spare ? Math.max(most * 1.4, I.n * I.spare[what]) : most)
+  }
+  const finish = (job) => {
+    for (;;) {
+      const r = job.next()
+      if (r.done) return r.value
+    }
+  }
+  // spots on the sand, enough for that many: loose groups if there is room, closer together if there is not.
+  // The spots there already are stay where they are, and new ones come in between and further along.
+  function* sands(I, want, old) {
     let S = []
+    const cell = 0.5,
+      taken = new Map(),
+      free = (x, y, g) => {
+        if (!old.length) return true
+        const k = Math.ceil(g / cell),
+          i = Math.floor(x / cell),
+          j = Math.floor(y / cell)
+        for (let a = -k; a <= k; a++)
+          for (let b = -k; b <= k; b++)
+            for (const s of taken.get((i + a) * 9973 + j + b) || [])
+              if (Math.hypot(s[0] - x, s[1] - y) < g) return false
+        return true
+      }
+    for (const s of old) {
+      const c = Math.floor(s[0] / cell) * 9973 + Math.floor(s[1] / cell)
+      ;(taken.get(c) || taken.set(c, []).get(c)).push(s)
+    }
     const HULL = I.city ? Geo.banks(I.st) : {},
       inPoly = (P, x, y) => {
         let c = false
@@ -455,16 +655,7 @@ const build = () => {
         return c
       }
     const L = lands[I.st],
-      leaf = { pine: 1.8, cypress: 0.7 }[L.K.kind] || 1.2,
-      want =
-        Math.ceil(
-          (Math.max(
-            ...Array.from({ length: STEPS }, (_, k) => H.reduce((c, h) => c + (h.J[k] === LOOKING ? 1 : 0), 0)),
-          ) *
-            n) /
-            N,
-        ) + 8
-    // spots on the sand, enough for the worst week: loose groups if there is room, closer together if there is not
+      leaf = { pine: 1.8, cypress: 0.7 }[L.K.kind] || 1.2
     for (const [g, d1, d2, inner] of [
       [0.95, 0.3, 0.2, 0.955],
       [0.84, 0.14, 0.1, 0.945],
@@ -487,6 +678,7 @@ const build = () => {
         for (let a = 0; ; a++) {
           const ang = (a * gap) / 47
           if (ang > 2.7) break
+          if (a % 24 === 23) yield
           for (const s of a ? [1, -1] : [1]) {
             c++
             if (s < 0 && ang > 0.95) continue
@@ -527,10 +719,11 @@ const build = () => {
             )
               continue
             if (rnd(Math.floor(b * 9) + Math.floor(row / 2) * 0.1) < d1 || rnd(c * 1.9) < d2) continue
+            if (!free(x, y, gap * 0.8)) continue
             S.push([x, y, b, ang * (s < 0 ? 1.7 : 1) + row * 0.05 + rnd(c * 2.3) * 0.5])
           }
         }
-      if (S.length >= want) break
+      if (S.length + old.length >= want) break
     }
     if (I.city) {
       const u = I.hs / U
@@ -542,7 +735,7 @@ const build = () => {
       )
     }
     // when the sand is full, the last ones wait on the grass of the two parks
-    if (I.city && S.length < want) {
+    if (I.city && S.length + old.length < want) {
       const u = I.hs / U,
         g = Math.max(0.24, (I.p / U) * 0.56),
         T_ = I.town
@@ -561,39 +754,18 @@ const build = () => {
               I.treeBy(x, y, (t) => ((t.s * leaf * I.leafK) / 0.67) * 0.6 + 0.2) ||
               I.homes.some(
                 (q) => Math.abs(q.x - x) < u * (0.5 * (q.wd || 1)) + 0.35 && Math.abs(q.y - y) < u * 0.55 + 0.3,
-              )
+              ) ||
+              !free(x, y, g * 0.8)
             )
               continue
             S.push([x, y, rnd(c * 2.9) * TAU, 90 + Math.hypot(i, j) * 0.2 + rnd(c * 2.3)])
           }
     }
     S.sort((a, b) => a[3] - b[3])
-    I.sand = S
-    I.shoreAt = (j) => {
-      const b = PIER - 0.7 + j * 0.42,
-        r = outR(I.st, b) * 0.985
-      return [Math.cos(b) * r, Math.sin(b) * r]
-    }
-    // where very many lose their homes the tents are smaller and stand in three rows, so they still fit between the river and the farms
-    {
-      let t = 0
-      for (let k = 0; k < STEPS; k++) {
-        let c = 0
-        for (const h of H) if (h.J[k] !== GONE && h.J[k] !== UNABLE && h.noHome(k)) c++
-        t = Math.max(t, c)
-      }
-      I.tentMax = (t * n) / N
-      I.tentShare = 0
-      I.tentK = (t * n) / N > 104 / ((I.p / U) * 1.62) ? 0.74 : 1
-    }
-    // beds: enough for the worst week this place ever has, each on its own spot
-    let most = 0
-    for (let k = 0; k < STEPS; k++) {
-      let c = 0
-      for (const h of H) if (h.J[k] === UNABLE) c++
-      most = Math.max(most, c)
-    }
-    most = Math.ceil((most * n) / N) + 6
+    return old.concat(S)
+  }
+  // beds for that many, each on its own spot, and how big they are
+  function bedsFor(I, most) {
     const wx = (I.p / U) * 0.92,
       wy = (I.p / U) * 1.55
     let sq = 2.1,
@@ -611,107 +783,23 @@ const build = () => {
       sq *= 0.91
     }
     beds.sort((a, b) => a[2] - b[2])
-    I.beds = beds
-    I.bedK = Math.min(1, sq * 1.05)
-    {
-      const step = Math.max(1, Math.floor(I.homes.length / 12))
-      I.hub = []
-      for (let i = Math.floor(step / 2); i < I.homes.length; i += step) I.hub.push(i)
-      I.homes.forEach((h) => {
-        let b = 1e9
-        I.hub.forEach((z, i) => {
-          const o = I.homes[z],
-            d = Math.hypot(o.x - h.x, (o.y - h.y) * 2)
-          if (d < b) {
-            b = d
-            h.hub = i
-          }
-        })
-      })
-    }
-    I.slots = {}
-    I.folk = Array.from({ length: n }, (_, i) => {
-      const h = H[i % N],
-        g = I.addr ? I.addr[i] : Math.floor(rnd(i * 1.31 + 3) * I.homes.length)
-      return {
-        i,
-        h,
-        home: g,
-        x: 0,
-        y: 0,
-        z: 0,
-        yaw: rnd(i) * 6,
-        v: 0,
-        u: rnd(i * 2.1),
-        a: 0,
-        md: 0,
-        bl: 0,
-        lean: 0,
-        al: 0,
-        ar: 0,
-        el: 0.15,
-        hd: 0,
-        hy: 0,
-        size: 0,
-        key: null,
-        slot: -1,
-        tent: -1,
-        st: 'new',
-        t: rnd(i * 3.7) * 6,
-        tx: 0,
-        ty: 0,
-        way: null,
-        bits: 0,
-        act: 0,
-        dress: -1,
-        gait: 0.9 + rnd(i * 4.3) * 0.25,
-        side: rnd(i * 5.9) - 0.5,
-        fade: 0,
-        scale: lerp(0.88, 1.1, clamp((Folk.look(h).tall - 0.9) / 0.16, 0, 1)),
-        on: undefined,
-        grp: undefined,
-        dl: 0,
-        far: 0,
-        fall: 0,
-        ride: 0,
-        want: 0,
-        vs: 0,
-        rw: 0,
-        ghost: 0,
-        up: 0,
-        sure: 0,
-        nope: 0,
-        stuck: 0,
-        trip: 0,
-        new_: 0,
-        path: null,
-        enter: undefined,
-        room: null,
-        off: null,
-        then: undefined,
-        kind: undefined,
-        job: undefined,
-        face: undefined,
-        q: undefined,
-        px: undefined,
-        bits2: undefined,
-        run_: undefined,
-      }
-    })
-    I.byHome = null
-    I.crowd ||= new People.Crowd(64)
-    I.kk = -1
+    return [beds, Math.min(1, sq * 1.05)]
   }
+  // the lowest free place, looked for from the lowest one that can be free
   const take = (I, key, p) => {
       const S = (I.slots[key] ||= [])
-      let j = S.indexOf(null)
-      if (j < 0) j = S.length
+      let j = I.low[key] || 0
+      while (j < S.length && S[j] !== null) j++
       S[j] = p.i
+      I.low[key] = j + 1
       return j
     },
+    give = (I, key, j) => {
+      I.slots[key][j] = null
+      I.low[key] = Math.min(I.low[key] || 0, j)
+    },
     leave = (I, p) => {
-      const S = I.slots[p.key]
-      if (S && S[p.slot] === p.i) S[p.slot] = null
+      if (I.slots[p.key]?.[p.slot] === p.i) give(I, p.key, p.slot)
     }
   // tents stand on the open bank between the river and the fields, one for everybody without a home
   const dry = (I, x) => {
@@ -721,7 +809,29 @@ const build = () => {
       o += 0.15
     return o
   }
+  // A growing town pitches its tents in one fixed order, the flattest ground first, so no tent ever has to move.
+  const pitches = (I) =>
+    (I.pitch ||= (() => {
+      const g = (I.p / U) * 1.62 * I.tentK,
+        rows = Math.max(I.n < 200 ? 1 : 2, 1 + Math.floor((NORTH - 0.3 - 3.9 - g * 0.55) / (g * 1.12))),
+        X_ = Array.from({ length: Math.floor(78 / g) }, (_, i) => -2 + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * g)
+          .filter(
+            (x) =>
+              bridges(I).every((b) => Math.abs(x - b) > 2 + g * 0.6) &&
+              Math.hypot(x, midY(x) - 5) < outR(I.st, Math.atan2(midY(x) - 5, x)) * 0.92,
+          )
+          .map((x) => [x, dry(I, x)]),
+        o = []
+      for (const low of [true, false])
+        for (let r = 0; r < rows; r++)
+          for (const [x, d] of X_) if (d < 4.45 === low) o.push([x, midY(x) - d - r * g * 1.12])
+      return o.concat(lawns(I, g))
+    })())
   const camp = (I, j) => {
+    if (I.spare) {
+      const L = pitches(I)
+      return L[j % L.length]
+    }
     const g = (I.p / U) * 1.62 * I.tentK,
       X_ = (I.campX ||= Array.from(
         { length: Math.floor(78 / g) },
@@ -786,9 +896,9 @@ const build = () => {
         )
         .map((q) => [q[0], q[1]])
     })())
-  const roleOf = (p, k) => {
-    const j = p.h.J[k]
-    return j < NOT_WORKING ? 'S' + p.h.P.firms[j].id : j === UNABLE ? 'ill' : j === LOOKING ? 'seek' : 'gone'
+  const roleOf = (I, p) => {
+    const j = I.now.J[p.n]
+    return j < NOT_WORKING ? 'S' + T(I.id).firms[j].id : j === UNABLE ? 'ill' : j === LOOKING ? 'seek' : 'gone'
   }
   // where somebody's own spot is right now. A worker's spot moves only when the fence does.
   // nobody stands in a fence: whoever would is moved the short way to one side of it
@@ -844,7 +954,7 @@ const build = () => {
     if (key === 'seek' && p.tent >= 0) {
       const c = camp(I, p.tent),
         g = I.p / U,
-        w = p.tent % I.tentShare
+        w = I.spare ? Math.floor(p.tent / pitches(I).length) : p.tent % I.tentShare
       return [c[0] + g * (0.55 - w * 0.5), c[1] + g * (0.5 + (w % 2) * 0.12), 8, 1.571]
     }
     if (key === 'seek') {
@@ -1038,7 +1148,7 @@ const build = () => {
     p.st = 'go'
     p.stuck = 0
     const d = Math.hypot(x - p.x, y - p.y),
-      v = hp(p.h, I.k),
+      v = well(I, p),
       on = p.ride
     p.far = d
     p.want = !way || d < 17 || v === 1 ? 0 : v === 0 ? 2 : 1
@@ -1048,44 +1158,94 @@ const build = () => {
     p.trip = 0
     p.enter = null
   }
+  // more seats, tents or beds when a growing town needs them. Whoever has a place already keeps it, or shifts a little.
+  function makeRoom(I) {
+    const { seek, ill } = I.peaks
+    if (!I.full && !I.making && seek + 8 > I.sand.length + I.queue) I.making = sands(I, wanted(I, 'seek') + 8, I.sand)
+    if (ill > I.beds.length) {
+      const [beds, z] = bedsFor(I, wanted(I, 'ill') + 6)
+      if (beds.length > I.beds.length) {
+        I.beds = beds
+        I.bedTo = z
+        I.shift = now + 4
+      }
+    }
+  }
+  // the seats are looked for over several frames
+  function roomOn(I, ms) {
+    const end = performance.now() + ms
+    while (I.making && performance.now() < end) {
+      const r = I.making.next()
+      if (!r.done) continue
+      I.full = r.value.length < wanted(I, 'seek') + 8
+      I.sand = r.value
+      I.making = null
+    }
+  }
+  // Shared tents are beyond the last pitch and are not drawn a second time.
+  const tentKey = (I, j) => (I.spare && j >= pitches(I).length ? 'share' : 'tent')
+  function pitchUp(I, p) {
+    const j = take(I, 'tent', p)
+    if (tentKey(I, j) === 'tent') return j
+    I.slots.tent.length = j
+    I.low.tent = j
+    return j + take(I, 'share', p)
+  }
+  const strike = (I, p) => {
+    const share = tentKey(I, p.tent) === 'share'
+    give(I, share ? 'share' : 'tent', share ? p.tent - pitches(I).length : p.tent)
+    p.tent = -1
+  }
   // a change of circumstances: a new job, a lost one, an illness
-  function change(I, k, snap) {
-    I.k = k
-    const n = T(I.id).hh.length
-    I.queue = Math.min(26, Math.round(((count(I.id, k * 4, 'l') * I.n) / n) * 0.12))
-    for (const p of I.folk) {
-      const r = roleOf(p, k),
-        out = r !== 'gone' && r !== 'ill' && p.h.noHome(k),
-        had = p.tent >= 0
-      if (out && !had) {
-        const L = (I.slots.tent ||= [])
-        let j = L.indexOf(null)
-        if (j < 0) j = L.length
-        L[j] = p.i
-        p.tent = j
-      } else if (!out && had) {
-        I.slots.tent[p.tent] = null
-        p.tent = -1
-      }
-      if (p.key === r) {
-        if (out !== had && r === 'seek' && !snap) {
-          const s = spot(I, p)
-          send(I, p, s[0], s[1], wayTo(I, p, s[0], s[1]), 'arrive')
-        }
-        continue
-      }
-      const first = !p.key
-      leave(I, p)
-      p.key = r
-      p.slot = r === 'gone' ? 0 : take(I, r, p)
-      p.job = actOf(I, p)
-      if (first || snap || r === 'gone') {
-        p.fade = first ? 2 : 1
-        p.st = 'fade'
-      } else {
+  function turn(I, p, snap) {
+    const r = roleOf(I, p),
+      out = r !== 'gone' && r !== 'ill' && I.now.noHome(p.n),
+      had = p.tent >= 0,
+      shut = p.q && !p.q[0].live && !snap // the shop they are at has closed
+    if (out && !had) p.tent = pitchUp(I, p)
+    else if (!out && had) strike(I, p)
+    if (p.key === r) {
+      if ((shut || (out !== had && r === 'seek')) && !snap) {
+        leaveQueue(p)
         const s = spot(I, p)
         send(I, p, s[0], s[1], wayTo(I, p, s[0], s[1]), 'arrive')
       }
+      return
+    }
+    const first = !p.key
+    leave(I, p)
+    p.key = r
+    p.slot = r === 'gone' ? 0 : take(I, r, p)
+    p.job = actOf(I, p)
+    if (first || snap || r === 'gone') {
+      p.fade = first ? 2 : 1
+      p.st = 'fade'
+    } else {
+      leaveQueue(p)
+      const s = spot(I, p)
+      send(I, p, s[0], s[1], wayTo(I, p, s[0], s[1]), 'arrive')
+    }
+  }
+  // A new reading. In a village everybody hears at once; in a city word goes round over some frames.
+  function change(I, k, snap) {
+    const t = T(I.id)
+    I.k = k
+    I.now.take(t, k)
+    I.peaks.read(t)
+    I.queue = Math.min(26, Math.round(((I.now.seek * I.n) / I.hh.length) * 0.12))
+    if (I.spare) makeRoom(I)
+    I.todo = I.folk.length
+    I.at ||= 0
+    if (snap) I.at = 0
+    if (snap || I.n <= 1200) hear(I, 1e9, snap)
+  }
+  function hear(I, ms, snap) {
+    const end = performance.now() + ms,
+      n = I.folk.length
+    while (I.todo > 0) {
+      turn(I, I.folk[I.at], snap)
+      I.at = (I.at + 1) % n
+      if (--I.todo % 16 === 0 && performance.now() > end) return
     }
   }
   // nobody sits down where the ground falls away under their feet
@@ -1135,7 +1295,7 @@ const build = () => {
   }
   function next(I, p) {
     const r = rnd(p.i * 1.7 + Math.floor(now * 3) * 0.37),
-      v = hp(p.h, I.k),
+      v = well(I, p),
       s = spot(I, p)
     if (p.st === 'counter') {
       p.bits |= BIT.bag
@@ -1446,13 +1606,13 @@ const build = () => {
   function live(I, p, dt) {
     const body = I.p / U,
       tall = body * (I.look || 1),
-      v = hp(p.h, I.k)
+      v = well(I, p)
     let amp = 0,
-      lean = v === 1 ? 0.2 : p.h.age > 57 ? 0.06 : 0,
+      lean = v === 1 ? 0.2 : p.age > 57 ? 0.06 : 0,
       al = 0,
       ar = 0,
       el = 0.15,
-      hd = (1 - p.h.m[I.k] / 100) * 0.28 - 0.02,
+      hd = (1 - I.now.M[p.n] / 100) * 0.28 - 0.02,
       hy = 0,
       md = 0,
       bits = p.bits & BIT.bag
@@ -1796,6 +1956,13 @@ const build = () => {
       hy = Math.sin(now * 0.37 + p.i * 2.2) * Math.max(0, Math.sin(now * 0.23 + p.i)) * 0.7
       if (p.st === 'home' || p.st === 'in') p.size = Math.max(0, p.size - dt * 4)
       else if (p.st === 'lie') {
+        if (now < I.shift) {
+          // beds move closer together
+          const b = I.beds[p.slot % I.beds.length],
+            u = RM ? 1 : 1 - Math.exp(-dt * 2.4)
+          p.x += (b[0] - p.x) * u
+          p.y += (b[1] - p.y) * u
+        }
         md = turnTo(p, 0, dt, 9) < 0.05 ? 3 : 0
         hd = 0
         hy = 0
@@ -1924,9 +2091,22 @@ const build = () => {
   function step(I, dt, k, snap, lim = 1e9, full = true) {
     I.calm = !full
     I.frame = (I.frame || 0) + 1
+    k = Math.min(k, T(I.id).k)
+    if (T(I.id).hh !== I.hh) {
+      // the same address, another run
+      setup(I, I.n)
+      I.k = k
+    }
     if (I.kk !== k) {
       change(I, k, snap || I.kk < 0)
       I.kk = k
+    }
+    if (I.todo) hear(I, full ? 1.5 : 0.5)
+    if (I.making) roomOn(I, 1.5)
+    mapOn(I, 1.5)
+    if (now < I.shift) {
+      I.bedK += (I.bedTo - I.bedK) * (RM ? 1 : 1 - Math.exp(-dt * 2.4))
+      I.ckey = null
     }
     I.may = I.need || I.frame % (I.n > 2500 ? 7 : 5) === 0 ? 1 : 0
     I.need = 0
@@ -1959,7 +2139,7 @@ const build = () => {
     }
   }
   // hand the visible ones to the painter
-  const put = (D, q, p, k, x, z, y, yaw, size, keep) => {
+  const put = (I, D, q, p, x, z, y, yaw, size, keep) => {
     D[q] = x
     D[q + 1] = z
     D[q + 2] = y
@@ -1974,7 +2154,7 @@ const build = () => {
     D[q + 11] = p.hd
     D[q + 12] = size
     D[q + 13] = keep
-    D[q + 14] = p.h.m[k] / 100
+    D[q + 14] = I.now.M[p.n] / 100
     D[q + 15] = p.hy
   }
   // someone behind the counter stands where the opened shop has room for them
@@ -2011,10 +2191,10 @@ const build = () => {
         if (!r || p.i === o.hide) continue
         p.px = r
         put(
+          I,
           D,
           q,
           p,
-          k,
           r[0],
           r[1],
           r[2],
@@ -2026,10 +2206,10 @@ const build = () => {
         p.on = see(p.x, p.y)
         if (!p.on || p.size <= 0.01 || p.vs > 0.5 || p.i === o.hide || p.grp) continue
         put(
+          I,
           D,
           q,
           p,
-          k,
           p.x * U,
           p.st === 'lie' ? p.z + 0.12 * I.p : p.z,
           p.y * U,
@@ -2039,10 +2219,16 @@ const build = () => {
         )
       }
       let new_ = I.seen[n] !== p
-      if (p.dress !== k && (p.dress === -1 || may-- > 0)) {
-        People.dress(p.h, k, W, p.i, p.bits2 | 0)
-        p.dress = k
-        new_ = true
+      if (p.dress !== k) {
+        // most readings change nobody's clothes, only work, health and grey hair do
+        const wears = People.wears(p.age, k, I.now.J[p.n], well(I, p), T(I.id).firms)
+        if (p.dress !== -1 && p.wears === wears) p.dress = k
+        else if (p.dress === -1 || may-- > 0) {
+          People.dress(p.h, k, W, p.i, p.bits2 | 0)
+          p.dress = k
+          p.wears = wears
+          new_ = true
+        }
       }
       if (new_) {
         const a = p.i * 4,
@@ -2072,9 +2258,9 @@ const build = () => {
     }
     if (r) {
       p.px = r
-      put(C.d, 0, p, k, r[0], r[1], r[2], r[3], 1, 1)
+      put(I, C.d, 0, p, r[0], r[1], r[2], r[3], 1, 1)
     } else
-      put(C.d, 0, p, k, p.x * U, p.st === 'lie' ? p.z + 0.12 * I.p : p.z, p.y * U, p.yaw, p.vs > 0.5 ? 0 : p.size, 1)
+      put(I, C.d, 0, p, p.x * U, p.st === 'lie' ? p.z + 0.12 * I.p : p.z, p.y * U, p.yaw, p.vs > 0.5 ? 0 : p.size, 1)
     {
       const D = C.d,
         W = C.was,
@@ -2105,7 +2291,7 @@ const build = () => {
   function group(I, C, H, k, u) {
     const N = T(I.id).hh.length,
       L = I.folk
-        .filter((p) => p.home === H.i && p.i < N && p.h.J[k] !== UNABLE && p.h.J[k] !== GONE && !p.h.noHome(k))
+        .filter((p) => p.home === H.i && p.i < N && I.now.J[p.n] !== UNABLE && I.now.J[p.n] !== GONE && !I.now.noHome(p.n))
         .slice(0, 12),
       g = (I.p / U) * 0.74,
       per = L.length > 5 ? Math.ceil(L.length / 2) : L.length,
@@ -2118,16 +2304,16 @@ const build = () => {
         z = groundAt(I, x, y)
       p.grp = true
       p.px = [x * U, z, y * U]
-      put(C.d, i * 16, p, k, x * U, z, y * U, (rnd(p.i * 7) - 0.5) * 0.5 + Math.sin(now * 0.3 + p.i) * 0.08, u, 1)
+      put(I, C.d, i * 16, p, x * U, z, y * U, (rnd(p.i * 7) - 0.5) * 0.5 + Math.sin(now * 0.3 + p.i) * 0.08, u, 1)
       const D = C.d,
         q = i * 16
       D[q + 4] = 0
       D[q + 5] = 0
-      D[q + 6] = hp(p.h, k) === 1 ? 0.18 : 0
+      D[q + 6] = well(I, p) === 1 ? 0.18 : 0
       D[q + 7] = 0
       D[q + 8] = D[q + 9] = 0.04
       D[q + 10] = 0.15
-      D[q + 11] = (1 - p.h.m[k] / 100) * 0.28 - 0.02
+      D[q + 11] = (1 - I.now.M[p.n] / 100) * 0.28 - 0.02
     })
     const key = 'g' + L.map((p) => p.i).join() + '|' + k
     if (C.key !== key) {
