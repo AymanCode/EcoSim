@@ -149,6 +149,14 @@ Baseline firms are protected from bankruptcy and provide a safety-net floor. Pub
 - The player sets it under taxes, with the weekly bills shown beside the slider. The LLM government can move it by up to $0.50 a decision. The scripted government in `tools/llm/run_government_control_compare.py` raises it while the treasury is in the red and lowers it back afterwards.
 - With the switch off, or on `income_late` and `legacy`, the lever cannot be set and landlords pay the earlier property tax.
 
+**Owners choose their staff** (`CONFIG.firms.owners_choose_staff`, default on, `income_first` only). It covers private Food and Services shops. Public shops, landlords and clinics keep the earlier rules.
+
+- **Hiring goes by value for the pay.** The owner compares what an applicant looks likely to add with their usual pay, using skill and years in the trade. In Food, skill is worth what it costs and trade experience is worth more. In Services, skill is worth more than it costs. Someone with a job who would turn the pay down is passed over, so the opening goes to the next person.
+- **Owners misjudge strangers.** Each shop sees each applicant as up to 10% better or worse than they are (`applicant_misjudgement`) and does not change its mind from week to week.
+- **A Food shop does not chase every week.** It keeps staff it does not need for 8 weeks (`replacement_cost_weeks`), about what replacing them would cost, then goes down to the most it needed in that time. It hires for a gap that has lasted 2 weeks (`short_staffed_weeks`), or at once after turning customers away or selling nearly everything it had. A shop cuts at once when its smoothed profit margin is negative, it has under 4 weeks of cash, or unsold stock has piled up for long enough to start a clear-out (burn mode). One large loss can be enough to turn the margin negative. Headcount promised to a lender is kept but not remembered as staff the shop needed. A healthy shop with nobody spare may still take one person a week who comes asking from another job. Any other shop that planned no hires takes on nobody.
+- **The weakest fit goes first**, by the same comparison without the misjudgement. Each year at the shop counts 5% in a person's favor, up to 25%. The same order applies when a shop cannot fund its payroll.
+- These are the owner's beliefs. What people actually produce has not changed, and extra skill still adds nothing in a Food shop that is at its headcount limit.
+
 ## Labor Market
 
 The default matcher is `fast`; the legacy matcher remains available for comparison.
@@ -168,7 +176,7 @@ Current matching behavior:
 - incumbent jobs are retained unless a layoff or successful job switch changes the relationship
 - work-ineligible households are excluded
 - job seekers are filtered by reservation wage and medical-only status
-- candidate priority favors higher skill, with deterministic tie-breaking
+- candidate priority favors higher skill, with deterministic tie-breaking; private Food and Services shops on `income_first` rank applicants by [value for the pay](#firms) instead
 - actual wages include skill and category-experience premiums
 - unfilled vacancies record diagnostic reasons such as no searchers or reservation wages above offers
 

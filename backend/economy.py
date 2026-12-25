@@ -64,9 +64,11 @@ from utils.category_utils import build_good_category_lookup
 from food_credit import WEEKLY_GRANT, eligible_count, fund_basket, goods_quotes, select_recipients
 from inflation import ConsumerPriceIndex, WageReview
 from household_banking import everyday_banking, money_in_reach, money_to_bank, savings_held
+from firm_hiring import pick_applicants, weakest_first
 from household_cushion import comfort_shares, cushion_budgets, cushion_gap, cushion_target, hard_times_worry, own_job_worry, trait_position, worry_level
 from firm_research import PROJECT_MODELS, RESEARCH_CATEGORIES, ResearchState, sample_entry_quality
 from owned_bank import close_bank_week
+from payment_payroll import is_private_payroll_firm
 from payments import PaymentBook, MONEY_EPS, proportional
 from service_space_investment import SERVICE_INFRASTRUCTURE_TERM_TICKS, evaluate_recurring_overflow
 from household_liquidity import (
@@ -1336,6 +1338,11 @@ class Economy:
     def _owners_take_spare_cash(self) -> bool:
         """Whether this town follows ``CONFIG.firms.owners_take_spare_cash``."""
         return self.payment_sequence == "income_first" and CONFIG.firms.owners_take_spare_cash
+
+    def _owner_picks_staff(self, firm: FirmAgent) -> bool:
+        """Whether this shop's owner follows ``CONFIG.firms.owners_choose_staff``."""
+        return (self.payment_sequence == "income_first" and CONFIG.firms.owners_choose_staff
+                and is_private_payroll_firm(self, firm))
 
     def _short_of_savings(self, household: HouseholdAgent) -> bool:
         """Whether a household has less saved than it wanted at its last weekly shop."""
@@ -2655,6 +2662,10 @@ class Economy:
             # Firms learn this week's land tax before they plan. One that enters at the week's end pays from the next.
             for firm in self.firms:
                 firm.land_tax_rate = self.government.land_tax
+        for firm in self.firms:
+            firm.owner_picks_staff = self._owner_picks_staff(firm)
+            if firm.owner_picks_staff:
+                firm.count_staff_weeks()
 
         self.last_regime_events = []
         self.last_health_diagnostics = {}
@@ -2892,6 +2903,11 @@ class Economy:
                 minimum_wage_floor=planning_minimum_wage,
                 last_tick_unmet_units=self.last_tick_unmet_demand_by_firm.get(firm.firm_id, 0.0),
             )
+            if firm.owner_picks_staff and production_plan["planned_layoffs_ids"]:
+                # The plan says how many to let go; the owner chooses who.
+                leaving = weakest_first(firm, self.household_lookup, CONFIG.firms, firm.employees)
+                leaving = leaving[:len(production_plan["planned_layoffs_ids"])]
+                production_plan["planned_layoffs_ids"] = firm.planned_layoffs_ids = leaving
             tick.firm_production_plans[firm.firm_id] = production_plan
             if not working_capital_bridges_run:
                 self._record_working_capital_candidate_diagnostics(
@@ -3183,7 +3199,7 @@ class Economy:
         deferred_private_history = []
         private_payroll_ids = set()
         if payment_arm:
-            from payment_payroll import is_private_payroll_firm, enforce_private_payroll
+            from payment_payroll import enforce_private_payroll
             private_payroll_ids = {
                 firm.firm_id for firm in self.firms if is_private_payroll_firm(self, firm)
             }
@@ -4993,6 +5009,9 @@ class Economy:
 
             # Filter by wage offer
             eligible_mask = wage_offer >= unassigned_reservation_arr
+            if firm.owner_picks_staff:
+                eligible_mask &= np.array(
+                    [self.household_lookup[hid].employer_id != firm_id for hid in unassigned_ids], dtype=np.bool_)
             eligible_ids = unassigned_ids_arr[eligible_mask]
             eligible_skills = unassigned_skills_arr[eligible_mask]
 
@@ -5000,7 +5019,15 @@ class Economy:
                 continue
 
             # Sort by skills (descending), then by id (ascending)
-            sort_keys = np.lexsort((eligible_ids, -eligible_skills))
+            if firm.owner_picks_staff:
+                years = np.array([
+                    self.household_lookup[int(hid)].category_experience.get(firm.good_category, 0) / 52.0
+                    for hid in eligible_ids
+                ])
+                sort_keys = pick_applicants(firm, self.household_lookup, CONFIG.firms, int(CONFIG.random_seed),
+                                            eligible_ids, eligible_skills, years, vacancies)
+            else:
+                sort_keys = np.lexsort((eligible_ids, -eligible_skills))
             eligible_ids = eligible_ids[sort_keys]
             eligible_skills = eligible_skills[sort_keys]
 
@@ -5088,6 +5115,29 @@ class Economy:
                 outcome["failed_match_reason"] = "eligible_candidates_exhausted"
 
         return firm_labor_outcomes, household_labor_outcomes
+
+    def _applicants_for_trade(
+        self, trade: str, candidate_indices: np.ndarray, household_labor_plans: Dict[int, Dict], laid_off: set,
+    ) -> Tuple[np.ndarray, np.ndarray]:
+        """Each candidate's years in ``trade``, and the lowest offer that would move someone who has a job.
+
+        Someone in work turns down pay below what they want to move
+        (``_settle_job_changes``), so an owner goes on to the next applicant
+        instead of losing the opening for the week.
+        """
+        years = np.zeros(len(self.households))
+        lowest_offer = np.zeros(len(self.households))
+        picky = self.payment_sequence == "income_first" and CONFIG.households.know_your_worth
+        for idx in candidate_indices.tolist():
+            household = self.households[idx]
+            years[idx] = household.category_experience.get(trade, 0) / 52.0
+            employer = self.firm_lookup.get(household.employer_id) if picky and household.employer_id is not None else None
+            if (employer is not None and household.household_id not in laid_off
+                    and household_labor_plans.get(household.household_id, {}).get("job_switching")):
+                wanted = household.pay_worth_moving_for(trade, employer.good_category)
+                # The same rounding allowance as _settle_job_changes.
+                lowest_offer[idx] = wanted * (1.0 - 1e-6) / household.pay_on_offer(1.0, trade)
+        return years, lowest_offer
 
     def _match_labor_fast(
         self,
@@ -5242,6 +5292,8 @@ class Economy:
                     # A synthetic vacancy would bypass the firm's staffing
                     # patience, space cap, or cash-distress hiring decision.
                     continue
+                if self.firm_lookup[firm_id].owner_picks_staff and not self.firm_lookup[firm_id].sees_job_changers:
+                    continue
                 if fix_switchers:
                     if firm_production_plans[firm_id]["planned_layoffs_ids"]:
                         continue
@@ -5258,7 +5310,9 @@ class Economy:
                 firm_labor_outcomes[firm_id]["synthetic_switcher_vacancies"] = int(synthetic_count)
                 active_hiring_firm_ids.append(firm_id)
 
-        if not active_hiring_firm_ids:
+        if not active_hiring_firm_ids and not (
+                job_switch_count and any(firm.owner_picks_staff for firm in self.firms)):
+            # With job changers about, go on: the last step gives them their old jobs back.
             return firm_labor_outcomes, household_labor_outcomes
 
         # One-time active labor pool snapshot for this tick.
@@ -5292,10 +5346,15 @@ class Economy:
             bucket.sort(key=lambda idx: (-float(skills[idx]), int(household_ids[idx])))
         employer_ids: List[int] = []
         switcher_order: List[int] = []
-        if fix_switchers:
+        owners_pick = any(self.firm_lookup[firm_id].owner_picks_staff for firm_id in active_hiring_firm_ids)
+        if fix_switchers or owners_pick:
             employer_ids = [
                 -1 if h.employer_id is None else int(h.employer_id) for h in self.households
             ]
+        if owners_pick:
+            employer_id_array = np.array(employer_ids, dtype=np.int64)
+            applicants_by_trade: Dict[str, Tuple[np.ndarray, np.ndarray]] = {}
+        if fix_switchers:
             switcher_order = sorted(
                 (int(idx) for idx in candidate_indices
                  if household_labor_plans.get(int(household_ids[idx]), {}).get("job_switching")),
@@ -5391,6 +5450,19 @@ class Economy:
             # fix_switcher_vacancies: switcher vacancies scan switchers only;
             # a firm's own worker is set aside and its bucket head restored.
             switcher_scan = iter(switcher_order) if firm_id in synthetic_vacancies else None
+            if firm.owner_picks_staff:
+                trade = firm.good_category
+                if trade not in applicants_by_trade:
+                    applicants_by_trade[trade] = self._applicants_for_trade(
+                        trade, candidate_indices, household_labor_plans, planned_layoffs_set)
+                years_in_trade, lowest_offer = applicants_by_trade[trade]
+                pool = (np.array(switcher_order, dtype=np.int64) if switcher_scan is not None else candidate_indices)
+                pool = pool[(~assigned[pool]) & (reservation_wages[pool] <= wage_offer)
+                            & (employer_id_array[pool] != firm_id) & (lowest_offer[pool] <= wage_offer)]
+                switcher_scan = iter(pool[pick_applicants(
+                    firm, self.household_lookup, CONFIG.firms, int(CONFIG.random_seed),
+                    household_ids[pool], skills[pool], years_in_trade[pool], vacancies,
+                )].tolist())
             own_worker_heads: List[Tuple[int, int]] = []
             while vacancies > 0:
                 if switcher_scan is not None:

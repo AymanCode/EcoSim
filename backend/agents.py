@@ -2279,6 +2279,10 @@ class FirmAgent(AgentMixin):
     current_tenants: List[int] = field(default_factory=list)  # household_ids renting
     property_tax_rate: float = 0.0  # Annual property tax rate based on units
     land_tax_rate: float = 0.0  # Government's land tax this week, dollars per space (land_tax_all_businesses)
+    owner_picks_staff: bool = False  # Whether this shop's owner follows firms.owners_choose_staff this week
+    recent_staff_targets: List[int] = field(default_factory=list)  # Staff it needed in recent weeks, newest last
+    sees_job_changers: bool = False  # Healthy, nobody spare: may take on someone who asks (owner_picks_staff)
+    staff_weeks: Dict[int, int] = field(default_factory=dict)  # Weeks each current worker has been here (owner_picks_staff)
     age_in_ticks: int = 0
     burn_mode: bool = False
     high_inventory_streak: int = 0
@@ -3633,6 +3637,33 @@ class FirmAgent(AgentMixin):
             "updated_expected_sales": self.expected_sales_units,
         }
 
+    def count_staff_weeks(self) -> None:
+        """Add a week at this shop to everyone who works here, and forget those who left."""
+        known = self.staff_weeks
+        self.staff_weeks = {household_id: known.get(household_id, 0) + 1 for household_id in self.employees}
+
+    def _steady_staff_target(self, target: int, current: int, *, hire_now: bool, cut_now: bool) -> int:
+        """Smooth this week's staffing need the way an owner would (``owners_choose_staff``).
+
+        Letting someone go means paying to replace them later, so the shop keeps
+        people it does not need until they have cost about that much, then goes
+        down to the most it needed in that time. It hires for a gap that lasts.
+        """
+        config = self._firm_config()
+        hold = max(1, int(config.replacement_cost_weeks))
+        wait = max(1, int(config.short_staffed_weeks))
+        recent = self.recent_staff_targets
+        recent.append(int(target))
+        del recent[:-max(hold, wait)]
+        if current <= 0:
+            recent.clear()
+            return target
+        if target > current and not hire_now:
+            return max(current, min(recent[-wait:])) if len(recent) >= wait else current
+        if target < current and not cut_now:
+            return min(current, max(recent[-hold:])) if len(recent) >= hold else current
+        return target
+
     def plan_production_and_labor(
         self,
         last_tick_sales_units: float,
@@ -3672,6 +3703,7 @@ class FirmAgent(AgentMixin):
         """
         firm_config = self._firm_config()
         self.last_turnaround_candidate = False
+        self.sees_job_changers = False
         # FIX A precondition: stamp last_units_sold and age BEFORE refreshing the
         # health snapshot so sales_velocity_ema and inventory_weeks are computed
         # from this tick's actual sales rather than a stale lagging value.
@@ -3885,6 +3917,7 @@ class FirmAgent(AgentMixin):
             self.survival_mode = False
 
         if self.survival_mode and not self.is_baseline and current_workers > 0:
+            self.recent_staff_targets.clear()  # What it needed before the crisis says little about what comes after
             turnaround_allowed, turnaround_payload = self._survival_turnaround_gate(
                 health_snapshot,
                 in_warmup=in_warmup,
@@ -3998,7 +4031,9 @@ class FirmAgent(AgentMixin):
                     min(current_workers, firm_config.min_skeleton_workers)
                 )
             )
-        if self.loan_required_headcount > 0:
+        if self.loan_required_headcount > 0 and not self.owner_picks_staff:
+            # An owner who picks staff keeps this promise further down, so that
+            # it is not mistaken for work that needs doing.
             minimum_private_staff = max(minimum_private_staff, self.loan_required_headcount)
             skeleton_min = max(skeleton_min, min(self.loan_required_headcount, minimum_private_staff))
 
@@ -4057,6 +4092,7 @@ class FirmAgent(AgentMixin):
         self.burn_mode_active = self.burn_mode
 
         target_workers = max(current_workers, firm_config.min_target_workers)
+        financially_stressed = False
         liquidation_tier = "normal"  # set by the baseline Food inventory tiers below
 
         # The branches below choose target_workers (and hires) only: housing,
@@ -4284,6 +4320,17 @@ class FirmAgent(AgentMixin):
                     skeleton_min if current_workers > 0 else 0,
                     int(target_workers * (1.0 - labor_cut))
                 )
+
+        if self.owner_picks_staff:
+            needed = target_workers
+            in_trouble = self.burn_mode or financially_stressed
+            self.sees_job_changers = needed >= current_workers and not in_trouble
+            target_workers = self._steady_staff_target(
+                needed, current_workers,
+                hire_now=validated_lost_sales or healthy_stockout_expansion,
+                cut_now=in_trouble,
+            )
+            self.decision_diagnostics["staff_needed_this_week"] = int(needed)
 
         if self.loan_required_headcount > 0:
             target_workers = max(target_workers, self.loan_required_headcount)
