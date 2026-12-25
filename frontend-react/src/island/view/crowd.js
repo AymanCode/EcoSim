@@ -1186,11 +1186,28 @@ const build = () => {
     if (ill > I.beds.length) {
       const [beds, z] = bedsFor(I, wanted(I, 'ill') + 6)
       if (beds.length > I.beds.length) {
-        I.beds = beds
+        I.beds = nearby(I.beds, beds)
         I.bedTo = z
         I.shift = now + 4
       }
     }
+  }
+  // the new beds in such an order that everyone lying down keeps the one nearest to where they are
+  const nearby = (old, beds) => {
+    const left = [...beds],
+      first = old.map(([x, y]) => {
+        let b = 0,
+          d = 1e9
+        for (let i = 0; i < left.length; i++) {
+          const e = (left[i][0] - x) ** 2 + (left[i][1] - y) ** 2
+          if (e < d) {
+            d = e
+            b = i
+          }
+        }
+        return left.splice(b, 1)[0]
+      })
+    return first.concat(left)
   }
   // the seats are looked for over several frames
   function roomOn(I, ms) {
@@ -1835,7 +1852,7 @@ const build = () => {
             a = o[0] - nx,
             b = o[1] - ny,
             l = Math.hypot(a, b),
-            k = l > 0.12 * body ? Math.min(1, (dt * body * 3) / l) : 1
+            k = l > 0.12 * body ? Math.min(1, (dt * Math.max(body * 3, 1.6)) / l) : 1
           nx += a * k
           ny += b * k
           if (!Solid.land(I, nx, ny) && Solid.land(I, p.x, p.y)) {
@@ -1980,7 +1997,8 @@ const build = () => {
         if (now < I.shift) {
           // beds move closer together
           const b = I.beds[p.slot % I.beds.length],
-            u = RM ? 1 : 1 - Math.exp(-dt * 2.4)
+            d = Math.hypot(b[0] - p.x, b[1] - p.y),
+            u = RM ? 1 : Math.min(1 - Math.exp(-dt * 2.4), (dt * 4) / (d || 1))
           p.x += (b[0] - p.x) * u
           p.y += (b[1] - p.y) * u
         }

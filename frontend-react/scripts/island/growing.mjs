@@ -21,6 +21,21 @@ const enough = setTimeout(() => {
   console.error('Three minutes are over')
   process.exit(1)
 }, 170000)
+// where the time goes, in ms a frame: each function with everything it calls
+function busiest({ nodes, samples, startTime, endTime }, frames) {
+  const by = new Map(nodes.map((o) => [o.id, o]))
+  const up = new Map(nodes.flatMap((o) => (o.children || []).map((c) => [c, o.id])))
+  const each = (endTime - startTime) / samples.length / 1000 / frames
+  const all = {}
+  const own = {}
+  const name = ({ callFrame: f }) => `${f.functionName || 'unnamed'} ${f.url.split('/').pop().split('?')[0]}:${f.lineNumber + 1}`
+  for (const id of samples) {
+    own[name(by.get(id))] = (own[name(by.get(id))] || 0) + each
+    for (const one of new Set((function* () { for (let x = id; x; x = up.get(x)) yield name(by.get(x)) })())) all[one] = (all[one] || 0) + each
+  }
+  const top = (o) => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, 30).map(([k, v]) => `${v.toFixed(2)} ${k}`).join('\n')
+  return `with what they call\n${top(all)}\non their own\n${top(own)}`
+}
 async function look(n, w, h) {
   const got = await open(browser, url, 'places', { w, h })
   const { page } = got
@@ -35,6 +50,9 @@ async function look(n, w, h) {
   await page.waitForFunction(() => window.__chk.isl.mine?.ready, null, { timeout: 30000 })
   await nap(4000)
   if (folder) await page.screenshot({ path: path.join(folder, `${n}-${w}-first.png`) })
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Profiler.enable')
+  await cdp.send('Profiler.start')
   const out = await page.evaluate(async () => {
     const { isl, clock, T, Solid } = window.__chk
     const I = isl.mine
@@ -43,9 +61,12 @@ async function look(n, w, h) {
     const landed = []
     let jumps = 0
     let walls = 0
+    const inside = {}
+    const leaps = {}
     let seen = 0
     let last = performance.now()
     const was = I.folk.map((p) => [p.x, p.y])
+    const doing = I.folk.map((p) => p.st)
     const next = () => new Promise((done) => requestAnimationFrame(done))
     const frame = async (into) => {
       await next()
@@ -53,10 +74,19 @@ async function look(n, w, h) {
       into.push(t - last)
       last = t
       I.folk.forEach((p, i) => {
-        if (p.size > 0.3 && Math.hypot(p.x - was[i][0], p.y - was[i][1]) > 2.5) jumps++
+        if (p.size > 0.3 && Math.hypot(p.x - was[i][0], p.y - was[i][1]) > 2.5) {
+          jumps++
+          const how = `${doing[i]} to ${p.st}, size ${p.size.toFixed(1)}, reading ${I.k}`
+          leaps[how] = (leaps[how] || 0) + 1
+        }
+        doing[i] = p.st
         if (into.length % 15 === 0 && p.on && p.size > 0.5 && !p.ghost && /go|work|wait|sit|queue/.test(p.st)) {
           seen++
-          if (Solid.hit(I, p.x, p.y, 0, p.i)) walls++
+          if (Solid.hit(I, p.x, p.y, 0, p.i)) {
+            walls++
+            const what = `${Solid.what(I, p.x, p.y, 0)} ${p.st}${p.path ? ' on a path' : ''}`
+            inside[what] = (inside[what] || 0) + 1
+          }
         }
         was[i][0] = p.x
         was[i][1] = p.y
@@ -76,10 +106,12 @@ async function look(n, w, h) {
     }
     const c = {}
     for (const p of I.folk) c[p.st] = (c[p.st] || 0) + 1
-    return { quiet: sum(F), landing: sum(landed), jumps, walls, seen, people: I.folk.length, doing: c, sand: I.sand.length, beds: I.beds.length, k: I.k, todo: I.todo }
+    return { quiet: sum(F), landing: sum(landed), jumps, leaps, walls, inside, seen, people: I.folk.length, doing: c, sand: I.sand.length, beds: I.beds.length, k: I.k, todo: I.todo }
   })
+  const { profile } = await cdp.send('Profiler.stop')
   if (folder) await page.screenshot({ path: path.join(folder, `${n}-${w}-later.png`) })
   console.log(`${n} people, ${w}x${h}`, JSON.stringify(out, null, 1))
+  console.log(busiest(profile, 840))
   await got.close()
 }
 try {
