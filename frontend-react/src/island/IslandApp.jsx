@@ -55,10 +55,8 @@ export default function IslandApp() {
       ready: true,
       setup: openSetup,
       mine: () => myTowns().map((t) => t.id),
-      seen: () => session.week(),
       fresh: (id) => fresh.delete(id),
       at: (id) => session.at(id),
-      week: (t) => session.shown(t),
       dock: (px) => status.current?.style.setProperty('--play-bottom', `${px}px`),
     })
     // After a reload the towns in the address are gone, and a new one may get the same id.
@@ -77,9 +75,12 @@ export default function IslandApp() {
       ids.forEach((x) => fresh.add(x))
       view.go(addressOf(ids))
     })
+    // The server is held just ahead of the week that has been shown.
+    const quiet = view.clock.onWeek((week) => session.shown(week))
     const detach = session.attach()
     return () => {
       stop()
+      quiet()
       detach()
       view.dispose()
       resetPlayer()

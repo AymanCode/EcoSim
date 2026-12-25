@@ -124,11 +124,10 @@ export function bootIsle(onReady) {
     '<svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 19c2-5 6-7 11-7s9 2 11 7c-3 3-7 4-11 4S5 22 2 19z" fill="#2a2005"/><path d="M13 2v10M8 7h10" stroke="#2a2005" stroke-width="3" stroke-linecap="round"/></svg>'
   const CROWD =
     '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><circle cx="8" cy="7" r="3.4"/><path d="M1.6 20c0-4.6 2.6-7.6 6.4-7.6s6.4 3 6.4 7.6z"/><circle cx="17" cy="8" r="2.8"/><path d="M15.8 13c3.7-.6 6.7 2 6.7 7h-5.8c0-3-.3-5.200-.9-7z"/></svg>'
-  let told = -1,
-    asked = ''
+  let asked = ''
   // On Places the player's town keeps the week it was left at, while the recorded ones play on.
   const weekOf = (id) =>
-      route.v === 'places' && !T(id).recorded ? Math.min(Math.max(0, T(id).live), T(id).done ? T(id).live : player.seen()) : clock.t,
+      route.v === 'places' && !T(id).recorded ? Math.max(0, Math.min(T(id).live, clock.fronts.get(id) ?? T(id).live)) : clock.t,
     placesNow = () => [...player.mine().map((id) => ({ id, name: T(id).name, own: 1 })), ...PLACES],
     // looking back at week 20 needs some weeks after it
     canLookBack = () => shows(route).every((id) => T(id).recorded || T(id).live > 30)
@@ -2552,7 +2551,6 @@ export function bootIsle(onReady) {
     frame(c, dt, s, k) {
       GX.pace(route.v + (route.v === 'leaders' && route.a ? 1 : '') + (size > 2000 ? 'big' : ''))
       GX.begin()
-      if (clock.t !== told) player.week((told = clock.t))
       if ((route.v === 'place' || route.v === 'compare') && asked !== route.v + canLookBack()) {
         if (asked) drawAsk()
         asked = route.v + canLookBack()
@@ -2885,10 +2883,7 @@ export function bootIsle(onReady) {
       const ids = shows(route)
       ids.forEach(isle)
       player.at((route.v === 'place' || route.v === 'compare') && player.mine().find((id) => ids.includes(id)))
-      told = -1
       asked = ''
-      // the run goes on by itself while its newest week is on screen
-      if (clock.feed && !clock.back && clock.live < clock.last) clock.on = true
       crowdBtn()
     },
     at: find,
