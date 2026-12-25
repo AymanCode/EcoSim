@@ -219,6 +219,8 @@ export function createSession({ startRun, towns, clock = globalThis, storage }) 
     if (g.closed) return
     if (run) g.run ??= run
     if (!g.run) return // startRun has not returned yet
+    // Nothing more will come: the weeks that did are the whole run, and the slider ends there.
+    if (g.run.state === 'lost' || g.run.state === 'failed') for (const town of g.run.towns) Object.assign(town, { done: true, stopped: true })
     register(g)
     if (leaving?.game === g) {
       if (!isAlive(g.run.state)) startNext()
