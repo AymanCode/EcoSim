@@ -124,11 +124,12 @@ export function bootIsle(onReady) {
     '<svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><path d="M2 19c2-5 6-7 11-7s9 2 11 7c-3 3-7 4-11 4S5 22 2 19z" fill="#2a2005"/><path d="M13 2v10M8 7h10" stroke="#2a2005" stroke-width="3" stroke-linecap="round"/></svg>'
   const CROWD =
     '<svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><circle cx="8" cy="7" r="3.4"/><path d="M1.6 20c0-4.6 2.6-7.6 6.4-7.6s6.4 3 6.4 7.6z"/><circle cx="17" cy="8" r="2.8"/><path d="M15.8 13c3.7-.6 6.7 2 6.7 7h-5.8c0-3-.3-5.200-.9-7z"/></svg>'
-  let asked = ''
+  let asked = '',
+    own = [] // the player's towns when this view opened; one made since then opens a view of its own
   // On Places the player's town keeps the week it was left at, while the recorded ones play on.
   const weekOf = (id) =>
       route.v === 'places' && !T(id).recorded ? Math.max(0, Math.min(T(id).live, clock.fronts.get(id) ?? T(id).live)) : clock.t,
-    placesNow = () => [...player.mine().map((id) => ({ id, name: T(id).name, own: 1 })), ...PLACES],
+    placesNow = () => [...own.filter(T).map((id) => ({ id, name: T(id).name, own: 1 })), ...PLACES],
     // looking back at week 20 needs some weeks after it
     canLookBack = () => shows(route).every((id) => T(id).recorded || T(id).live > 30)
   const split = () => route.v === 'leaders' && route.a && route.a !== 'L_fixed',
@@ -2860,7 +2861,7 @@ export function bootIsle(onReady) {
     key: () => {
       const v = route.v,
         i = (c, w) => `<span><i class="${c}"></i>${w}</span>`
-      if (v === 'places' && player.mine().length) return KEY
+      if (v === 'places' && own.length) return KEY
       if (v === 'places' || (v === 'leaders' && route.a)) return ''
       return (
         {
@@ -2889,6 +2890,7 @@ export function bootIsle(onReady) {
       held = false
       inside_ = false
       setSize(0)
+      own = player.mine()
       const ids = shows(route)
       ids.forEach(isle)
       player.at((route.v === 'place' || route.v === 'compare') && player.mine().find((id) => ids.includes(id)))
