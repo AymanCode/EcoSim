@@ -20,6 +20,7 @@ export const PRESS = {
   // a town
   play: '#play',
   live: '#live',
+  underName: '#h1 small',
   track: '.trk',
   panel: '#sheet',
   close: '#sheet .shead .x',
@@ -44,6 +45,7 @@ export const RULE = {
 
 // ---- what the page says
 export const SAYS = {
+  changed: /the usual rules, changed since/i, // under the town's name
   lost: /lost the connection|connection was lost/i,
   full: /server is full/i,
 }

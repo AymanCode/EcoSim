@@ -347,6 +347,8 @@ async function samePast(row, note, id, then) {
 }
 
 async function rule(row, note, id) {
+  const line = async () => ((await sees(PRESS.underName)) ? (await where(PRESS.underName).innerText()).trim() : 'nothing')
+  const before = await line()
   await tap('hall')
   // side by side, either town hall can be the one that opened
   const shown = await page.evaluate(() => location.hash.slice(1).split('-').slice(1))
@@ -374,6 +376,12 @@ async function rule(row, note, id) {
   if (other) { const now = (await state(other)).pol?.[RULE.lever]; row('the other town keeps its own rules', `${others}, then ${now}`, 'the same', now === others) }
   await picture('rule-in-force')
   await shut()
+  if (!other) {
+    await until('the line under the name', 3000, async () => SAYS.changed.test(await line())).catch(() => {})
+    const after = await line()
+    row('the line under the name of the town', `"${before}", then "${after}"`, 'changed since, only after the rule', !SAYS.changed.test(before) && SAYS.changed.test(after))
+    await picture('changed-since')
+  }
 }
 
 const heap = async () => {
