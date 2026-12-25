@@ -17,6 +17,16 @@ The new island view at `/?view=island` draws a town as a small 3D island. A shop
 
 See [The island view](docs/ISLAND.md).
 
+### 2026-12-24: The server can send every household
+
+`people_every` on `SETUP` (0 to 52 weeks, off by default). Before this, a client only got details for the households it followed, at most 200, so a view of the whole town had nothing to draw the rest from.
+
+- With it on, `SETUP_COMPLETE` lists every household and its age, and a `PEOPLE` message follows the frame of week 1 and of every week that divides by `people_every`.
+- It carries work, employer, savings, pay, rent, rent owed, mood, health and housing for everyone, about 24 bytes per household.
+- It only reads the town. The same seed gives the same frames with it on or off, and with it off no message changes.
+
+See [the WebSocket protocol](docs/WEBSOCKET_PROTOCOL.md#everyone).
+
 ### 2026-12-24: Staff leave a business that does not pay them
 
 `households.quit_when_unpaid` (default on, `income_first` only). The starter public Food shop ends warm-up with about 900 staff and little to sell. It stopped paying most of them, and they kept working for years.

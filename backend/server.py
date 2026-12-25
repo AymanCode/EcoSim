@@ -45,6 +45,7 @@ from frame_events import TickEventCollector
 from frame_projection import build_curated_metrics, build_firm_list
 from utils.category_utils import get_good_category_capitalized
 from household_banking import money_in_reach, savings_held
+from people_stream import PeopleStream
 from sim_setup import build_economy_from_setup
 from tools.runners.run_large_simulation import (
     create_large_economy,
@@ -201,6 +202,8 @@ class SetupConfig(BaseModel):
     # None means the profile default: lean 260 ticks and 40 households, legacy no horizon and 12 households.
     horizon_ticks: Optional[int] = Field(default=None, ge=1, le=5_200)
     tracked_households: Optional[int] = Field(default=None, ge=1, le=200)
+    # Weeks between PEOPLE messages, which carry every household. None or 0 sends none.
+    people_every: Optional[int] = Field(default=None, ge=0, le=52, strict=True)
     # Not part of world_key. Selects the frame shape: "legacy" keeps every old frame key for the current
     # dashboard; "lean" drops per-frame subject detail (except pinned), trackedFirms and firm_stats. It also
     # selects runtime group-rule enforcement for CONFIG: lean enforces the lever group rules, legacy does not.
@@ -492,6 +495,7 @@ class SimulationManager:
         self.run_finalized: bool = False  # warehouse only: FINISH finalized the warehouse run
         self.run_finished: bool = False  # FINISH happened, warehouse or not; CONFIG and STABILIZERS are refused
         self.frame_profile: str = "legacy"
+        self.people: Optional[PeopleStream] = None
         self.tracked_household_count: int = self.LEGACY_TRACKED_HOUSEHOLDS
         self.pinned_household_ids: List[int] = []
         self._sample_rng = random.Random(self.config.random_seed ^ self.SAMPLE_RNG_SALT)
@@ -2292,6 +2296,8 @@ class SimulationManager:
         horizon_ticks, tracked_households = self._profile_defaults(validated)
         self.setup_config = validated.model_dump()
         self.setup_config["seed"] = seed
+        if not validated.people_every:
+            del self.setup_config["people_every"]  # off: SETUP_COMPLETE keeps the keys it always had
         # Echo the values in force, so an omitted horizon or sample size reports the profile default.
         self.setup_config["horizon_ticks"] = horizon_ticks
         self.setup_config["tracked_households"] = tracked_households
@@ -2384,6 +2390,8 @@ class SimulationManager:
         if self.economy is not None:
             self.economy.llm_government = None
             self.economy.last_llm_government_decision = None
+
+        self.people = PeopleStream(validated.people_every, self.economy.households) if validated.people_every else None
 
         # Household sample: its own RNG so browsing never touches the simulation stream.
         self.tracked_household_count = tracked_households
@@ -3166,7 +3174,13 @@ class SimulationManager:
                 encoded = json.dumps(state, separators=(",", ":"), ensure_ascii=False)
                 self.last_serialize_ms = (time.perf_counter() - serialize_started) * 1000.0
                 self.last_frame_bytes = len(encoded.encode("utf-8"))
+                # Packed before the frame goes out, so both describe the same moment.
+                people = None
+                if self.people is not None and self.people.due(self.tick):
+                    people = self.people.message(self.tick, self.economy.household_lookup)
                 await self.active_websocket.send_text(encoded)
+                if people is not None and self.active_websocket:
+                    await self.active_websocket.send_text(people)
                 
                 # Throttle
                 elapsed = asyncio.get_event_loop().time() - start_time
@@ -3821,11 +3835,14 @@ async def websocket_endpoint(websocket: WebSocket):
                         await websocket.send_json({"error": "SETUP failed: stop the active run before starting a new scenario"})
                         continue
                     session_manager.initialize(config)
-                    await websocket.send_json({
+                    setup_complete = {
                         "type": "SETUP_COMPLETE",
                         "config": session_manager.setup_config,
                         "trackedProfiles": session_manager._tracked_profiles(session_manager.tracked_household_ids),
-                    })
+                    }
+                    if session_manager.people is not None:
+                        setup_complete["people"] = session_manager.people.setup_payload()
+                    await websocket.send_json(setup_complete)
                 except Exception as e:
                     logger.exception("SETUP failed session=%s", session_id)
                     await websocket.send_json(client_error("SETUP failed", e))
