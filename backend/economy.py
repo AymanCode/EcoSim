@@ -5135,7 +5135,8 @@ class Economy:
             if (employer is not None and household.household_id not in laid_off
                     and household_labor_plans.get(household.household_id, {}).get("job_switching")):
                 wanted = household.pay_worth_moving_for(trade, employer.good_category)
-                lowest_offer[idx] = wanted / household.pay_on_offer(1.0, trade)
+                # The same rounding allowance as _settle_job_changes.
+                lowest_offer[idx] = wanted * (1.0 - 1e-6) / household.pay_on_offer(1.0, trade)
         return years, lowest_offer
 
     def _match_labor_fast(
@@ -5291,8 +5292,8 @@ class Economy:
                     # A synthetic vacancy would bypass the firm's staffing
                     # patience, space cap, or cash-distress hiring decision.
                     continue
-                if self.firm_lookup[firm_id].keeps_spare_staff():
-                    continue
+                if self.firm_lookup[firm_id].owner_picks_staff:
+                    continue  # The owner already decided how many to hire: none
                 if fix_switchers:
                     if firm_production_plans[firm_id]["planned_layoffs_ids"]:
                         continue
@@ -5309,7 +5310,9 @@ class Economy:
                 firm_labor_outcomes[firm_id]["synthetic_switcher_vacancies"] = int(synthetic_count)
                 active_hiring_firm_ids.append(firm_id)
 
-        if not active_hiring_firm_ids:
+        if not active_hiring_firm_ids and not (
+                job_switch_count and any(firm.owner_picks_staff for firm in self.firms)):
+            # With job changers about, go on: the last step gives them their old jobs back.
             return firm_labor_outcomes, household_labor_outcomes
 
         # One-time active labor pool snapshot for this tick.

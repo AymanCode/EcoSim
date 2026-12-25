@@ -3641,11 +3641,6 @@ class FirmAgent(AgentMixin):
         known = self.staff_weeks
         self.staff_weeks = {household_id: known.get(household_id, 0) + 1 for household_id in self.employees}
 
-    def keeps_spare_staff(self) -> bool:
-        """Whether the shop is holding on to people it did not need this week (``owners_choose_staff``)."""
-        return self.owner_picks_staff and bool(self.recent_staff_targets) and (
-            self.recent_staff_targets[-1] < len(self.employees))
-
     def _steady_staff_target(self, target: int, current: int, *, hire_now: bool, cut_now: bool) -> int:
         """Smooth this week's staffing need the way an owner would (``owners_choose_staff``).
 
@@ -4034,7 +4029,9 @@ class FirmAgent(AgentMixin):
                     min(current_workers, firm_config.min_skeleton_workers)
                 )
             )
-        if self.loan_required_headcount > 0:
+        if self.loan_required_headcount > 0 and not self.owner_picks_staff:
+            # An owner who picks staff keeps this promise further down, so that
+            # it is not mistaken for work that needs doing.
             minimum_private_staff = max(minimum_private_staff, self.loan_required_headcount)
             skeleton_min = max(skeleton_min, min(self.loan_required_headcount, minimum_private_staff))
 
@@ -4324,9 +4321,6 @@ class FirmAgent(AgentMixin):
 
         if self.owner_picks_staff:
             needed = target_workers
-            if self.loan_required_headcount >= target_workers:
-                # A headcount promised to a lender is not work that needs doing.
-                needed = min(needed, demand_workers)
             target_workers = self._steady_staff_target(
                 needed, current_workers,
                 hire_now=validated_lost_sales or healthy_stockout_expansion,

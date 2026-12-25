@@ -30,13 +30,14 @@ def _shop(factory, firm_id=9, category="Food", picks=True, **fields):
     return shop
 
 
-def _match(eco, hires, plans=None, offer=40.0, matcher="_match_labor_fast"):
+def _match(eco, hires, plans=None, offer=40.0, matcher="_match_labor_fast", both=False):
     production = {f.firm_id: {"planned_hires_count": hires.get(f.firm_id, 0), "planned_layoffs_ids": []} for f in eco.firms}
     wages = {f.firm_id: {"wage_offer_next": offer} for f in eco.firms}
     plans = plans or {}
     labor = {h.household_id: {"searching_for_job": True, "reservation_wage": 1.0, "skills_level": h.skills_level,
                               "medical_only": False, **plans.get(h.household_id, {})} for h in eco.households}
-    return getattr(eco, matcher)(production, wages, labor)[0]
+    result = getattr(eco, matcher)(production, wages, labor)
+    return result if both else result[0]
 
 
 def test_on_by_default():
@@ -199,6 +200,17 @@ def test_a_loan_minimum_is_not_remembered_as_staff_the_shop_needed(factory):
     assert _plan(shop)["planned_layoffs_ids"]
 
 
+def test_a_loan_minimum_is_not_remembered_when_stock_is_piling_up_either(factory):
+    def recorded(loan):
+        shop = _shop(factory, employees=list(range(1, 11)), actual_wages={i: 40.0 for i in range(1, 11)}, cash_balance=500_000.0,
+                     inventory_units=900.0, expected_sales_units=200.0, smoothed_profit_margin=0.2, revenue_ema=5_000.0,
+                     loan_required_headcount=loan)
+        _plan(shop, sales=200.0)
+        return shop.recent_staff_targets
+
+    assert recorded(12) == recorded(0)
+
+
 def test_survival_mode_starts_the_count_again(factory):
     shop = _overstaffed(factory, True, recent_staff_targets=[40, 40])
     shop.cash_balance = 10.0
@@ -206,16 +218,18 @@ def test_survival_mode_starts_the_count_again(factory):
     assert shop.survival_mode and shop.recent_staff_targets == []
 
 
-def test_a_shop_keeping_spare_staff_does_not_take_on_job_changers(factory, exact):
-    exact.labor_market.fix_switcher_vacancies = True
+@pytest.mark.parametrize("fix_switchers", [True, False])
+@pytest.mark.parametrize("worth", [True, False])
+def test_a_shop_with_no_openings_takes_nobody_and_job_changers_keep_their_jobs(factory, exact, fix_switchers, worth):
+    exact.labor_market.fix_switcher_vacancies = fix_switchers
+    exact.households.know_your_worth = worth
     mover = factory.household(household_id=1, employer_id=9, wage=20.0)
-    mate = factory.household(household_id=2, employer_id=8, wage=20.0)
-    shop, other = _shop(factory, 8, employees=[2]), _shop(factory, 9, employees=[1])
-    eco = factory.economy(households=[mover, mate], firms=[shop, other], government=factory.government())
-    for needed, hired in ((0, []), (1, [1])):
-        shop.recent_staff_targets = [needed]
-        result = _match(eco, {}, {1: {"job_switching": True}, 2: {"searching_for_job": False}})
-        assert result[8]["hired_households_ids"] == hired
+    shops = [_shop(factory, 8), _shop(factory, 9, "Services", employees=[1])]
+    eco = factory.economy(households=[mover], firms=shops, government=factory.government())
+    eco.payment_sequence = "income_first"
+    firms, people = _match(eco, {}, {1: {"job_switching": True}}, both=True)
+    assert firms[8]["hired_households_ids"] == []
+    assert people[1]["employer_id"] == 9
 
 
 def test_a_job_changer_who_would_say_no_does_not_use_up_the_opening(factory, exact):
@@ -227,6 +241,8 @@ def test_a_job_changer_who_would_say_no_does_not_use_up_the_opening(factory, exa
     assert server.pay_worth_moving_for("Food", "Services") > server.pay_on_offer(40.0, "Food")
     result = _match(eco, {8: 1}, {1: {"job_switching": True}})
     assert result[8]["hired_households_ids"] == [2]
+    server.wage *= server.pay_on_offer(40.0, "Food") * (1 + 5e-7) / server.pay_worth_moving_for("Food", "Services")
+    assert _match(eco, {8: 1}, {1: {"job_switching": True}})[8]["hired_households_ids"] == [1]  # settling allows this much
     server.wage = 20.0
     assert _match(eco, {8: 1}, {1: {"job_switching": True}})[8]["hired_households_ids"] == [1]
 
