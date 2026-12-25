@@ -2861,7 +2861,8 @@ export function bootIsle(onReady) {
     key: () => {
       const v = route.v,
         i = (c, w) => `<span><i class="${c}"></i>${w}</span>`
-      if (v === 'places' && own.length) return KEY
+      if (v === 'places' && own.length)
+        return KEYS.map(([a, b, c]) => `<span><b style="color:${c}">${a}</b> ${b}</span>`).join('')
       if (v === 'places' || (v === 'leaders' && route.a)) return ''
       return (
         {

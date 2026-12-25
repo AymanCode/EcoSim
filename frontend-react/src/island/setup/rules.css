@@ -21,7 +21,12 @@
 .island .ru-tabs button i.ru-on { scale: 1; }
 .island .ru-tabs .ru-line { grid-area: 1 / 1; align-self: end; height: 3px; margin-bottom: 5px; pointer-events: none; transition: transform .36s var(--ru-ease); }
 .island .ru-tabs .ru-line::after { content: ''; display: block; width: 46px; height: 3px; margin: auto; border-radius: 2px; background: var(--ru-acc); }
+/* The line under the tabs sits in the first cell too, so each tab names its own column. */
 .island .ru-tabs button { grid-row: 1; }
+.island .ru-tabs button:nth-of-type(1) { grid-column: 1; }
+.island .ru-tabs button:nth-of-type(2) { grid-column: 2; }
+.island .ru-tabs button:nth-of-type(3) { grid-column: 3; }
+.island .ru-tabs button:nth-of-type(4) { grid-column: 4; }
 .island .ru-tabs button:focus-visible { outline: 3px solid var(--ru-ink); outline-offset: -3px; border-radius: var(--ru-r); }
 
 /* what the touched rule does: two lines are always kept for it */
