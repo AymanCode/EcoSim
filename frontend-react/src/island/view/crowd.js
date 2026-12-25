@@ -12,6 +12,50 @@ import { RM, clamp, lerp } from './core.js'
 import { Solid } from './solid.js'
 import { near, now, rnd, staff } from './kit.js'
 
+// In a big town a person gets a turn only every few pictures, and then makes the whole way at once. Seen from close by
+// that is a hop, so the way is shared out over the pictures until the next turn, which starts where this one really ended.
+const FAR = 3 // further than anybody gets in one turn: put somewhere else, not walked
+export function inTurn(p, turns, live) {
+  const g = p.glide,
+    fromX = p.x,
+    fromY = p.y,
+    out = p.fade || p.size < 0.05
+  // moved by something else in the meantime: then that is where they are
+  if (g && p.x === g.x && p.y === g.y) {
+    p.x = g.toX
+    p.y = g.toY
+  }
+  p.glide = null
+  live()
+  const dx = p.x - fromX,
+    dy = p.y - fromY,
+    way = Math.hypot(dx, dy)
+  if (turns < 2 || out || p.fade || way < 1e-3 || way > FAR) return
+  p.glide = { x: fromX, y: fromY, toX: p.x, toY: p.y, dx: dx / turns, dy: dy / turns, left: turns }
+  p.x = fromX
+  p.y = fromY
+  glideOn(p)
+}
+export function glideOn(p) {
+  const g = p.glide
+  if (!g) return
+  if (p.x !== g.x || p.y !== g.y) {
+    p.glide = null
+    return
+  }
+  if (--g.left > 0) {
+    p.x += g.dx
+    p.y += g.dy
+  } else {
+    p.x = g.toX
+    p.y = g.toY
+  }
+  g.x = p.x
+  g.y = p.y
+  if (g.left <= 0) p.glide = null
+}
+
+
 export let Crowd = null
 export const bootCrowd = () => (Crowd = build())
 const build = () => {
@@ -2255,9 +2299,12 @@ const build = () => {
       if (p.fade === 2 && performance.now() > full) continue
       const t = (p.dl = (p.dl || 0) + dt),
         z = p.on || p.fade ? near_ : 8
-      if ((i + f) % z) continue
+      if ((i + f) % z) {
+        glideOn(p)
+        continue
+      }
       p.dl = 0
-      live(I, p, Math.min(t, 0.3))
+      inTurn(p, z, () => live(I, p, Math.min(t, 0.3)))
     }
   }
   // hand the visible ones to the painter

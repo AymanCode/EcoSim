@@ -2,11 +2,56 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { LOOKING, NOT_WORKING, NO_HOME, UNABLE } from '../../codes.js'
 import { growingTown } from './growing.js'
 import { openStage } from './stage.js'
+import { glideOn, inTurn } from '../crowd.js'
 
 const role = (town, i, k) => {
   const j = town.folk.J[i * town.steps + k]
   return j < NOT_WORKING ? 'S' + town.firms[j].id : j === UNABLE ? 'ill' : j === LOOKING ? 'seek' : 'gone'
 }
+
+describe('a turn every few pictures', () => {
+  const someone = () => ({ x: 0, y: 0, size: 1, fade: 0 })
+  // `way` is where each turn takes them
+  const play = (p, turns, way) => {
+    const seen = []
+    for (let i = 0; i < way.length * turns; i++) {
+      if (i % turns) glideOn(p)
+      else inTurn(p, turns, () => way[i / turns](p))
+      seen.push([p.x, p.y])
+    }
+    return seen
+  }
+  test('is walked in equal steps and ends where it should', () => {
+    const p = someone(),
+      starts = [],
+      on = (q) => {
+        starts.push(q.x)
+        q.x += 1
+      },
+      seen = play(p, 4, [on, on, on])
+    seen.forEach(([x], i) => expect(x).toBeCloseTo((i + 1) / 4))
+    expect(starts).toEqual([0, 1, 2])
+  })
+  test('an early turn goes on from the real spot, without a hop', () => {
+    const p = someone()
+    inTurn(p, 4, (() => (p.x += 1)))
+    expect(p.x).toBeCloseTo(0.25)
+    inTurn(p, 4, () => {
+      expect(p.x).toBe(1)
+      p.x += 0.2
+    })
+    expect(p.x).toBeCloseTo(0.25 + 0.95 / 4)
+  })
+  test('somebody put elsewhere is there at once', () => {
+    const p = someone()
+    inTurn(p, 4, () => (p.x += 20))
+    expect(p.x).toBe(20)
+    inTurn(p, 4, () => (p.x += 1))
+    p.x = 7
+    glideOn(p)
+    expect(p.x).toBe(7)
+  })
+})
 
 describe('the people of a growing town', () => {
   let stage, run, I
