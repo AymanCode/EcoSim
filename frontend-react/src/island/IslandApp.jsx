@@ -13,6 +13,7 @@ provideRules((host, town) => (canRule(town.id) ? mountRules(host, town) : null))
 
 const addressOf = (ids) => (ids.length > 1 ? `compare-${ids[0]}-${ids[1]}` : ids[0])
 const idsNow = () => session.current().towns.map((t) => t.id)
+const everyoneIsIn = () => idsNow().every((id) => Boolean(towns.get(id)))
 // What the start screen calls the states of a run.
 const SAID = { connecting: 'connecting', offline: 'unreachable', full: 'full', failed: 'failed', lost: 'lost' }
 
@@ -22,8 +23,12 @@ function Start({ onClose }) {
   const [before] = useState(() => idsNow()[0]) // the town that was running when this opened
   const [sent, setSent] = useState(false)
   const first = now.towns[0]?.id
-  const born = first && first !== before && now.towns.every((t) => towns.get(t.id))
-  const status = !sent || now.ask ? null : born ? 'running' : (SAID[now.state] ?? null)
+  const fresh = Boolean(first) && first !== before
+  // The first week can come after the run says it is running, and only the list of towns hears of it.
+  const here = useSyncExternalStore(towns.on, everyoneIsIn)
+  const born = fresh && here
+  const said = fresh && (now.state === 'running' || now.state === 'paused') ? 'connecting' : SAID[now.state]
+  const status = !sent || now.ask ? null : born ? 'running' : (said ?? null)
   return (
     <StartTown
       status={status}
