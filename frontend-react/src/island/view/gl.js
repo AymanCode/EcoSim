@@ -366,8 +366,12 @@ void main(){vec4 t=texture(uTex,vU,-.9);if(t.a<.06)discard;vec3 b=t.rgb/max(t.a,
 precision highp float;layout(location=0)in vec3 aP;out vec2 q;void main(){q=vec2(aP.x*2.,aP.y*2.-1.);gl_Position=vec4(q,.9999,1.);}`,
     AF = `#version 300 es
 precision highp float;in vec2 q;out vec4 o;uniform vec3 uEye,uX,uY,uZ,uAir,uSun,uC;uniform vec4 uL;uniform float uR,uA;void main(){vec3 d=normalize(uX*(q.x-uL.x)*uL.z+uY*(q.y-uL.y)*uL.w-uZ);vec3 e=uEye-uC;float b=dot(e,d);vec3 m=e-d*b;float r=length(m);if(b>0.)discard;float g=r>uR*.97?exp(-(r-uR)/(uR*.085)):1.;float s=smoothstep(-.75,.8,dot(normalize(m),uSun));float a=clamp(g,0.,1.)*mix(.16,.85,s)*uA;o=vec4(uAir*a,a*.55);}`
+  // The graphics card builds a program by itself, and only waits for us when we ask about it. So nothing is asked until
+  // the program is first used: one that is made a few pictures ahead costs no pause.
+  const later = gl.getExtension('KHR_parallel_shader_compile')
   const prog = (v, f) => {
-    const p = gl.createProgram()
+    const p = gl.createProgram(),
+      parts = []
     for (const [t, s] of [
       [gl.VERTEX_SHADER, v],
       [gl.FRAGMENT_SHADER, f],
@@ -375,21 +379,34 @@ precision highp float;in vec2 q;out vec4 o;uniform vec3 uEye,uX,uY,uZ,uAir,uSun,
       const h = gl.createShader(t)
       gl.shaderSource(h, s)
       gl.compileShader(h)
-      if (!gl.getShaderParameter(h, gl.COMPILE_STATUS)) console.error('shader ' + gl.getShaderInfoLog(h))
+      parts.push(h)
       gl.attachShader(p, h)
     }
     gl.linkProgram(p)
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) console.error('link ' + gl.getProgramInfoLog(p))
-    const u = {},
-      n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS)
-    for (let i = 0; i < n; i++) {
-      const a = gl.getActiveUniform(p, i)
-      u[a.name] = [gl.getUniformLocation(p, a.name), a.type]
+    let u = null
+    const ask = () => {
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+        for (const h of parts)
+          if (!gl.getShaderParameter(h, gl.COMPILE_STATUS)) console.error('shader ' + gl.getShaderInfoLog(h))
+        console.error('link ' + gl.getProgramInfoLog(p))
+      }
+      u = {}
+      const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS)
+      for (let i = 0; i < n; i++) {
+        const a = gl.getActiveUniform(p, i)
+        u[a.name] = [gl.getUniformLocation(p, a.name), a.type]
+      }
     }
     return {
       p,
-      u,
+      get u() {
+        if (!u) ask()
+        return u
+      },
+      // without the extension there is no way to know, and waiting would not help
+      done: () => !!u || !later || gl.getProgramParameter(p, later.COMPLETION_STATUS_KHR),
       set(o) {
+        if (!u) ask()
         for (const k in o) {
           const z = u[k]
           if (!z) continue

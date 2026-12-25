@@ -123,3 +123,17 @@ test('in a city word goes round over several frames, and everybody hears', async
   I.folk.forEach((p, i) => expect(p.key).toBe(role(run.town, i, k)))
   stage.close()
 }, 60000)
+
+test('a new town is set up out of sight and then shown whole', async () => {
+  const stage = await openStage(),
+    run = growingTown({ id: 'fresh', n: 1000, weeks: 12 }),
+    seen = []
+  const I = stage.show(run.town)
+  stage.pass(3, () => seen.push([I.ready, I.a || 0, !!(I.folk && I.field?.done && I.cost && I.plot)]))
+  const first = seen.findIndex(([, a]) => a > 0)
+  expect(first).toBeGreaterThanOrEqual(0)
+  for (const [, a, whole] of seen) if (a > 0) expect(whole).toBe(true)
+  expect(I.ready).toBe(1)
+  expect(I.folk.every((p) => p.key && p.fade !== 2)).toBe(true)
+  stage.close()
+}, 60000)

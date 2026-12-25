@@ -255,6 +255,11 @@ precision highp float;void main(){}`,
       )
     },
     ID = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1])
+  // have the city's programs built ahead of the first picture, true when they are
+  const ahead = () => {
+    make()
+    return Fr.done() && FrD.done()
+  }
   function draw(I, V, shadow, q) {
     if (!I.city || !I.blocks) return
     make()
@@ -1024,6 +1029,7 @@ precision highp float;void main(){}`,
     settle,
     woods,
     lights,
+    ahead,
     draw,
     streets,
     yards,
