@@ -4,6 +4,34 @@ Notable changes and decisions for EcoSim, newest first. The project does not use
 
 ## Unreleased
 
+### 2026-12-24: Staff leave a business that does not pay them
+
+`households.quit_when_unpaid` (default on, `income_first` only). The starter public Food shop ends warm-up with about 900 staff and little to sell. It stopped paying most of them, and they kept working for years.
+
+- After 2 to 6 weeks in a row without full pay, depending on how patient they are, a person quits before the week's work. They can claim help at once and look for a job the next week.
+- What they are owed stays owed until the business pays or closes.
+- Nobody applies to a business that owes wages, including people changing jobs. If a new job falls through, only someone still willing to wait goes back.
+- Doctors and residents stay, because they can only work at a clinic.
+- The town screen says "left after weeks without full pay" for the families it follows.
+
+24 paired towns (seeds 42-65, 1,000 households, 520 weeks):
+
+| | Before | After |
+|---|---|---|
+| People short of food in year 1, of 1,000 | 56 | 26 |
+| People short of food in year 2 | 29 | 6 |
+| People short of food, weeks 417-520 | 4.6 | 3.4 |
+| Unemployment, weeks 14-52 | 33.9% | 56.9% |
+| Unemployment, year 2 | 53.6% | 55.7% |
+| Unemployment, weeks 417-520 | 13.2% | 11.9% |
+| Happiness, year 2 | 46% | 56% |
+| Median savings, year 2 | $251 | $366 |
+| Median savings, years 3-5 | $112 | $104 |
+
+Year 1 unemployment looks worse because people with a job and no pay used to count as employed. Food shortage fell in years 1 and 2 in all 24 towns, and late unemployment fell in 18 of them. Years 3 to 5 barely change: about 47% of people are still out of work.
+
+Waits of 1 to 3 or 4 to 10 weeks gave nearly the same results in 12 towns: late unemployment 12.6% and 12.7%, against 11.8% with 2 to 6. With the switch off, and on `income_late` and `legacy`, runs match the previous behavior exactly. See [Households](docs/SIMULATION.md#households).
+
 ### 2026-12-24: Shop owners choose who to hire and who to let go
 
 `firms.owners_choose_staff` (default on, `income_first` only). Private Food and Services shops used to take the most skilled applicant at any price, and Food shops hired and fired with each week's sales. About 1.6 to 1.9 people were hired per Food job each year.
