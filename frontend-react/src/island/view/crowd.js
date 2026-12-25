@@ -1042,6 +1042,14 @@ const build = () => {
         o = openNear(I, x, midY(x) + T_.y0 + T_.pitch * (slot % T_.rows) + ((slot % 2) - 0.5) * T_.half)
       return [o[0], o[1], 5]
     }
+    // a shop without land is a stall in the market: two behind the counter, the others close by in front
+    const st = I.stallOf?.(f.id)
+    if (st) {
+      const w = st.work[slot],
+        r = (I.p / U) * (0.5 + 0.35 * Math.sqrt(slot)),
+        o = w || openNear(I, st.buy[0] + Math.cos(slot * 2.4) * r, st.buy[1] + Math.abs(Math.sin(slot * 2.4)) * r)
+      return [o[0], o[1], 6]
+    }
     const h = I.homes[(slot * 13 + f.id) % I.homes.length]
     const o = openNear(I, h.x + (((rnd(slot) - 0.5) * I.hs) / U) * 0.9, h.y - ((h.side * I.hs) / U) * 0.78),
       qx = o[0] + (rnd(slot * 3.1 + 1) - 0.5) * 1.5,
