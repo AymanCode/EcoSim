@@ -426,7 +426,14 @@ async function finish(row, note, id, then) {
   const a = await state(id)
   if (!a.on) await play()
   await ask('hurry', 8)
-  const b = await until('the last week', 90000, async () => { const s = await state(id); return s.t >= s.horizon - 1.01 && s })
+  // The server sets the pace here, and a busy computer can halve it. So the wait goes on for as long as weeks keep coming.
+  let far = a.t, since = Date.now()
+  const b = await until('the last week', 240000, async () => {
+    const s = await state(id)
+    if (s.t > far + 0.5) { far = s.t; since = Date.now() }
+    if (Date.now() - since > 25000) throw new Error(`the town stood still at week ${s.week + 1} for 25 s, the server had sent week ${wire.tick}`)
+    return s.t >= s.horizon - 1.01 && s
+  })
   await ask('hurry', 1)
   row('played to the end', `week ${b.week + 1}`, `week ${a.horizon}`, b.week + 1 >= a.horizon - 1)
   const turn = await ask('turnover', id, 2, b.k)
