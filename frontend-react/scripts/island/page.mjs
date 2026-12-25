@@ -95,7 +95,7 @@ export const ready = (page, town, n) =>
       return I?.ready && I.a > 0.98 && I.folk?.length && I.solid && (!n || I.n === n)
     },
     [town, n || 0],
-    { timeout: 45000 },
+    { timeout: 45000, polling: 200 },
   )
 
 // A town at a week with its people out and about, ready to be measured.
