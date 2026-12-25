@@ -4,6 +4,32 @@ Notable changes and decisions for EcoSim, newest first. The project does not use
 
 ## Unreleased
 
+### 2026-12-24: A land tax for every business but the clinic
+
+`government.land_tax_all_businesses` (default on, `income_first` only). Only the landlord paid a property tax, though every business uses land. Now they all pay for the space they take up, and the government picks the rate.
+
+- A landlord has one space per home and a Services business one per worker place. A Food shop has a fixed 20, which is a simulator choice.
+- The rate is the new `land_tax` lever, $0 to $5 a space each week. It starts at $0.04, which raises about what the landlord's property tax raised, and replaces that tax.
+- Prices, rents, loan checks and plans for more space count it as a cost, and it comes off taxable profit.
+- The town screen has a slider under Taxes that shows what a landlord, a Services shop and a Food shop would pay each week. The LLM government can move the rate by up to $0.50 a decision. The scripted government in the comparison tool raises it while the treasury is in the red and lowers it afterwards.
+- No other tax changes on its own. What to do with the money is the government's choice.
+
+At the starting rate a town barely changes. In 24 paired towns (seeds 42-65, 1,000 households, 520 weeks), unemployment in weeks 417-520 was 10.5% before and 10.3% after, median savings $73 and $71, and people short of food 6.4 and 4.3 of 1,000.
+
+Higher rates, weeks 417-520 in 12 of those towns:
+
+| | $0.04 | $1 | $2.50 | $5 | $0.04, spare money shared | $2.50, spare money shared |
+|---|---|---|---|---|---|---|
+| Unemployment | 10.5% | 16.5% | 25.3% | 36.6% | 0.5% | 0.5% |
+| Median household savings | $70 | $64 | $53 | $28 | $126 | $121 |
+| Services sales per household, a week | $29.18 | $26.86 | $23.94 | $18.67 | $59.82 | $60.60 |
+| Share of savings held by the richest ten | 66% | 65% | 64% | 60% | 44% | 40% |
+| Government's cash | $3.09M | $3.16M | $3.31M | $3.64M | $0.19M | $0.22M |
+
+A high rate on its own hurts, because the government keeps the money. With `surplus_distribution` on, which pays spare treasury cash back to households, late unemployment nearly disappears with or without a higher land tax. Sharing has a cost early on: in years 2 to 4 it leaves the treasury almost empty and 232 of 1,000 people short of food. A $2.50 land tax cuts that to 55, still far above the 9 without sharing.
+
+With the switch off, and on `income_late` and `legacy`, runs match the previous behavior exactly. See [Firms](docs/SIMULATION.md#firms).
+
 ### 2026-12-24: Owners take home cash the business does not need
 
 `firms.owners_take_spare_cash` (default on, `income_first` only). Businesses shared part of each week's profit but never touched what had already piled up. By weeks 417-520 the landlord alone held $2.70 million, about half of all the money in a 1,000-household town. That cash earned its owners nothing.
