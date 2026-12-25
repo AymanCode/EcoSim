@@ -5,7 +5,7 @@
 import { DEFAULT_POLICY } from '../../next/catalog.js'
 import { isFrame } from '../../next/data/session.js'
 import { firmDisplayName } from '../../next/names.js'
-import { GONE, LOOKING, NOT_WORKING, PEOPLE_EVERY, UNABLE, stepsFor, tickOfStep } from '../codes.js'
+import { BEHIND_ON_RENT, GONE, LOOKING, NOT_WORKING, PEOPLE_EVERY, UNABLE, stepsFor, tickOfStep } from '../codes.js'
 import { Geo } from '../land/geo.js'
 import { decodePeople } from './people.js'
 import { countNames, Person } from './person.js'
@@ -277,7 +277,7 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
       O[at] = people.owes[i]
       X[at] = people.home[i]
       folk.rent[i] = people.rent[i]
-      if (people.owes[i] > 0) late += 1
+      if (people.home[i] & BEHIND_ON_RENT) late += 1
       savings[here] = people.savings[i]
       here += 1
     }

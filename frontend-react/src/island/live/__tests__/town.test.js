@@ -97,7 +97,7 @@ describe('totals', () => {
   it('draws people numbers on a line between readings', () => {
     const town = create(10)
     const jobless = { 1: 0, 4: 3, 8: 5 }
-    feed(town, weeksOf(1, 8, 10, { person: tick => i => (i < jobless[tick] ? { work: 1, firm: 0, pay: 0 } : i === 9 ? { work: 2, firm: 0, pay: 0, owes: tick === 8 ? 4 : 0 } : {}) }))
+    feed(town, weeksOf(1, 8, 10, { person: tick => i => (i < jobless[tick] ? { work: 1, firm: 0, pay: 0 } : i === 9 ? { work: 2, firm: 0, pay: 0, owes: tick === 8 ? 4 : 0, home: tick === 8 ? BEHIND_ON_RENT : 0 } : {}) }))
     expect(town.w.work).toEqual([90, 80, 70, 60, 55, 50, 45, 40])
     expect(town.w.out).toEqual([0, 11.1, 22.2, 33.3, 38.9, 44.4, 50, 55.6]) // of the nine who can work
     expect(town.w.ill).toEqual(Array(8).fill(10))

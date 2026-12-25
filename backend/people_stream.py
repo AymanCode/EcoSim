@@ -56,6 +56,8 @@ def people_columns(ids: Sequence[int], lookup: Mapping[int, Any]) -> Dict[str, n
     savings = liquid_wealth_array(cash, deposit) if everyday_banking() else cash
     owes = _whole(np.ceil(arrears - 0.01), "<u2")
     # The opposite of housingSecurity in the tick frame's trackedSubjects.
+    # The simulator also sets owns_housing for tenants, so an owner is someone housed without a landlord.
+    owner = (owns != 0) & np.isnan(landlord)
     no_home = (owns == 0) & np.isnan(landlord) & (housed == 0)
 
     columns = {
@@ -67,7 +69,7 @@ def people_columns(ids: Sequence[int], lookup: Mapping[int, Any]) -> Dict[str, n
         "rent": _whole(rent, "<u2"),
         "mood": _whole(happiness * 100.0, "u1", 100),
         "health": _whole(health * 100.0, "u1", 100),
-        "home": (no_home * NO_HOME + (owns != 0) * OWNS_HOME + (owes > 0) * BEHIND_ON_RENT).astype("u1"),
+        "home": (no_home * NO_HOME + owner * OWNS_HOME + (arrears >= 1.0) * BEHIND_ON_RENT).astype("u1"),
     }
     if people is found:
         return columns

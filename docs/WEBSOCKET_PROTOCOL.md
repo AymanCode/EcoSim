@@ -75,7 +75,7 @@ Each column is a base64 string of a little-endian array with one entry per house
 | `owes` | uint16 | Rent owed: `ceil(max(0, rentArrears - 0.01))` |
 | `rent` | uint16 | Weekly rent of the current lease |
 | `mood`, `health` | uint8 | 0 to 100 |
-| `home` | uint8 | Bits: 1 no secure home (the opposite of `housingSecurity`), 2 owns it, 4 `owes` is above 0 |
+| `home` | uint8 | Bits: 1 no secure home (the opposite of `housingSecurity`), 2 owns it and has no landlord, 4 owes at least a dollar of rent |
 
 Apart from `owes`, values are rounded to the nearest whole number. Values too large for a column are sent as the
 largest it can hold. The message takes about 24 bytes per household: 24 kB for 1,000 and 240 kB for 10,000.
