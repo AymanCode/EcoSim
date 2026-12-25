@@ -125,6 +125,11 @@ south. Land is the average share of sales over the readings around `k` that are 
 always keeps at least 1.3%. At most 32 shops of a kind hold land at once and at most 72 have a place in total.
 Slots and spots of shops that closed are used again.
 
+A town of 2,000 people or more keeps a strip of each bank free for the market (`landBanks` in `land/growing.js`), and shops
+without land have a stall there (`view/market.js`). `view/land.js` draws only the shops that matter for the week on screen,
+in `I.shops`; `I.by` has everyone who ever had land. A closed shop stays boarded up for four readings, then its place is cleared.
+`town.work(ms)` finishes the land of a new reading a little at a time; `live` moves on when it is done.
+
 ## Live towns
 
 ```

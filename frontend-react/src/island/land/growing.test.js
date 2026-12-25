@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { BOARDED, between, boarded, castOf, freeSlot, windowAt } from './growing.js'
+import { Geo } from './geo.js'
+import { BOARDED, between, boarded, castOf, freeSlot, landBanks, windowAt } from './growing.js'
 
 const shop = (from_, z, share) => ({ f: { from_, z }, share, bays: new Map() })
 
@@ -55,4 +56,20 @@ it('gives a number again only when its shop is off the screen', () => {
   expect(freeSlot(held, 3, () => true)).toBe(2)
   expect(freeSlot(held, 3, o => o !== b)).toBe(1)
   expect(() => freeSlot(held, 2, () => true)).toThrow('More than 2')
+})
+
+describe('ground kept for the market', () => {
+  const size = b => [Geo.area(b.Food), Geo.area(b.Services)]
+  it('leaves a small town all of its land', () => {
+    expect(landBanks('home', 1000)).toEqual(Geo.banks('home'))
+  })
+  it('takes a strip and never most of a bank, on every island', () => {
+    for (const form of Object.keys(Geo.FORM)) for (const n of [2500, 10000]) {
+      const all = size(Geo.banks(form)), left = size(landBanks(form, n))
+      left.forEach((v, i) => {
+        expect(v).toBeLessThan(all[i])
+        expect(v / all[i]).toBeGreaterThan(0.7)
+      })
+    }
+  })
 })

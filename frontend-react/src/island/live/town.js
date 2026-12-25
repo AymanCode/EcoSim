@@ -6,7 +6,7 @@ import { DEFAULT_POLICY } from '../../next/catalog.js'
 import { isFrame } from '../../next/data/session.js'
 import { firmDisplayName } from '../../next/names.js'
 import { BEHIND_ON_RENT, GONE, LOOKING, NOT_WORKING, PEOPLE_EVERY, UNABLE, stepsFor, tickOfStep } from '../codes.js'
-import { Geo } from '../land/geo.js'
+import { landBanks } from '../land/growing.js'
 import { decodePeople } from './people.js'
 import { countNames, Person } from './person.js'
 
@@ -69,7 +69,7 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
   town.pt.push([1, { ...town.pol }])
   for (const [key, Type] of Object.entries(FOLK)) town.folk[key] = new Type(0)
 
-  const land = createLandPlan?.({ banks: Geo.banks(form), form, steps: town.steps })
+  const land = createLandPlan?.({ banks: landBanks(form, town.n), form, steps: town.steps })
   if (land) town.sites = land.sites
 
   const names = new Map() // firm id -> the name it has in this town
