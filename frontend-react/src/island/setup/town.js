@@ -9,7 +9,7 @@ export { YEARS }
 // rule: the few words shown under the town's name. tag: what the town hall says on the island.
 export const IDEAS = [
   { id: 'usual', label: 'Usual rules', rule: 'The usual rules', tag: '', changes: {} },
-  { id: 'wage', label: 'High minimum wage', rule: 'High minimum wage', tag: 'Lowest pay $50 a week', changes: { minimum_wage_policy: 'high' } },
+  { id: 'wage', label: 'Minimum wage $50', rule: 'High minimum wage', tag: 'Lowest pay $50 a week', changes: { minimum_wage_policy: 'high' } },
   { id: 'notax', label: 'No taxes', rule: 'No taxes', tag: 'Nobody pays tax', changes: { wage_tax_rate: 0, profit_tax_rate: 0, investment_tax_rate: 0, land_tax: 0 } },
   { id: 'net', label: 'Big safety net', rule: 'Big safety net', tag: 'Jobless pay $60 a week', changes: { benefit_level: 'crisis', food_credit_policy: 'on' } },
   { id: 'jobs', label: 'Town hall jobs', rule: 'Town hall hires people', tag: 'We are hiring', changes: { public_works: 'on' } },

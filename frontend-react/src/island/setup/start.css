@@ -34,25 +34,27 @@
 .island .st-again:active svg { rotate: 140deg; }
 .island .busy .st-again { visibility: hidden; }
 
-.island .st-isle { position: absolute; left: 50%; top: calc(50% + 24px); width: min(100cqw, (100cqh - 56px) * 1.27); aspect-ratio: 1.27; translate: -50% -50%; --k: 1; opacity: 0; pointer-events: none; }
+.island .st-isle { position: absolute; left: 50%; top: calc(50% + 24px); width: min(100cqw, (100cqh - 56px) * 1.25); aspect-ratio: 1.251; translate: -50% -50%; --k: 1; opacity: 0; pointer-events: none; }
 .island .st-isle.in { opacity: 1; transition: opacity .4s, filter .5s; }
 .island .st-isle.s0 { --k: .62; } .island .st-isle.s1 { --k: .78; } .island .st-isle.s2 { --k: .9; }
-.island .st-isle img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0; scale: var(--k); transition: scale .8s var(--ease), opacity .45s .35s, filter .4s; }
+.island .st-isle img { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; scale: var(--k); transition: scale .8s var(--ease), opacity .45s .35s, filter .4s; }
 .island .st-isle img.on { opacity: 1; z-index: 1; transition: scale .8s var(--ease), opacity .45s, filter .4s; }
 /* what the town hall says, pinned over its roof */
 .island .st-tag { position: absolute; z-index: 2; left: calc(50% + (var(--hx) - 50%) * var(--k)); top: calc(50% + (var(--hy) - 50%) * var(--k)); translate: -50% calc(-100% - 9px); display: flex; align-items: center; gap: 7px; padding: 6px 12px 6px 8px; border-radius: 7px; background: #fff1cf; color: #12303a; font-weight: 600; font-size: 16px; line-height: 1.1; white-space: nowrap; transform-origin: 50% calc(100% + 9px); animation: st-pop .5s .12s var(--ease) both; transition: left .8s var(--ease), top .8s var(--ease); }
 .island .st-tag::after { content: ''; position: absolute; left: 50%; top: 100%; margin: -1px 0 0 -8px; border: 8px solid transparent; border-top-color: #fff1cf; border-bottom: 0; }
-.island .t0 { --hx: 42%; --hy: 38%; } .island .t1 { --hx: 44%; --hy: 40%; }
+/* the second island is the first one seen the other way round */
+.island .t0 { --hx: 42.5%; --hy: 39%; } .island .t1 { --hx: 57.5%; --hy: 39%; }
+.island .st .t1 .st-isle img { scale: calc(var(--k) * -1) var(--k); }
 
 .island .st-add { position: absolute; right: var(--pad); bottom: 8px; z-index: 3; display: flex; align-items: center; gap: 4px; min-height: 54px; text-align: left; font-size: 16px; line-height: 1.2; font-weight: 600; text-shadow: 0 1px 9px rgba(5, 28, 36, .9); }
-.island .st-add img { width: 74px; opacity: .62; filter: saturate(.35) brightness(1.15); transition: opacity .3s, filter .3s, scale .4s var(--ease); }
+.island .st-add img { width: 74px; transform: scaleX(-1); opacity: .62; filter: saturate(.35) brightness(1.15); transition: opacity .3s, filter .3s, scale .4s var(--ease); }
 .island .st-add b { color: var(--acc); font: 600 22px/0 var(--tf); }
 @media (hover: hover) { .island .st-add:hover img { opacity: 1; filter: none; scale: 1.06; } }
 
 /* two towns: one above the other, the way they are compared */
 .island .two .st-town { animation: st-fade .4s both; }
 .island .two .t1 { animation: st-sail .7s var(--ease) both; }
-.island .two .st-isle { left: auto; right: 6px; top: 50%; translate: 0 -50%; width: min(64cqw, 100cqh * 1.24); }
+.island .two .st-isle { left: auto; right: 6px; top: 50%; translate: 0 -50%; width: min(58cqw, 100cqh * 1.24); }
 .island .two .st-words { max-width: 60%; }
 .island .two .st-words p { max-width: 150px; text-wrap: balance; }
 .island .two .st-grow { font-size: 21px; }
@@ -60,7 +62,7 @@
 .island .two .on .st-grow input { background-image: linear-gradient(var(--acc), var(--acc)); }
 .island .two .on .st-isle img.on { filter: drop-shadow(0 0 7px rgba(247, 207, 107, .95)); }
 .island .two .st-hit { position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; }
-.island .two .st-drop { position: absolute; z-index: 3; right: 6px; top: 0; width: 44px; height: 44px; display: grid; place-items: center; }
+.island .two .st-drop { position: absolute; z-index: 3; right: 6px; top: 0; width: 44px; height: 44px; display: grid; place-items: center; filter: drop-shadow(0 0 4px #092630); }
 .island .two .st-tag { padding: 5px 7px; }
 
 /* the choices */
@@ -146,7 +148,7 @@
 @keyframes st-sink { to { opacity: 0; transform: translateY(20px) scale(.95) } }
 @keyframes st-down { to { transform: translateY(100%) } }
 
-@media (max-width: 374px) { .island .st h1 { font-size: 25px; } .island .st-sum { font-size: 15px; } .island .st-second, .island .st-go { padding-inline: 10px; } }
+@media (max-width: 374px) { .island .st h1 { font-size: 25px; } .island .st-second, .island .st-go { padding-inline: 10px; } }
 @media (max-height: 700px) and (max-width: 899px) { .island .st-dock { height: 316px; } .island .st-board { height: 88%; } .island .st h1 small { display: none; } }
 /* a phone on its side */
 @media (max-height: 560px) and (min-width: 600px) and (max-width: 899px) { .island .st { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 370px; } .island .st-dock { grid-area: 1 / 2 / 3 / 3; height: auto; } .island .st-board { inset: 0 0 0 auto; width: 370px; height: auto; transform: translateX(103%); } }
@@ -168,7 +170,7 @@
   .island .st-pane { grid-area: auto; visibility: visible; opacity: 1; transition: none; }
   .island .st-pane h2 { display: block; font: var(--tw) 22px/1.1 var(--tf); letter-spacing: -.015em; margin-bottom: 8px; }
   .island .st-ideas button { font-size: 16px; }
-  .island .st-sum { height: 34px; }
+  .island .st-sum { height: 0; visibility: hidden; } .island .st-sum.same { height: 30px; visibility: visible; }
   .island .two .st-stage { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
   .island .two .st-isle { left: 50%; right: auto; top: calc(50% + 24px); translate: -50% -50%; width: min(96cqw, (100cqh - 90px) * 1.24); }
   .island .two .t1 .st-words { left: 16px; } .island .two .st-words { max-width: calc(100% - 90px); } .island .two .st-words p { max-width: none; }
