@@ -1,0 +1,137 @@
+/* The town hall's rules: the board, and the panel that starts a change. */
+.island .ru-board, .island .ru-panel {
+  --ru-ink: var(--ink, #fdf8ea); --ru-acc: var(--acc, #f7cf6b); --ru-on: var(--on, #2a2005); --ru-panel: var(--panel, #0f3743);
+  --ru-deep: var(--deep, #092630); --ru-line: var(--line, #3f6d78); --ru-ease: var(--ease, cubic-bezier(.23, 1, .32, 1)); --ru-r: var(--r, 8px);
+  --ru-tf: var(--tf, 'Bricolage Grotesque Variable', 'Bricolage Grotesque'), system-ui, sans-serif; --ru-pad: var(--pad, 16px);
+  box-sizing: border-box; color: var(--ru-ink); font: 400 17px/1.25 var(--f, Figtree), system-ui, sans-serif;
+}
+.island .ru-board *, .island .ru-foot, .island .ru-foot * { box-sizing: border-box; min-width: 0; -webkit-tap-highlight-color: transparent; }
+.island .ru-panel { position: relative; height: 100%; background: var(--ru-panel); overflow: hidden; }
+.island .ru-board { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.island .ru-board button, .island .ru-foot button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; touch-action: manipulation; }
+.island .ru-board p, .island .ru-foot p { margin: 0; }
+.island .ru-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* four groups */
+.island .ru-tabs { position: relative; flex: none; display: grid; grid-template-columns: repeat(4, 1fr); padding: 0 calc(var(--ru-pad) - 10px); }
+.island .ru-tabs button { height: 46px; font-size: 17px; }
+.island .ru-tabs button[aria-selected=true] { font-weight: 600; }
+.island .ru-tabs button > span:first-child { position: relative; }
+.island .ru-tabs button i { position: absolute; left: calc(100% + 5px); top: 2px; width: 9px; height: 9px; border-radius: 50%; background: var(--ru-acc); scale: 0; transition: scale .28s var(--ru-ease); }
+.island .ru-tabs button i.ru-on { scale: 1; }
+.island .ru-tabs .ru-line { grid-area: 1 / 1; align-self: end; height: 3px; margin-bottom: 5px; pointer-events: none; transition: transform .36s var(--ru-ease); }
+.island .ru-tabs .ru-line::after { content: ''; display: block; width: 46px; height: 3px; margin: auto; border-radius: 2px; background: var(--ru-acc); }
+.island .ru-tabs button { grid-row: 1; }
+.island .ru-tabs button:focus-visible { outline: 3px solid var(--ru-ink); outline-offset: -3px; border-radius: var(--ru-r); }
+
+/* what the touched rule does: two lines are always kept for it */
+.island .ru-help { flex: none; height: 50px; padding: 2px var(--ru-pad) 6px; display: flex; align-items: center; font-size: 16px; line-height: 1.25; text-wrap: pretty; }
+.island .ru-help span { animation: ru-settle .3s var(--ru-ease); }
+
+.island .ru-panes { flex: 1; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); overflow: hidden; }
+.island .ru-pane { grid-area: 1 / 1; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; transition: transform .36s var(--ru-ease), visibility 0s; }
+.island .ru-pane::-webkit-scrollbar { display: none; }
+.island .ru-pane[data-side='1'], .island .ru-pane[data-side='-1'] { transform: translateX(100%); visibility: hidden; transition: transform .36s var(--ru-ease), visibility 0s .36s; }
+.island .ru-pane[data-side='-1'] { transform: translateX(-100%); }
+/* room under the last rule for the footer that comes up over it */
+.island .ru-panel .ru-pane { --ru-under: calc(112px + env(safe-area-inset-bottom, 0px)); padding-bottom: var(--ru-under); scroll-padding-bottom: var(--ru-under); }
+
+.island .ru-rule { display: grid; grid-template-columns: 46px minmax(0, 1fr) auto; column-gap: 14px; align-items: baseline; padding: 11px var(--ru-pad) 5px; transition: background-color .3s; }
+.island .ru-active { background: #164a58; }
+.island .ru-pic { grid-row: 1 / 3; align-self: center; width: 46px; height: 46px; margin-top: -6px; }
+.island .ru-hop0 { animation: ru-hop-a .34s var(--ru-ease); }
+.island .ru-hop1 { animation: ru-hop-b .34s var(--ru-ease); }
+.island .ru-took { animation: ru-took .7s var(--ru-ease); }
+.island .ru-name { font-weight: 600; font-size: 17px; line-height: 1.2; }
+.island .ru-value { text-align: right; white-space: nowrap; font-size: 16px; color: var(--ru-acc); }
+.island .ru-value b { font: 500 24px/1 var(--ru-tf); letter-spacing: -.02em; }
+.island .ru-value .ru-word { font-size: 20px; }
+.island .ru-value.ru-off { color: var(--ru-ink); }
+
+/* the scale */
+.island .ru-scale { grid-column: 2 / 4; position: relative; display: block; height: 44px; container-type: inline-size; }
+.island .ru-range { -webkit-appearance: none; appearance: none; position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; opacity: 0; cursor: pointer; touch-action: pan-y; }
+.island .ru-range:disabled, .island .ru-board label:has(:disabled) { cursor: default; }
+.island .ru-range::-webkit-slider-runnable-track { height: 44px; }
+.island .ru-range::-webkit-slider-thumb { -webkit-appearance: none; width: calc(100cqw / var(--slots)); height: 44px; }
+.island .ru-range::-moz-range-thumb { width: calc(100cqw / var(--slots)); height: 44px; border: 0; }
+.island .ru-steps { position: absolute; inset: 14px 0; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; pointer-events: none; }
+.island .ru-steps i { position: relative; height: 16px; border-radius: 3px; background: var(--ru-line); overflow: hidden; }
+.island .ru-steps .ru-none { width: 10px; height: 10px; margin: 3px auto; border-radius: 50%; }
+.island .ru-steps s { position: absolute; inset: 0; background: var(--ru-acc); transform-origin: 0 50%; transition: transform .22s var(--ru-ease); }
+.island .ru-steps .ru-had { background: #8d7d4c; }
+.island .ru-grip, .island .ru-was { position: absolute; top: 8px; width: 16px; height: 28px; margin-left: -8px; border-radius: 5px; pointer-events: none; transition: left .22s var(--ru-ease), scale .2s var(--ru-ease), opacity .25s; }
+.island .ru-grip { background: var(--ru-ink); box-shadow: 0 0 0 3px var(--ru-panel); }
+.island .ru-active .ru-grip { box-shadow: 0 0 0 3px #164a58; }
+.island .ru-grip::after { content: ''; position: absolute; inset: 9px 5px; border: solid #7f8f8c; border-width: 0 2px; }
+.island .ru-was { border: 2.5px solid var(--ru-ink); opacity: 0; scale: .6; }
+.island .ru-was.ru-on { opacity: 1; scale: 1; }
+.island .ru-range:active ~ .ru-grip { scale: 1.15; }
+.island .ru-range:focus-visible ~ .ru-grip { outline: 3px solid var(--ru-ink); outline-offset: 4px; }
+
+/* on or off */
+.island .ru-switch { grid-column: 2 / 4; justify-self: start; position: relative; display: grid; grid-template-columns: 1fr 1fr; width: 164px; height: 44px; margin: 3px 0 7px; padding: 3px; border-radius: var(--ru-r); background: var(--ru-deep); }
+.island .ru-switch > i { position: absolute; inset: 3px 50% 3px 3px; border-radius: 6px; background: #5f8f9a; transition: transform .28s var(--ru-ease), background-color .28s; }
+.island .ru-switch[data-on] > i { transform: translateX(100%); background: var(--ru-acc); }
+.island .ru-board label { position: relative; cursor: pointer; display: grid; place-items: center; }
+.island .ru-board label input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit; }
+.island .ru-switch label { height: 44px; margin-top: -3px; font-size: 16px; }
+.island .ru-switch .ru-chosen { font-weight: 600; color: #061d25; }
+.island .ru-switch[data-on] .ru-chosen { color: var(--ru-on); }
+.island .ru-switch span { position: relative; pointer-events: none; }
+.island .ru-switch .ru-old span::after { content: ''; position: absolute; left: 0; right: 0; bottom: -4px; height: 2.5px; border-radius: 2px; background: var(--ru-ink); }
+.island .ru-board label:has(:focus-visible) { outline: 3px solid var(--ru-ink); outline-offset: 2px; border-radius: var(--ru-r); }
+
+/* which shops */
+.island .ru-fold { grid-column: 1 / 4; display: grid; grid-template-rows: 0fr; visibility: hidden; opacity: 0; transition: grid-template-rows .34s var(--ru-ease), opacity .24s, visibility 0s .34s; }
+.island .ru-fold.ru-open { grid-template-rows: 1fr; visibility: visible; opacity: 1; transition: grid-template-rows .34s var(--ru-ease), opacity .3s .05s, visibility 0s; }
+.island .ru-who { overflow: hidden; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; margin: 0 -6px; }
+.island .ru-who label { height: 62px; align-content: center; gap: 3px; font-size: 15px; line-height: 1.1; }
+.island .ru-who label::after { content: ''; position: absolute; left: 50%; bottom: 0; width: 40px; height: 3px; margin-left: -20px; border-radius: 2px; background: var(--ru-acc); scale: 0 1; transition: scale .26s var(--ru-ease); }
+.island .ru-who .ru-chosen { font-weight: 600; color: var(--ru-acc); }
+.island .ru-who .ru-chosen::after { scale: 1; }
+.island .ru-who .ru-old::after { scale: 1; height: 0; background: none; border-bottom: 3px dotted var(--ru-ink); }
+.island .ru-who canvas { transition: scale .26s var(--ru-ease); }
+.island .ru-who .ru-chosen canvas { scale: 1.16; }
+.island .ru-who label:has(:focus-visible) { outline-offset: -3px; }
+
+/* what changes, and the way to start it */
+.island .ru-foot { position: absolute; inset: auto 0 0; padding: 10px var(--ru-pad) max(12px, env(safe-area-inset-bottom)); background: var(--ru-deep); outline: 0; transform: translateY(102%); visibility: hidden; transition: transform .36s var(--ru-ease), visibility 0s .36s; }
+.island .ru-drafting .ru-foot { transform: none; visibility: visible; transition: transform .42s var(--ru-ease), visibility 0s; }
+.island .ru-changes { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 28px; margin-bottom: 9px; white-space: nowrap; }
+.island .ru-foot .ru-changes { margin-bottom: 9px; }
+.island .ru-changes > span { display: flex; align-items: center; gap: 8px; }
+.island .ru-changes em { font-style: normal; overflow: hidden; text-overflow: ellipsis; }
+.island .ru-changes b { font-weight: 600; font-size: 18px; color: var(--ru-acc); }
+.island .ru-to { flex: none; }
+.island .ru-to i { width: 9px; height: 12px; background: var(--ru-ink); clip-path: polygon(0 0, 100% 50%, 0 100%); }
+.island .ru-do { display: grid; grid-template-columns: auto 1fr; gap: 10px; }
+.island .ru-do button { height: 48px; border-radius: var(--ru-r); font-size: 17px; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 7px; }
+.island .ru-foot .ru-undo { padding: 0 15px 0 12px; background: #2a5f6d; }
+.island .ru-foot .ru-start { background: var(--ru-acc); color: var(--ru-on); }
+.island .ru-do button:active { scale: .97; }
+.island .ru-do button:focus-visible { outline: 3px solid var(--ru-ink); outline-offset: 2px; }
+.island .ru-refused { height: 0; overflow: hidden; font-weight: 600; font-size: 16px; line-height: 22px; color: var(--bad, #ffab97); transition: height .3s var(--ru-ease); }
+.island .ru-refused.ru-on { height: 32px; }
+/* seven days going by */
+.island .ru-wait { height: 48px; display: flex; align-items: center; justify-content: space-between; gap: 16px; animation: ru-settle .3s var(--ru-ease); }
+.island .ru-wait b { font: 600 21px/1 var(--ru-tf); letter-spacing: -.015em; }
+.island .ru-wait span { display: flex; gap: 5px; }
+.island .ru-wait i { width: 15px; height: 20px; border-radius: 4px; background: var(--ru-acc); animation: ru-day 1.9s infinite both; }
+
+@keyframes ru-settle { from { opacity: 0 } }
+@keyframes ru-hop-a { 40% { transform: translateY(-5px) scale(1.08) } }
+@keyframes ru-hop-b { 40% { transform: translateY(-5px) scale(1.08) } }
+@keyframes ru-took { 0% { transform: scale(.8) rotate(-8deg) } 45% { transform: scale(1.24) rotate(4deg) } }
+@keyframes ru-day { 0%, 100% { opacity: .22 } 14%, 72% { opacity: 1 } }
+
+@media (min-width: 900px) {
+  .island .ru-panel { --ru-pad: 24px; }
+  .island .ru-rule { padding-block: 15px 9px; }
+  .island .ru-name { font-size: 18px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .island .ru-board *, .island .ru-board *::after, .island .ru-foot, .island .ru-foot * { transition-duration: .01s !important; transition-delay: 0s !important; animation: none !important; }
+}
+/* a refusal is told in a line of its own, so the footer is taller then */
+.island .ru-panel:has(.ru-refused.ru-on) .ru-pane { --ru-under: calc(144px + env(safe-area-inset-bottom, 0px)); }
