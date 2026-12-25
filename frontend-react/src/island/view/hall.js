@@ -257,7 +257,8 @@ const build = () => {
         { duration: 240, easing: 'cubic-bezier(.23,1,.32,1)' },
       )
   }
-  const listing = (id) => tab === 'leader' && list && decisionsOf(id).some((d) => d.t <= clock.live)
+  const listing = (id) =>
+    tab === 'leader' && list && (!T(id).recorded || decisionsOf(id).some((d) => d.t <= clock.live))
   function fill() {
     sheet.toggleAttribute('data-list', listing(sel.id))
     page.upd = CARD[tab](sel.id, $('#ask5'))
