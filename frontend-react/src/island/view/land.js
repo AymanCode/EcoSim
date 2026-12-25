@@ -1048,7 +1048,9 @@ precision highp float;void main(){}`,
   // The next week to draw on the way to `to`, so that no shop's land jumps in one picture.
   function ease(I, from, to, clock) {
     const banks = ['Food', 'Services'].map((kind) => ({ patch: I.bank[kind], shops: I.all.filter((s) => s.f.k === kind) }))
-    return stepTo(from, to, clock, (t) => landAt(banks, t, T(I.id).k))
+    // The land it ends on is where the next picture starts, so it is kept.
+    const at = (t) => (I.eased?.[0] === t ? I.eased : (I.eased = [t, landAt(banks, t, T(I.id).k)]))[1]
+    return stepTo(from, to, clock, at)
   }
   // Borders for a week, including the ones between two readings.
   function borders(I, t) {
