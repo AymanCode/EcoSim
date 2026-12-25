@@ -248,7 +248,8 @@ const build = () => {
           if (!C[q]) continue
           const x = at(i),
             off = y - midY(x)
-          if (up ? off > -NORTH : off < GREEN) continue
+          // the market in front of the shops belongs to nobody
+          if (up ? off > I.ends[0] : off < GREEN || off > I.ends[1]) continue
           if (C[q] === 32 && Math.hypot(x, y) > outR(I.st, Math.atan2(y, x)) * 0.945) continue
           let b = 1e9,
             o = null
@@ -265,7 +266,7 @@ const build = () => {
               const v = ((x - s.x) ** 2 + (y - s.y) ** 2 - s.W - b) / (2 * Math.hypot(s.x - o.x, s.y - o.y))
               if (v < e) e = v
             }
-          e = Math.min(e, up ? -off - NORTH : off - GREEN)
+          e = Math.min(e, up ? I.ends[0] - off : Math.min(off - GREEN, I.ends[1] - off))
           PL[q] = e < 1.15 ? 0 : o.slot + 1
           C[q] = e < 0.5 ? 10 : e < 1.35 ? 250 : e > 2.4 && Land.solidAt(I, o, x, y) ? 240 : 34
         }

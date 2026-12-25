@@ -44,7 +44,7 @@
 .island .st-tag::after { content: ''; position: absolute; left: 50%; top: 100%; margin: -1px 0 0 -8px; border: 8px solid transparent; border-top-color: #fff1cf; border-bottom: 0; }
 /* the second island is the first one seen the other way round */
 .island .t0 { --hx: 42.5%; --hy: 39%; } .island .t1 { --hx: 57.5%; --hy: 39%; }
-.island .st .t1 .st-isle img { scale: calc(var(--k) * -1) var(--k); }
+.island .start-town .t1 .st-isle img { scale: calc(var(--k) * -1) var(--k); }
 
 .island .st-add { position: absolute; right: var(--pad); bottom: 8px; z-index: 3; display: flex; align-items: center; gap: 4px; min-height: 54px; text-align: left; font-size: 16px; line-height: 1.2; font-weight: 600; text-shadow: 0 1px 9px rgba(5, 28, 36, .9); }
 .island .st-add img { width: 74px; transform: scaleX(-1); opacity: .62; filter: saturate(.35) brightness(1.15); transition: opacity .3s, filter .3s, scale .4s var(--ease); }

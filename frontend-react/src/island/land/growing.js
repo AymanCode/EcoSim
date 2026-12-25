@@ -1,5 +1,8 @@
 // Which shops and which readings matter for the week on screen, in a town that may still be growing. Plain sums, no drawing.
 
+import { createMarket } from '../view/market.js'
+import { Geo } from './geo.js'
+
 // Readings that a closed shop stays boarded up before it is cleared away: about four months.
 export const BOARDED = 4
 
@@ -35,3 +38,23 @@ export function freeSlot(held, most, used) {
   for (let i = 0; i < most; i++) if (!held[i] || !used(held[i])) return i
   throw new Error(`More than ${most} shops on one island`)
 }
+
+// How big a small house is with this many people, in map units.
+export const houseFor = n => (0.43 * (n / 100) ** -0.345) / 0.44 / 0.2
+
+// The ground the shops share. A big town has more shops than plots, so it keeps a strip of each bank free for the
+// market from its first day: four rows of stalls, or two in a middling town. Fences then never have to make way for it.
+export function landBanks(form, n) {
+  const banks = Geo.banks(form)
+  const rows = n >= 5000 ? 4 : n >= 2000 ? 2 : 0
+  if (!rows) return banks
+  for (const bank of Object.keys(banks)) {
+    const { size, gate } = createMarket({ bank, style: form, house: houseFor(n) })
+    const front = gate.y + Geo.SLOPE * gate.x + 1.5 + 0.1 * size
+    const line = front - (rows === 4 ? 4.6 : 2.2) * size
+    banks[bank] = Geo.cut(banks[bank], Geo.SLOPE, 1, line - 1.5)
+  }
+  return banks
+}
+// Where a bank ends, counted from the river: the line the ground picture needs.
+export const edgeOf = patch => Math.max(...patch.map(([x, y]) => y + Geo.SLOPE * x + 1.5))

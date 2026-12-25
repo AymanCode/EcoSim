@@ -3,7 +3,8 @@
 import { City } from './city.js'
 import { GX } from './gl.js'
 import { Geo } from '../land/geo.js'
-import { between, boarded as closedLately, castOf, freeSlot, windowAt } from '../land/growing.js'
+import { between, boarded as closedLately, castOf, edgeOf, freeSlot, landBanks, windowAt } from '../land/growing.js'
+import { MARKET_GLSL, createMarket } from './market.js'
 import { Planet } from './planet.js'
 import { Solid } from './solid.js'
 import { T } from './towns.js'
@@ -383,15 +384,15 @@ uniform highp sampler2D uD;
 #define uJ(i) texelFetch(uD,ivec2(i,2),0)
 #define uG(i) texelFetch(uD,ivec2(i,3),0)
 #define uR(i) texelFetch(uD,ivec2(i,4),0)
-uniform vec4 uN,uV,uForm,uTn;uniform vec3 uRoad;uniform vec4 uCty,uPk1,uPk2;
-float nz(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return texture(uNz,(i+f+.5)/256.).r;}
+uniform vec4 uN,uV,uForm,uTn;uniform vec3 uRoad;uniform vec4 uCty,uPk1,uPk2;uniform vec2 uEnd;
+${MARKET_GLSL}float nz(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return texture(uNz,(i+f+.5)/256.).r;}
 float outR(float a){return ${Geo.R0}.*(1.+uForm.y*sin(a*2.+uForm.x)+uForm.z*sin(a*3.+uForm.x*2.3)+uForm.w*sin(a*5.+uForm.x*1.7));}
 float band(float v,float w,float a){float f=abs(fract(v)-.5)*2.;return smoothstep(1.-w-a,1.-w+a,f);}
-void main(){vec2 p=uV.xy+vQ*uV.z;float px=uV.z/512.,r=length(p),R=outR(atan(p.y,p.x)),dO=(.945-r/R)*R*.97,ln=p.y+${SLOPE}*p.x+1.5,dL;int i0,i1;if(ln<0.){dL=-ln-${NORTH.toFixed(1)};i0=0;i1=int(uN.x);}else{dL=ln-${GREEN.toFixed(1)};i0=int(uN.x);i1=int(uN.y);}
+void main(){vec2 p=uV.xy+vQ*uV.z;float px=uV.z/512.,r=length(p),R=outR(atan(p.y,p.x)),dO=(.945-r/R)*R*.97,ln=p.y+${SLOPE}*p.x+1.5,dL;int i0,i1;if(ln<0.){dL=uEnd.x-ln;i0=0;i1=int(uN.x);}else{dL=min(ln-${GREEN.toFixed(1)},uEnd.y-ln);i0=int(uN.x);i1=int(uN.y);}
  float land=min(dO,dL);oA=vec4(0.);oB=vec4(0.);float g1=nz(p*.9),g2=nz(p*3.1+9.);
  if(land<-.35){ // the town strip along the river: streets, a square, and grass between
   if(dO>-.6&&dL<=-.35){float off=ln<0.?-1.:ln,c=0.;if(ln>0.){float f=abs(ln-uTn.x-uTn.y*clamp(floor((ln-uTn.x)/uTn.y+.5),0.,uTn.z));c=smoothstep(uTn.w+.18,uTn.w-.18,f);float cx=${nearX(Geo.LANES)},cb=${nearX(Geo.SPANS)};c=max(c,smoothstep(uTn.w*.8+.15,uTn.w*.8-.15,cx)*step(uTn.x-.5,ln)*step(ln,${(GREEN - 0.3).toFixed(1)}));c=max(c,smoothstep(1.7,1.4,cb)*step(3.4,ln)*step(ln,${(GREEN - 0.3).toFixed(1)}));vec2 h=vec2(p.x-(${HALL[0].toFixed(1)}),ln-${(HALL[1] + 1.4).toFixed(1)});c=max(c,smoothstep(1.03,.97,length(h/vec2(8.2,4.9))));}else{c=smoothstep(.95,.7,abs(ln+${(NORTH - 0.85).toFixed(2)}));}
-   c*=smoothstep(-.6,.4,dO);vec3 k=uRoad*(.9+.14*g2)*(1.-.10*band(p.x*.9+floor(p.y*1.8)*.5,.09,.06))*(1.-.08*band(p.y*1.8,.10,.06));if(uCty.x>0.&&ln>0.){vec2 a1=(vec2(p.x,ln)-uPk1.xy)/uPk1.zw,a2=(vec2(p.x,ln)-uPk2.xy)/uPk2.zw;float pk=smoothstep(1.12,.96,length(a1)+.1*g1)+smoothstep(1.12,.96,length(a2)+.1*g1),pv=smoothstep(3.7,4.3,ln+g1*.3)*smoothstep(-.6,.4,dO)*(1.-clamp(pk,0.,1.))*min(1.,uCty.x*1.6);vec3 k2=mix(uRoad,vec3(.56,.55,.53),.45)*(.86+.12*g2)*(1.-.08*band(p.x*1.6,.08,.08))*(1.-.08*band(p.y*1.6,.08,.08));k=mix(k2,k,c);c=max(c,pv*.92);}oA=vec4(k*c,c);oB=vec4(0.,0.,1.,1.);}return;}
+   c*=smoothstep(-.6,.4,dO);vec3 k=uRoad*(.9+.14*g2)*(1.-.10*band(p.x*.9+floor(p.y*1.8)*.5,.09,.06))*(1.-.08*band(p.y*1.8,.10,.06));if(uCty.x>0.&&ln>0.){vec2 a1=(vec2(p.x,ln)-uPk1.xy)/uPk1.zw,a2=(vec2(p.x,ln)-uPk2.xy)/uPk2.zw;float pk=smoothstep(1.12,.96,length(a1)+.1*g1)+smoothstep(1.12,.96,length(a2)+.1*g1),pv=step(ln,${GREEN.toFixed(1)})*smoothstep(3.7,4.3,ln+g1*.3)*smoothstep(-.6,.4,dO)*(1.-clamp(pk,0.,1.))*min(1.,uCty.x*1.6);vec3 k2=mix(uRoad,vec3(.56,.55,.53),.45)*(.86+.12*g2)*(1.-.08*band(p.x*1.6,.08,.08))*(1.-.08*band(p.y*1.6,.08,.08));k=mix(k2,k,c);c=max(c,pv*.92);}c=max(c,marketPave(p,ln,g1)*smoothstep(-.6,.4,dO));oA=vec4(k*c,c);oB=vec4(0.,0.,1.,1.);}return;}
  float b=1e9;int o=-1;for(int i=i0;i<i1;i++){vec4 s=uS(i);vec2 d=p-s.xy;float v=dot(d,d)-s.z;if(v<b){b=v;o=i;}}if(o<0)return;vec4 own=uS(o);
  float K=.55,sm=exp(-land/K);for(int i=i0;i<i1;i++)if(i!=o){vec4 s=uS(i);vec2 d=p-s.xy;sm+=exp(-(dot(d,d)-s.z-b)/(2.*distance(s.xy,own.xy))/K);}float e=-K*log(sm);
  vec4 I=uI(o),J=uJ(o),G=uG(o);int kind=int(mod(own.w+.5,16.));vec2 q=vec2(p.x*G.x+p.y*G.y,-p.x*G.y+p.y*G.x);vec3 c=I.rgb*(.92+.16*g1);float a=clamp(px*1.2,.03,.6);
@@ -399,7 +400,7 @@ void main(){vec2 p=uV.xy+vQ*uV.z;float px=uV.z/512.,r=length(p),R=outR(atan(p.y,
  // the shop's yard and the path from its door to the lane
  vec2 bd=abs(p-J.xy)-J.zw;float db=length(max(bd,0.))+min(max(bd.x,bd.y),0.),yard=smoothstep(1.7,1.2,db+g2*.3);vec2 pa=vec2(p.x-G.w,p.y-J.y);float path=smoothstep(.85,.65,abs(pa.x)+g2*.1)*step(0.,pa.y)*smoothstep(G.z+1.,G.z,pa.y);yard=max(yard,path);
  for(int i=0;i<int(uN.z);i++){vec4 r_=uR(i);vec2 z=(p-r_.xy)/r_.z;yard=max(yard,smoothstep(1.15,.9,length(z*vec2(1.,1.15))));}
- if(uCty.x>0.){vec2 l=(floor(q/uCty.y)+.5)*uCty.y,z=vec2(l.x*G.x-l.y*G.y,l.x*G.y+l.y*G.x),d0=z-own.xy;float v0=dot(d0,d0)-own.z,lw=z.y+${SLOPE}*z.x+1.5,Rz=outR(atan(z.y,z.x)),rr=length(uCty.zw),mb=min(ln<0.?-lw-${NORTH.toFixed(1)}:lw-${GREEN.toFixed(1)},(.945-length(z)/Rz)*Rz*.97);for(int i=i0;i<i1;i++)if(i!=o){vec4 s=uS(i);vec2 d=z-s.xy;mb=min(mb,(dot(d,d)-s.z-v0)/(2.*distance(s.xy,own.xy)));}float v=smoothstep(rr+1.42,rr+1.54,mb);if((abs(z.x-J.x)<J.z+rr+.9&&abs(z.y-J.y)<J.w+rr+.9)||(abs(z.x-G.w)<rr+1.1&&z.y>J.y))v=0.;vec2 qd=abs(q-l)-uCty.zw*v;float d3=length(max(qd,0.))+min(max(qd.x,qd.y),0.);if(v>.02)yard=max(yard,smoothstep(.75,.35,d3+g2*.2-(kind==4?1.:kind==8?.45:kind>=7?.35:0.)));}
+ if(uCty.x>0.){vec2 l=(floor(q/uCty.y)+.5)*uCty.y,z=vec2(l.x*G.x-l.y*G.y,l.x*G.y+l.y*G.x),d0=z-own.xy;float v0=dot(d0,d0)-own.z,lw=z.y+${SLOPE}*z.x+1.5,Rz=outR(atan(z.y,z.x)),rr=length(uCty.zw),mb=min(ln<0.?uEnd.x-lw:min(lw-${GREEN.toFixed(1)},uEnd.y-lw),(.945-length(z)/Rz)*Rz*.97);for(int i=i0;i<i1;i++)if(i!=o){vec4 s=uS(i);vec2 d=z-s.xy;mb=min(mb,(dot(d,d)-s.z-v0)/(2.*distance(s.xy,own.xy)));}float v=smoothstep(rr+1.42,rr+1.54,mb);if((abs(z.x-J.x)<J.z+rr+.9&&abs(z.y-J.y)<J.w+rr+.9)||(abs(z.x-G.w)<rr+1.1&&z.y>J.y))v=0.;vec2 qd=abs(q-l)-uCty.zw*v;float d3=length(max(qd,0.))+min(max(qd.x,qd.y),0.);if(v>.02)yard=max(yard,smoothstep(.75,.35,d3+g2*.2-(kind==4?1.:kind==8?.45:kind>=7?.35:0.)));}
  c=mix(c,uRoad*(.94+.12*g2),yard*.92);
  float gap=smoothstep(.62,.5,e);c=mix(c,uRoad*(.94+.12*g2),gap);c=mix(c,vec3(1.,.95,.78),step(1.5,I.w)*smoothstep(1.35,1.1,e)*smoothstep(.55,.7,e));if(I.w<1.)c=mix(c*.55+vec3(.03,.06,.07),c,I.w);
  float al=smoothstep(-.35,.1,land);if(ln<0.){c=mix(uRoad*(.94+.12*g2),c,smoothstep(-.35,.1,dL));al=smoothstep(-.35,.1,dO);}oA=vec4(c*al,al);float big=kind==4?1.:0.;yard=max(yard,big*.1*max(smoothstep(3.5,3.,db),smoothstep(3.1,2.7,abs(pa.x))*step(0.,pa.y)*smoothstep(G.z+1.,G.z,pa.y)));oB=vec4((floor(own.w/16.+.01)+1.)/255.,clamp((e-big*1.2)/8.,0.,1.),yard,1.);}`
@@ -868,8 +869,10 @@ precision highp float;void main(){}`,
   const make = (id) => {
     const tn = T(id),
       st = tn.recorded ? P_.styleOf(id) : tn.form || P_.styleOf(id),
-      bank = Geo.banks(st),
+      bank = tn.recorded ? Geo.banks(st) : landBanks(st, tn.n),
       I = {
+        ends: [-NORTH, 1e3], // where the shops' land stops on the side of each market
+        room: { ...bank }, // what they have when the markets need nothing extra
         id,
         of: tn,
         st,
@@ -938,6 +941,60 @@ precision highp float;void main(){}`,
       }
     for (const s of I.shops) berth(I, s)
   }
+  // The markets of a live town: a stall for everyone who is open and has no land. If one ever needs more ground than was
+  // kept free for it, the shops give way.
+  function open(I, f) {
+    const tn = I.of
+    if (I.fairHs !== I.hs) {
+      const G = lands[I.st]
+      I.fairHs = I.hs
+      I.fairK = -1
+      I.fair = ['Food', 'Services'].map((bank) =>
+        createMarket({
+          bank,
+          style: I.st,
+          house: I.hs / U,
+          height: G.height,
+          marks: [...G.marks, { x: G.span[0], y: G.span[1], r: 3 }],
+        }),
+      )
+    }
+    if (I.fairK !== tn.k) {
+      I.fairK = tn.k
+      for (const m of I.fair) m.place(tn.k, tn.firms, tn.sites)
+    }
+    I.f = f
+    I.stallOf ||= (id) => doorsOf(I).get(id)
+    for (const m of I.fair) I.bank[m.bank] = m.trim(I.room[m.bank], f)
+    I.ends = [edgeOf(I.bank.Food), I.room.Services === I.bank.Services && tn.n < 2000 ? 1e3 : edgeOf(I.bank.Services)]
+  }
+  // where to buy and to work at each stall, worked out again only when the stalls have changed
+  const doorsOf = (I) => {
+    const key = I.fairHs + I.fair.map((m) => m.key(I.f)).join()
+    if (I.doorKey !== key) {
+      I.doorKey = key
+      I.doors = new Map(I.fair.flatMap((m) => m.doors(I.f)).map((d) => [d.id, d]))
+    }
+    return I.doors
+  }
+  // the stalls, drawn again only when one of them changes
+  function stalls(I, o) {
+    if (!I.fair) return false
+    const key = [I.fair.map((m) => m.key(I.f)).join(), I.hs, o.snow, o.far, o.lens, o.k].join('|')
+    if (I.fairKey === key) return false
+    I.fairKey = key
+    const Q = (I.stands ||= new GX.Bag()).clear()
+    for (const m of I.fair)
+      m.draw(Q, I.f, {
+        brand: (f) => P_.brand(I.id, f),
+        crop: CROP,
+        weak: (f) => weak(f, o.k),
+        far: o.far,
+        snow: o.snow,
+      })
+    Q.send()
+    return true
+  }
   // how many people are drawn sets how big one person, one door and one house are; the island itself keeps its shape
   const scale = (I, n) => {
     I.n = n
@@ -988,6 +1045,7 @@ precision highp float;void main(){}`,
       { k, k1, u } = between(t, T(I.id).k),
       step = Math.min(stepOf(t), T(I.id).k)
     pick(I, k, k1)
+    if (live) open(I, between(t, T(I.id).k).f)
     I.landV = (I.landV || 0) + 1
     for (const kind of ['Food', 'Services']) {
       const L = I.shops.filter((s) => s.f.k === kind),
@@ -1070,6 +1128,7 @@ precision highp float;void main(){}`,
       U_ = {
         uN: [nF, V.uS.length / 4, V.uR.length / 4, 0],
         uD: 7,
+        uEnd: I.ends,
         uForm: f,
         uRoad: mixv(rgb(K.rd), [1, 1, 1], 0.06),
         uTn: [tn.y0, tn.pitch, tn.rows - 1, tn.half],
@@ -1078,11 +1137,12 @@ precision highp float;void main(){}`,
         uPk2: City.PARKS[1],
       }
     I.plan ||= new GX.Plan(1024, PLAN)
-    I.lastPaint = [U_, facts_(V)]
-    I.plan.paint({ ...U_, uV: [0, 0, 60, 0] }, {})
+    const uMk = I.fair ? I.fair.flatMap((m) => m.paint(I.f)) : [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    I.lastPaint = [U_, facts_(V), { uMk }]
+    I.plan.paint({ ...U_, uV: [0, 0, 60, 0] }, { uMk })
     if (o.win) {
       I.win ||= new GX.Plan(1024, PLAN)
-      I.win.paint({ ...U_, uV: [...o.win, 0] }, {})
+      I.win.paint({ ...U_, uV: [...o.win, 0] }, { uMk })
       I.winB = [o.win[0] * U, o.win[1] * U, o.win[2] * U, 0]
     }
   }
@@ -1090,7 +1150,7 @@ precision highp float;void main(){}`,
     if (!I.lastPaint) return
     I.win ||= new GX.Plan(1024, PLAN)
     onCard(I.lastPaint[1])
-    I.win.paint({ ...I.lastPaint[0], uV: [x, y, h, 0] }, {})
+    I.win.paint({ ...I.lastPaint[0], uV: [x, y, h, 0] }, I.lastPaint[2])
     I.winB = [x * U, y * U, h * U, 0]
   }
 
@@ -1360,8 +1420,31 @@ precision highp float;void main(){}`,
       l = b[0] - b[2]
     return [(l + r) / 2, b[1], (r - l) / 2, b[3]]
   }
+  const stallAt = (I, x, y) => {
+    for (const m of I.fair || []) {
+      const f = m.pick(x, y, { cam: I.cam, f: I.f })
+      if (f) return f
+    }
+    return null
+  }
+  // where a stall is on the map, for the camera
+  const stallSpot = (I, f) => {
+    for (const m of I.fair || []) {
+      const s = m.at(f.id, I.f)
+      if (s) return s
+    }
+    return null
+  }
+  const stallNames = (I, box, c) => {
+    const dt = clamp(now - (I.namedAt ?? now), 0, 0.1)
+    I.namedAt = now
+    c.font = '600 16px "Figtree Variable"'
+    const wide = (t) => c.measureText(t).width + 20
+    return (I.fair || []).flatMap((m) => m.label({ cam: I.cam, f: I.f, box, dt, wide }))
+  }
   function build(I, Q, o) {
     const { snow, far, k, open, lens, home: H_ } = o
+    if (stalls(I, o)) I.shk++
     for (const s of I.shops) {
       if (!s.bays.size) continue
       if ((H_ && over(I, s, H_)) || s.sk >= 1) {
@@ -1759,6 +1842,9 @@ precision highp float;void main(){}`,
     lands,
     land,
     sync,
+    stallAt,
+    stallSpot,
+    stallNames,
     wake,
     ground,
     make,

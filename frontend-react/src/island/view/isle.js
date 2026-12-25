@@ -1492,6 +1492,8 @@ export function bootIsle(onReady) {
           ),
         }
       }
+      const stall = Land.stallSpot(I, z.f)
+      if (stall) return box(stall.x, stall.y, 3.2 * h, 0.3 * h, 0.6)
       if (z.f.k === 'Healthcare') return aim(I, { care: 1 })
       return aim(I, { hall: 1 })
     }
@@ -1962,7 +1964,7 @@ export function bootIsle(onReady) {
       mesh: L.mesh,
       lod: far && !full ? 1 : 0,
       fresh: true,
-      bags: [I.farm, I.still, I.purse, I.cots, I.sky, ...(I.city ? [I.tops_] : [])],
+      bags: [I.farm, ...(I.stands ? [I.stands] : []), I.still, I.purse, I.cots, I.sky, ...(I.city ? [I.tops_] : [])],
       extra: I.city
         ? [
             plants,
@@ -2128,6 +2130,11 @@ export function bootIsle(onReady) {
             )
         }
         name_?.()
+        if (!me)
+          for (const l of Land.stallNames(I, [x0, y0, x1, y1], c)) {
+            if (used.some((u) => Math.abs(u[1] - l.y) < 32 && Math.abs(u[0] - l.x) < 150)) continue
+            plate(c, l.x, l.y, l.text, '#fff1cf', '#33240a', l.a * show_, l.sub)
+          }
         if (one_ && q === 'all')
           for (const z of (I.news || []).slice(-2)) {
             const age = t - z.w
@@ -2491,6 +2498,8 @@ export function bootIsle(onReady) {
       if (!g) return null
       const [X, Y] = g
       if (Math.hypot((X - CARE[0]) / CR[0], (Y - CARE[1]) / CR[1]) < 0.9) return tag({ care: 1, kind: 'care' })
+      const stall = Land.stallAt(I, x, y)
+      if (stall) return tag({ f: stall, kind: 'shop' })
       {
         let d_ = 20,
           S_ = null

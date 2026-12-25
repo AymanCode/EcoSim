@@ -284,6 +284,7 @@ const build = () => {
         for (const [x, y, v] of s.deps) L.push(box(x, y, s.dep.w * v, s.dep.d * v, -Land.degOf(s.f), 'shed', s.slot))
       for (const q of s.silos || []) L.push(disc(q[0], q[1], q[2] / 2 / U, 'silo', s.slot))
     }
+    for (const m of I.fair || []) L.push(...m.solids(I.f))
     for (const [x, y, sx, sy, l, o, w] of I.rails || [])
       L.push(box(x, y, w || 0.1, l * 0.515, Math.atan2(sx, sy), 'fence', o))
     return L

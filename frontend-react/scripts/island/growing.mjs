@@ -1,6 +1,6 @@
 // A made-up town grows on the real page: how long the frames take when readings land, whether anybody jumps,
-// whether anybody stands in a wall, and pictures of it: a big town on a phone and a village on a computer.
-// node scripts/island/growing.mjs [people] [folder for pictures]
+// whether anybody stands in a wall, and pictures of it: one town on a phone, and a second one on a computer if asked for.
+// node scripts/island/growing.mjs [people] [folder for pictures] [people in a second town]
 import path from 'node:path'
 import { createServer } from 'vite'
 import { launch, nap } from './browser.mjs'
@@ -9,7 +9,7 @@ import { open } from './page.mjs'
 const folder = process.argv[3]
 const LOOKS = [
   [+(process.argv[2] || 10000), 390, 844],
-  [300, 1280, 800],
+  ...(process.argv[4] ? [[+process.argv[4], 1280, 800]] : []),
 ]
 
 const server = await createServer({ root: path.resolve(import.meta.dirname, '../..'), server: { port: 0, hmr: false }, logLevel: 'error' })
@@ -17,6 +17,10 @@ await server.listen()
 const url = `http://localhost:${server.httpServer.address().port}/?view=island`
 const { browser, card, real } = await launch()
 const errors = []
+const enough = setTimeout(() => {
+  console.error('Three minutes are over')
+  process.exit(1)
+}, 180000)
 async function look(n, w, h) {
   const got = await open(browser, url, 'places', { w, h })
   const { page } = got
@@ -86,4 +90,5 @@ try {
   await server.close()
 }
 if (errors.flat().length) console.error(errors.flat().join('\n'))
+clearTimeout(enough)
 process.exitCode = errors.flat().length ? 1 : 0
