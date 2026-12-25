@@ -785,7 +785,7 @@ const step_ = (k) => (v) => LVL[k].indexOf(v),
     ],
   ]
 // The rules a town has when nobody changes anything.
-const USUAL = {
+export const USUAL = {
   wage_tax_rate: 0.15,
   profit_tax_rate: 0.2,
   benefit_level: 'neutral',
