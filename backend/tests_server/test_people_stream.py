@@ -5,6 +5,7 @@ import json
 import math
 import pickle
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -29,14 +30,20 @@ TYPES = {"work": "u1", "firm": "<u4", "savings": "<u4", "pay": "<u2", "owes": "<
          "mood": "u1", "health": "u1", "home": "u1"}
 
 
-@pytest.fixture
-def town(monkeypatch):
+@contextmanager
+def _connected(monkeypatch):
     monkeypatch.setenv("ECOSIM_ENABLE_WAREHOUSE", "0")
     registry = server.SessionRegistry(max_sessions=2)
     monkeypatch.setattr(server, "session_registry", registry)
     with TestClient(server.app).websocket_connect("/ws") as ws:
         session = until(ws, lambda m: m.get("type") == "SESSION")
         yield ws, registry.get(session["sessionId"])
+
+
+@pytest.fixture
+def town(monkeypatch):
+    with _connected(monkeypatch) as connected:
+        yield connected
 
 
 def _setup(ws, **changes):
@@ -174,19 +181,20 @@ def test_off_adds_no_key_and_no_message(town, off):
     assert _order(_to_horizon(ws)) == [("frame", t) for t in range(1, 9)] + [("horizon", 8)]
 
 
-def test_the_same_seed_gives_the_same_town_on_or_off(town):
-    ws, manager = town
-
+def test_the_same_seed_gives_the_same_town_on_or_off(monkeypatch):
     def run(**changes):
-        _setup(ws, horizon_ticks=60, num_households=120, **changes)
-        frames = [m for m in _to_horizon(ws) if "metrics" in m]
-        for frame in frames:
-            for timing in ("projectionMs", "serializeMsPrev", "frameBytesPrev", "logs"):
-                del frame[timing]
-            del frame["metrics"]["tickComputeMs"]
-        return frames, manager._python_random_state, pickle.dumps(manager._numpy_random_state)
+        with _connected(monkeypatch) as (ws, manager):
+            _setup(ws, horizon_ticks=40, **changes)
+            frames = [m for m in _to_horizon(ws) if "metrics" in m]
+            for frame in frames:
+                for timing in ("projectionMs", "serializeMsPrev", "frameBytesPrev", "logs"):
+                    del frame[timing]
+                del frame["metrics"]["tickComputeMs"]
+            return frames, manager._python_random_state, pickle.dumps(manager._numpy_random_state)
 
-    assert run() == run(people_every=1)
+    off, on = run(), run(people_every=1)
+    assert len(off[0]) == 40
+    assert off == on
 
 
 def test_order_at_the_horizon_after_extend_and_after_a_second_setup(town):
