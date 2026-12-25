@@ -26,7 +26,7 @@ const PLANS = {
   full: { towns: 1, people: 1000, years: 1 },
   recorded: {},
 }
-// The most that may happen between two frames. Measured on the prototype, with room to spare.
+// The most that may happen between two frames. Estimates for now, until a run on the prototype gives real numbers.
 const LIMIT = {
   step: 1, // how far a person moves; the island is about 100 across
   area: 0.03, // how much of its bank a shop gains or loses
@@ -166,10 +166,11 @@ async function begin({ towns, people, years }, { second = false } = {}) {
   if (towns === 2) await press('secondTown', PRESS.secondTown)
   await press('choosePeople', PRESS.choosePeople, dialog)
   await nap(300)
-  // Not every size is offered for every number of towns: take the asked one, or the nearest smaller one.
-  let size = 0
-  for (const n of [people, 1000, 100]) if (!size && n <= people && (await sees(PRESS.people(n), 300, dialog))) size = n
-  await press(`people ${people}`, PRESS.people(size || people), dialog)
+  // A size the start screen does not offer is handed over when the town starts; the press is the nearest smaller one.
+  if (!(await sees(PRESS.people(people), 300, dialog))) {
+    await ask('people', people)
+    await press('people 100', PRESS.people(100), dialog)
+  } else await press(`people ${people}`, PRESS.people(people), dialog)
   await press('chooseYears', PRESS.chooseYears, dialog)
   await nap(300)
   await press(`years ${years}`, PRESS.years(years), dialog)
@@ -183,7 +184,7 @@ async function begin({ towns, people, years }, { second = false } = {}) {
     await picture('start-another')
     await press('yesStartAnother', PRESS.yesStartAnother)
   }
-  return { old, size }
+  return old
 }
 async function arrive(old, ms = 40000) {
   const id = await until('the new town to open', ms, () => page.evaluate((old) => {
@@ -451,7 +452,7 @@ try {
     })
   } else if (opened) {
     const born = await part('starting a town', async (row, note) => {
-      const { old, size } = await begin(plan)
+      const old = await begin(plan)
       if (args.plan === 'full') {
         await until('the server to be full', 15000, async () => SAYS.full.test(await shownText()))
         await picture('server-full')
@@ -464,8 +465,7 @@ try {
       id = await arrive(old)
       const s = await state(id)
       note('waited for the town', `${((Date.now() - t0) / 1000).toFixed(1)} s`)
-      row('people', s.n, size, s.n === size)
-      if (size !== plan.people) note('people', `${plan.people} are not offered, so ${size}`)
+      row('people', s.n, plan.people, s.n === plan.people)
       row('length', `${s.horizon} weeks`, plan.years * 52, s.horizon === plan.years * 52)
       row('connections', wire.sockets, plan.towns, args.plan === 'full' || wire.sockets === plan.towns)
       await picture('town')
@@ -492,7 +492,7 @@ try {
         await part('a second town', async (row) => {
           await view('places')
           await nap(600)
-          const next = await arrive((await begin({ towns: 1, people: 100, years: 1 }, { second: true })).old)
+          const next = await arrive(await begin({ towns: 1, people: 100, years: 1 }, { second: true }))
           row('another town opened', next, `not ${id}`, next !== id)
           await until('its weeks', 20000, async () => (await state(next)).t > 14)
           row('it runs', `week ${(await state(next)).week}`, 'moving', true)

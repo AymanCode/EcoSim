@@ -1,5 +1,6 @@
 // With ?check in the address, everything the files share can be read from the console: window.__island.
 import * as codes from '../codes.js'
+import { session } from '../game.js'
 import Geo from '../land/geo.js'
 import * as cards from './cards.js'
 import * as city from './city.js'
@@ -22,6 +23,7 @@ import * as towns from './towns.js'
 
 const FILES = [
   codes,
+  { session },
   { Geo },
   towns,
   recorded,

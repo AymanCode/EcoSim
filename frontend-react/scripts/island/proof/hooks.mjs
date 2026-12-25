@@ -86,8 +86,17 @@ export function install() {
   // a number for a list of numbers, to see whether anything in it changed
   const mark = (h, v) => Math.imul(h ^ Math.round(v * 1000), 16777619) >>> 0
 
+  const session = look('session')
   const proof = {
     clock,
+    // The next town is started with this many people, whatever size was pressed: 500 each is not on the start screen.
+    people(n) {
+      const start = session.start
+      session.start = (plan) => {
+        session.start = start
+        return start({ ...plan, households: n })
+      }
+    },
     here: () => location.hash.slice(1).split('-')[0],
     state(id) {
       const Z = town(id), t = clock.t, k = reading(id, t)
