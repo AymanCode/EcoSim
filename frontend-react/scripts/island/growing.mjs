@@ -33,7 +33,7 @@ function busiest({ nodes, samples, startTime, endTime }, frames) {
     own[name(by.get(id))] = (own[name(by.get(id))] || 0) + each
     for (const one of new Set((function* () { for (let x = id; x; x = up.get(x)) yield name(by.get(x)) })())) all[one] = (all[one] || 0) + each
   }
-  const top = (o) => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, 30).map(([k, v]) => `${v.toFixed(2)} ${k}`).join('\n')
+  const top = (o) => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, 16).map(([k, v]) => `${v.toFixed(2)} ${k}`).join('\n')
   return `with what they call\n${top(all)}\non their own\n${top(own)}`
 }
 async function look(n, w, h) {
@@ -65,7 +65,7 @@ async function look(n, w, h) {
     const leaps = {}
     let seen = 0
     let last = performance.now()
-    const was = I.folk.map((p) => [p.x, p.y])
+    const was = I.folk.map((p) => [p.x, p.y, p.size])
     const doing = I.folk.map((p) => p.st)
     const next = () => new Promise((done) => requestAnimationFrame(done))
     const frame = async (into) => {
@@ -74,7 +74,7 @@ async function look(n, w, h) {
       into.push(t - last)
       last = t
       I.folk.forEach((p, i) => {
-        if (p.size > 0.3 && Math.hypot(p.x - was[i][0], p.y - was[i][1]) > 2.5) {
+        if (p.size > 0.3 && was[i][2] > 0.3 && Math.hypot(p.x - was[i][0], p.y - was[i][1]) > 2.5) {
           jumps++
           const how = `${doing[i]} to ${p.st}, size ${p.size.toFixed(1)}, reading ${I.k}`
           leaps[how] = (leaps[how] || 0) + 1
@@ -90,6 +90,7 @@ async function look(n, w, h) {
         }
         was[i][0] = p.x
         was[i][1] = p.y
+        was[i][2] = p.size
       })
     }
     for (let i = 0; i < 90; i++) await frame(F)
@@ -106,7 +107,7 @@ async function look(n, w, h) {
     }
     const c = {}
     for (const p of I.folk) c[p.st] = (c[p.st] || 0) + 1
-    return { quiet: sum(F), landing: sum(landed), jumps, leaps, walls, inside, seen, people: I.folk.length, doing: c, sand: I.sand.length, beds: I.beds.length, k: I.k, todo: I.todo }
+    return { quiet: sum(F), landing: sum(landed), jumps, leaps, walls, inside, seen, people: I.folk.length, doing: c, sand: I.sand.length, beds: I.beds.length, k: I.k, todo: I.todo, tall: +I.tall.toFixed(1) }
   })
   const { profile } = await cdp.send('Profiler.stop')
   if (folder) await page.screenshot({ path: path.join(folder, `${n}-${w}-later.png`) })

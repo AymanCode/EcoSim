@@ -598,6 +598,7 @@ const build = () => {
         trip: 0,
         new_: 0,
         path: null,
+        sill: null,
         enter: undefined,
         room: null,
         off: null,
@@ -1142,6 +1143,26 @@ const build = () => {
     })
     return 'h' + h
   }
+  // A shop may shift a little when its land changes. Whoever is in its doorway just then moves along with it.
+  const hold = (I, p, room) => {
+    const s = room[0] === 'S' ? I.by[room[1]] : null
+    p.sill = s && { s, x: s.bx, y: s.by }
+  }
+  const along = (p) => {
+    const { s, x, y } = p.sill,
+      a = s.bx - x,
+      b = s.by - y
+    if (!a && !b) return
+    p.sill.x = s.bx
+    p.sill.y = s.by
+    p.x += a
+    p.y += b
+    p.path = p.path.map((w, i) => (i < p.ghost ? [w[0] + a, w[1] + b, w[2]] : w))
+    if (p.enter) {
+      p.tx += a
+      p.ty += b
+    }
+  }
   function send(I, p, x, y, way, then) {
     const from = p.st,
       room = p.room
@@ -1159,6 +1180,7 @@ const build = () => {
         p.up = q[2]
         p.path = D.slice(0, -1).reverse()
         p.ghost = p.path.length
+        hold(I, p, room)
       }
     }
     p.tx = x
@@ -1681,6 +1703,10 @@ const build = () => {
     } else if (p.size < 1 && p.st !== 'home' && p.st !== 'in') p.size = Math.min(1, p.size + dt * 5)
     if (p.st === 'go') {
       const real = !I.calm && !!I.solid
+      if (p.sill) {
+        if (p.ghost && p.path) along(p)
+        else p.sill = null
+      }
       let dx = p.tx - p.x,
         dy = p.ty - p.y,
         d = Math.hypot(dx, dy),
@@ -1932,6 +1958,7 @@ const build = () => {
           p.enter = room
           p.path = D.slice(1)
           p.ghost = p.path.length
+          hold(I, p, room)
           const e = D[D.length - 1]
           p.tx = e[0]
           p.ty = e[1]
@@ -2165,13 +2192,13 @@ const build = () => {
   }
   // thousands at once: whoever is off the screen moves on in longer strides, less often, and so do people too small to tell
   function tides(I, dt, S, lim) {
-    const near_ = I.tall > 26 ? 1 : I.tall > 11 ? 2 : I.tall > 6 ? 3 : 4,
+    const near_ = I.tall > 26 ? 1 : I.tall > 11 ? 2 : I.tall > 6 ? 3 : I.tall > 4.5 ? 4 : 6,
       f = I.frame
     for (let i = 0, n = Math.min(lim, S.length); i < n; i++) {
       const p = S[i]
       if (p.fade === 2 && now - I.born < 0.15 + ((i * 37) % 101) / 72) continue
       const t = (p.dl = (p.dl || 0) + dt),
-        z = p.on || p.fade ? near_ : 8
+        z = p.on || p.fade ? (p.ride ? Math.min(3, near_) : near_) : 8
       if ((i + f) % z) continue
       p.dl = 0
       live(I, p, Math.min(t, 0.3))
