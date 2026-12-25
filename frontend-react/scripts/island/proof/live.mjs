@@ -498,7 +498,7 @@ try {
   row('browser', 'graphics card', card, 'a real one', !/swiftshader|llvmpipe|basic render|warp|none/i.test(card))
   let id = null, then = null
   const opened = await part('places', async () => {
-    await page.goto(address(args.url), { waitUntil: 'load' })
+    await page.goto(address(args.url), { waitUntil: 'load', timeout: 30000 })
     await ready()
     await nap(900)
     await picture('places')
