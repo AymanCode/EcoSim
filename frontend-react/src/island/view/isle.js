@@ -2724,7 +2724,7 @@ export function bootIsle(onReady) {
           L_ = [
             {
               x: nw ? clamp(nw[0] - 60, s.x0 + 16, s.x1 - 130) : Math.max(s.x0 + 16, z.ax - r),
-              y: nw ? Math.max(s.y0 + 2, nw[1] - 34) : Math.max(s.y0 + 2, z.ay - r * 0.84),
+              y: nw ? Math.max(s.y0 + 2, nw[1] - 34) : Math.max(s.y0 + 2, z.ay - r * 0.84 - 16),
               w: 120,
               cls: 'bank',
               html: '<span style="color:var(--ink)">Food shops</span>',
