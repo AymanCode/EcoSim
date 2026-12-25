@@ -69,6 +69,17 @@ const press = name => fireEvent.click(screen.getByRole('button', { name }))
 const town = { name: 'Halden' }
 
 describe('the panel', () => {
+  it('says beside a rule when it starts and since when it holds', () => {
+    const note = () => document.querySelector('[data-rule=minimum_wage_policy] .ru-note.ru-open')?.textContent
+    const props = { town: { name: 'Pellam', n: 100 }, onApply: () => {} }, high = { minimum_wage_policy: 'high' }
+    const { rerender } = render(<Rules {...props} rules={DEFAULT_POLICY} pending={null} />)
+    expect(note()).toBeUndefined()
+    rerender(<Rules {...props} rules={DEFAULT_POLICY} pending={{ changes: high, error: null }} />)
+    expect(note()).toBe('Starts next week')
+    rerender(<Rules {...props} rules={{ ...DEFAULT_POLICY, ...high }} pending={null} notes={{ minimum_wage_policy: 'Since week 8' }} />)
+    expect(note()).toBe('Since week 8')
+  })
+
   it('sends only what differs', () => {
     const onApply = vi.fn()
     render(<Rules town={town} rules={DEFAULT_POLICY} pending={null} onApply={onApply} />)

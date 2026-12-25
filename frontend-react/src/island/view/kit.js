@@ -188,7 +188,7 @@ export const lensSay = (id, t) => {
         : `<b>$${Math.round(g.sh[k] * 100)}</b>of every $100 ${spent(g)} is the most any shop gets`
   }
   if (q === 'mood')
-    return `<b>${Math.round(avg(id, 'mood', t))}</b>of 100 mood. ${((n) => `${said(id, n)} ${said(id, n) === '1' ? 'person feels' : 'people feel'} low`)(lowN(id, t))}`
+    return `<b>${Math.round(avg(id, 'mood', t))}</b>out of 100 is the mood here. ${((n) => `${n ? said(id, n) : 'Nobody'} ${n ? (said(id, n) === '1' ? 'person feels' : 'people feel') : 'feels'} low`)(lowN(id, t))}`
   return ''
 }
 // People whose mood is under 40, among the ones on the page.

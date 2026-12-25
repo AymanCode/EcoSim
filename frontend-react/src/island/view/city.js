@@ -955,7 +955,8 @@ precision highp float;void main(){}`,
     }
     return [Math.cos(a) * r, Math.sin(a) * r]
   }
-  function sea(I, B, t) {
+  // `aside` takes a spot at sea and gives the one a small boat may use, clear of the words on the water
+  function sea(I, B, t, aside = (p) => p) {
     const c = I.city || 0,
       st = I.st,
       z = c ? clamp(I.p / 0.194, 0.4, 1) * 0.62 : clamp((I.landK || 1) * 1.05, 0.45, 1),
@@ -971,8 +972,8 @@ precision highp float;void main(){}`,
             (t * (c ? 0.011 + n * 0.0012 : 0.03 - n * 0.004) + ((Math.floor(i / N) + (c ? 0.13 * n : 0)) / m) * TAU) +
           (c ? dir * n * 2.4 : [-1, -2.2, -1.5][n]),
         k = c ? 1.2 + n * 0.075 : 1.36 + n * 0.14,
-        [x, y] = lane(st, n, a, k, gap),
-        [u, v] = lane(st, n, a + dir * 0.02, k, gap),
+        [x, y] = aside(lane(st, n, a, k, gap)),
+        [u, v] = aside(lane(st, n, a + dir * 0.02, k, gap)),
         l = Math.hypot(u - x, v - y) || 1,
         dx = (u - x) / l,
         dy = (v - y) / l,
