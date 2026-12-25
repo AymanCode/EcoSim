@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { LOOKING, NOT_WORKING, NO_HOME, UNABLE } from '../../codes.js'
-import { growingTown, openStage } from './stage.js'
+import { growingTown } from './growing.js'
+import { openStage } from './stage.js'
 
 const role = (town, i, k) => {
   const j = town.folk.J[i * town.steps + k]
@@ -17,6 +18,7 @@ describe('the people of a growing town', () => {
   }, 60000)
   afterAll(() => stage?.close())
 
+  // a new reading comes in
   const land = (k) => {
     run.upTo(k)
     stage.towns.grew(run.town.id)
@@ -34,7 +36,7 @@ describe('the people of a growing town', () => {
     for (let k = town.k + 1; k <= Math.min(end, 14); k++) {
       const was = I.folk.map((p) => [p.x, p.y])
       land(k)
-      stage.clock().t = town.live
+      stage.catchUp(town)
       stage.pass(1.5, () => {
         I.folk.forEach((p, i) => {
           const d = Math.hypot(p.x - was[i][0], p.y - was[i][1])
@@ -67,7 +69,7 @@ describe('the people of a growing town', () => {
     put(0, 200, LOOKING, NO_HOME)
     put(200, 280, UNABLE, 0)
     land(k)
-    stage.clock().t = town.live
+    stage.catchUp(town)
     stage.pass(6)
     expect(I.sand.length).toBeGreaterThanOrEqual(200 - I.queue)
     seats.forEach((s, i) => expect([I.sand[i][0], I.sand[i][1]]).toEqual(s))
@@ -86,7 +88,9 @@ test('in a city word goes round over several frames, and everybody hears', async
   const k = run.town.k + 1
   run.upTo(k)
   stage.towns.grew('big')
-  stage.clock().t = run.town.live
+  stage.catchUp(run.town)
+  stage.pass(1 / 30)
+  expect(I.todo).toBeGreaterThan(0)
   stage.pass(3)
   expect(I.todo).toBe(0)
   I.folk.forEach((p, i) => expect(p.key).toBe(role(run.town, i, k)))
