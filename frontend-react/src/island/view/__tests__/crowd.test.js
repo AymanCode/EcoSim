@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 import { LOOKING, NOT_WORKING, NO_HOME, UNABLE } from '../../codes.js'
-import { growingTown, openStage } from './stage.js'
+import { growingTown } from './growing.js'
+import { openStage } from './stage.js'
 
 const role = (town, i, k) => {
   const j = town.folk.J[i * town.steps + k]
@@ -17,6 +18,7 @@ describe('the people of a growing town', () => {
   }, 60000)
   afterAll(() => stage?.close())
 
+  // a new reading comes in
   const land = (k) => {
     run.upTo(k)
     stage.towns.grew(run.town.id)
@@ -87,6 +89,8 @@ test('in a city word goes round over several frames, and everybody hears', async
   run.upTo(k)
   stage.towns.grew('big')
   stage.clock().t = run.town.live
+  stage.pass(1 / 30)
+  expect(I.todo).toBeGreaterThan(0)
   stage.pass(3)
   expect(I.todo).toBe(0)
   I.folk.forEach((p, i) => expect(p.key).toBe(role(run.town, i, k)))
