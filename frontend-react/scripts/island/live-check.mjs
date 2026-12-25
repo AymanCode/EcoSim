@@ -56,8 +56,7 @@ const run = await new Promise((resolve, reject) => {
       }
       if (now.state === 'done') {
         clearTimeout(late)
-        // The land of the last weeks is still being worked out: look once it is in.
-        setTimeout(() => resolve(now), 2000)
+        resolve(now)
       } else {
         now.shown(Math.max(0, live))
       }
