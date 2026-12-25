@@ -1,5 +1,7 @@
 // People as small solid figures. One shape, bent at hip, knee, shoulder, elbow and neck by the graphics card, so a crowd of thousands costs one drawing.
 // Feet are planted: a foot on the ground stays where it is until it is lifted, because each step is worked out from the ground covered.
+import { NOT_WORKING } from '../codes.js'
+import { SEC_ } from './everyone.js'
 import { Folk } from './folk.js'
 import { GX } from './gl.js'
 import { clamp, lerp } from './core.js'
@@ -960,6 +962,14 @@ void main(){vec3 w,n;pose(w,n);gl_Position=uVP*vec4(w,1.);}`
     }
   }
   // The clothes and colours of one person, the same for all five years apart from grey hair and what the job adds.
+  const trade = (code, firms) => (code < NOT_WORKING ? SEC_[firms[code].k] : ''),
+    // changes only when dress() would give this person something else to wear
+    wears = (age, k, code, health, firms) =>
+      Math.round(clamp((age + k / 13 - 44) / 16, 0, 1) * 8) * 64 +
+      (age + k / 13 > 52 ? 32 : 0) +
+      (age + k / 13 > 44.8 ? 16 : 0) +
+      (health === 1 ? 8 : 0) +
+      ' fshcp'.indexOf(trade(code, firms) || ' ')
   const HAIRS = ['crop', 'sweep', 'bob', 'long', 'bun', 'curl', 'ring'],
     dress = (h, k, C, i, carry = 0) => {
       const L = Folk.look(h),
@@ -976,7 +986,7 @@ void main(){vec3 w,n;pose(w,n);gl_Position=uVP*vec4(w,1.);}`
           c[o + a + 3] = w
         },
         R = (n) => rnd(h.id * 3.7 + n * 5.1),
-        sec = h.s[k] === 'w' ? h.sec[k] : '',
+        sec = trade(h.J[k], h.P.firms),
         fem = R(1) < 0.5
       let hs = fem ? [2, 3, 4, 5, 2, 3][Math.floor(R(2) * 6)] : [0, 1, 0, 5, 1, 0][Math.floor(R(2) * 6)]
       if (!fem && age > 52 && R(3) < 0.5) hs = 6
@@ -1020,6 +1030,7 @@ void main(){vec3 w,n;pose(w,n);gl_Position=uVP*vec4(w,1.);}`
   return {
     Crowd,
     dress,
+    wears,
     BIT,
     boot,
     get tris() {

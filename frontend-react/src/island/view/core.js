@@ -40,9 +40,9 @@ export const stepF = (t) => Math.max(0, (t + 1) / PEOPLE_EVERY)
 // How many people the island shows, 0 for everyone in the town. A bigger town is the same one several times over, a smaller one is a part of it.
 export let size = 0
 export const setSize = (n) => (size = n)
-export const grow = (id) => (route.v === 'place' && size > T(id).hh.length ? size / T(id).hh.length : 1)
+export const grow = (id) => (route.v === 'place' && T(id).recorded && size > T(id).hh.length ? size / T(id).hh.length : 1)
 export const folkOf = (id) =>
-  route.v === 'place' && size && size < T(id).hh.length ? T(id).hh.slice(0, size) : T(id).hh
+  route.v === 'place' && T(id).recorded && size && size < T(id).hh.length ? T(id).hh.slice(0, size) : T(id).hh
 export const wk = (id, key, t) => {
   const a = T(id).w[key],
     i = Math.floor(t),
