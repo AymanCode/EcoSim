@@ -964,8 +964,18 @@ precision highp float;void main(){}`,
       for (const m of I.fair) m.place(tn.k, tn.firms, tn.sites)
     }
     I.f = f
+    I.stallOf ||= (id) => doorsOf(I).get(id)
     for (const m of I.fair) I.bank[m.bank] = m.trim(I.room[m.bank], f)
     I.ends = [edgeOf(I.bank.Food), I.room.Services === I.bank.Services && tn.n < 2000 ? 1e3 : edgeOf(I.bank.Services)]
+  }
+  // where to buy and to work at each stall, worked out again only when the stalls have changed
+  const doorsOf = (I) => {
+    const key = I.fairHs + I.fair.map((m) => m.key(I.f)).join()
+    if (I.doorKey !== key) {
+      I.doorKey = key
+      I.doors = new Map(I.fair.flatMap((m) => m.doors(I.f)).map((d) => [d.id, d]))
+    }
+    return I.doors
   }
   // the stalls, drawn again only when one of them changes
   function stalls(I, o) {
@@ -973,7 +983,7 @@ precision highp float;void main(){}`,
     const key = [I.fair.map((m) => m.key(I.f)).join(), I.hs, o.snow, o.far, o.lens, o.k].join('|')
     if (I.fairKey === key) return false
     I.fairKey = key
-    const Q = (I.pitch ||= new GX.Bag()).clear()
+    const Q = (I.stands ||= new GX.Bag()).clear()
     for (const m of I.fair)
       m.draw(Q, I.f, {
         brand: (f) => P_.brand(I.id, f),

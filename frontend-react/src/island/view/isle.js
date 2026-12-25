@@ -1944,7 +1944,7 @@ export function bootIsle(onReady) {
       mesh: L.mesh,
       lod: far && !full ? 1 : 0,
       fresh: true,
-      bags: [I.farm, ...(I.pitch ? [I.pitch] : []), I.still, I.purse, I.cots, I.sky, ...(I.city ? [I.tops_] : [])],
+      bags: [I.farm, ...(I.stands ? [I.stands] : []), I.still, I.purse, I.cots, I.sky, ...(I.city ? [I.tops_] : [])],
       extra: I.city
         ? [
             plants,
