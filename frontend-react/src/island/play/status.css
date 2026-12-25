@@ -1,0 +1,223 @@
+/* The message about the run, along the bottom edge above the dock. Set --play-bottom to the dock's height.
+   Colours and type are the island's own (view/base.css, view/island.css). */
+.island.play-status {
+  position: fixed;
+  inset: auto 0 var(--play-bottom, 0px);
+  z-index: 5;
+  overflow: hidden;
+  pointer-events: none;
+  color: var(--ink, #fdf8ea);
+  font: 400 17px/1.3 var(--f, Figtree), system-ui, sans-serif;
+}
+.island.play-status .band {
+  position: relative;
+  display: grid;
+  gap: 14px;
+  padding: 16px var(--pad, 16px) max(14px, env(safe-area-inset-bottom));
+  background: var(--panel, #0f3743);
+  border-top: 3px solid var(--acc, #f7cf6b);
+  transform: translateY(100%);
+  transition: transform 0.24s cubic-bezier(0.4, 0, 1, 1);
+}
+.island.play-status[data-open] .band {
+  pointer-events: auto;
+  transform: none;
+  transition: transform 0.38s var(--ease, cubic-bezier(0.23, 1, 0.32, 1));
+}
+@starting-style {
+  .island.play-status[data-open] .band {
+    transform: translateY(100%);
+  }
+}
+.island.play-status .say {
+  animation: play-say 0.22s ease-out;
+}
+@keyframes play-say {
+  from {
+    opacity: 0;
+  }
+}
+.island.play-status p {
+  margin: 0;
+  padding-right: 40px;
+  text-wrap: pretty;
+}
+.island.play-status p b {
+  display: block;
+  font: var(--tw, 600) 26px/1.1 var(--tf, 'Bricolage Grotesque', 'Bricolage Grotesque Variable'), system-ui, sans-serif;
+  letter-spacing: -0.02em;
+  margin-bottom: 3px;
+}
+
+/* the weeks */
+.island.play-status .weeks {
+  display: flex;
+  height: 40px;
+  margin-top: 10px;
+}
+.island.play-status .span {
+  position: relative;
+  flex: 1;
+}
+.island.play-status .span::before,
+.island.play-status .next::before {
+  content: '';
+  position: absolute;
+  inset: 6px 0 auto;
+  border-top: 4px dotted #6f9ba4;
+}
+.island.play-status .weeks i {
+  position: absolute;
+  display: block;
+}
+.island.play-status .lived {
+  top: 6px;
+  left: 0;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--acc, #f7cf6b);
+}
+.island.play-status .year {
+  top: 1px;
+  width: 4px;
+  height: 14px;
+  margin-left: -4px;
+  border-radius: 1px;
+  background: #6f9ba4;
+}
+.island.play-status .year.on {
+  background: var(--acc, #f7cf6b);
+}
+.island.play-status .stop {
+  top: 0;
+  width: 5px;
+  height: 16px;
+  margin-left: -2px;
+  border-radius: 1px;
+  background: var(--bad, #ffab97);
+}
+.island.play-status .at {
+  position: absolute;
+  top: 19px;
+  font-size: 16px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+.island.play-status .walker {
+  top: 2px;
+  left: 0;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--acc, #f7cf6b);
+  animation: play-walk 1.5s ease-in-out infinite alternate;
+}
+@keyframes play-walk {
+  to {
+    left: calc(100% - 12px);
+  }
+}
+.island.play-status .next {
+  position: relative;
+  flex: 0 0 22%;
+}
+.island.play-status .next i {
+  top: 6px;
+  left: 0;
+  width: 100%;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--acc, #f7cf6b);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.4s var(--ease, cubic-bezier(0.23, 1, 0.32, 1));
+}
+.island.play-status .adding .next i {
+  transform: none;
+}
+
+/* what to do about it */
+.island.play-status .acts {
+  display: grid;
+  grid-auto-columns: 1fr;
+  gap: 10px;
+}
+.island.play-status button {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.island.play-status .act {
+  min-height: 48px;
+  padding: 8px 20px;
+  border-radius: var(--r, 8px);
+  background: var(--acc, #f7cf6b);
+  color: var(--on, #2a2005);
+  font-weight: 600;
+}
+.island.play-status .act.minor {
+  background: none;
+  box-shadow: inset 0 0 0 2px #6f9ba4;
+  color: var(--ink, #fdf8ea);
+}
+.island.play-status .act:disabled {
+  cursor: default;
+}
+.island.play-status button:active:not(:disabled) {
+  scale: 0.97;
+}
+.island.play-status button:focus-visible {
+  outline: 3px solid var(--ink, #fdf8ea);
+  outline-offset: 2px;
+}
+.island.play-status .shut {
+  position: absolute;
+  top: 6px;
+  right: calc(var(--pad, 16px) - 12px);
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+}
+@media (min-width: 900px) {
+  .island.play-status .band {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 40px;
+    align-items: center;
+    padding: 20px calc(var(--pad, 40px) + 56px) 20px var(--pad, 40px);
+  }
+  .island.play-status .say {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+    gap: 40px;
+    align-items: center;
+  }
+  .island.play-status p {
+    padding: 0;
+    font-size: 18px;
+  }
+  .island.play-status .say p:only-child {
+    grid-column: 1 / -1;
+  }
+  .island.play-status .weeks {
+    margin: 0;
+  }
+  .island.play-status .acts {
+    grid-auto-flow: column;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .island.play-status .band,
+  .island.play-status[data-open] .band,
+  .island.play-status .next i {
+    transition-duration: 0.01s;
+  }
+  .island.play-status .say,
+  .island.play-status .walker {
+    animation: none;
+  }
+}

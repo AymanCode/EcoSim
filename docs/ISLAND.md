@@ -46,7 +46,8 @@ town = {
 ```
 
 A live town keeps the same arrays and pushes onto them. Arrays for people are made once, at full length for the
-horizon, so positions never move.
+horizon, so positions never move while a run goes on. Adding weeks to a run gives it a larger `steps` and new, longer
+arrays with everything copied over, so read `town.steps` and `town.folk` each time and never keep them.
 
 `firms`: `n` name, `k` sector (`Food`, `Housing`, `Services`, `Healthcare`, `PublicWorks`), `b` 1 for the town's own
 co-ops, `from_` the first reading it appears in. The other arrays start at `from_`: staff, cash, sales that week,
@@ -76,7 +77,7 @@ A firm is only ever added at the end of the list, because people point at it by 
 | `rent` | `(P.rent.current_paid + P.rent.arrears_paid) / N` |
 | `card` | `P.fiscal.food_credit.issued / N`, 0 without a program |
 | `out` `work` `ill` | Per 100 people: looking for work (of those able to work), working, unable to work |
-| `late` | People who owe at least a dollar of rent |
+| `late` | People who owe at least a dollar of rent, the ones with `BEHIND_ON_RENT` set |
 | `mid` `lo` `hi` `top` `bot` | Savings: middle, poorest tenth, richest tenth, share held by the richest tenth and the poorer half |
 
 The last three rows come from the people readings. Weeks between two readings are drawn on a straight line.
@@ -105,7 +106,7 @@ Each column is base64 of a little-endian array in the order of `ids`:
 | `savings` | uint32 | Whole dollars, never below 0 |
 | `pay`, `owes`, `rent` | uint16 | Whole dollars. `owes` is rounded up after taking off a cent |
 | `mood`, `health` | uint8 | 0 to 100 |
-| `home` | uint8 | 1 no secure home, 2 owns it, 4 behind on rent |
+| `home` | uint8 | 1 no secure home, 2 owns it and has no landlord, 4 owes at least a dollar of rent |
 
 It never touches the economy or its random numbers: the same seed gives the same town with it on or off.
 

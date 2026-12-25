@@ -110,14 +110,14 @@ run.towns.forEach((town, at) => {
 
   const figures = people.map(message => {
     const { curated } = frames[message.tick - 1]
-    const [work, savings, owes] = ['work', 'savings', 'owes'].map(name => column(message, name))
+    const [work, savings, home] = ['work', 'savings', 'home'].map(name => column(message, name))
     const rich = savings.slice().sort((a, b) => a - b)
     const total = list => list.reduce((a, b) => a + b, 0)
     const count = kind => work.filter(code => code === kind).length
     return {
       tick: message.tick,
       out: curated.peopleOutOfWorkPer100, work: (100 * count(0)) / n, ill: (100 * count(2)) / n,
-      late: owes.filter(Boolean).length, mid: rich[Math.floor(n / 2)], lo: rich[Math.floor(n / 10)], hi: rich[Math.floor((n * 9) / 10)],
+      late: home.filter(bits => bits & 4).length, mid: rich[Math.floor(n / 2)], lo: rich[Math.floor(n / 10)], hi: rich[Math.floor((n * 9) / 10)],
       top: (100 * total(rich.slice(-Math.floor(n / 10)))) / total(rich), bot: (100 * total(rich.slice(0, Math.floor(n / 2)))) / total(rich),
     }
   })

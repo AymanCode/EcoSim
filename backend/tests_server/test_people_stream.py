@@ -128,7 +128,11 @@ def test_columns_decode_to_the_households(town, sequence):
         assert row["pay"] == (round(h.wage) if h.employer_id is not None else 0)
         assert row["owes"] == owes and row["rent"] == round(h.monthly_rent)
         assert row["mood"] == round(h.happiness * 100) and row["health"] == round(h.health * 100)
-        assert row["home"] == (not subject["housingSecurity"]) + 2 * h.owns_housing + 4 * (owes > 0)
+        assert row["home"] == (
+            (not subject["housingSecurity"])
+            + 2 * (h.owns_housing and h.renting_from_firm_id is None)
+            + 4 * (h.rent_arrears >= 1.0)
+        )
     assert len(set(columns["savings"].tolist())) > 1
 
 
@@ -141,21 +145,23 @@ def test_packing_edge_cases():
         3: _person(employer_id=70_000, can_work=False, wage=70_000.0, monthly_rent=70_000.0, rent_arrears=70_000.0,
                    cash_balance=1e12, happiness=1.2, health=-0.1, owns_housing=True),
         4: _person(can_work=False, met_housing_need=True, bank_deposit=-50.0, cash_balance=7.0),
+        # A tenant: the simulator sets owns_housing for them too.
+        5: _person(owns_housing=True, renting_from_firm_id=9, rent_arrears=1.0),
     }
     with use_config(config):
-        columns = people_columns([1, 2, 99, 3, 4], people)
-        everyone = people_columns([1, 2, 3, 4], people)
+        columns = people_columns([1, 2, 99, 3, 4, 5], people)
+        everyone = people_columns([1, 2, 3, 4, 5], people)
         nobody = people_columns([], {})
     assert {name: values.tolist() for name, values in columns.items()} == {
-        "work": [1, 1, 3, 0, 2],
-        "firm": [0, 0, 0, 70_000, 0],
-        "savings": [0, 30, 0, 2**32 - 1, 7],
-        "pay": [0, 0, 0, 65_535, 0],
-        "owes": [0, 1, 0, 65_535, 0],
-        "rent": [0, 0, 0, 65_535, 0],
-        "mood": [50, 50, 0, 100, 50],
-        "health": [50, 50, 0, 0, 50],
-        "home": [1, 4, 0, 6, 0],
+        "work": [1, 1, 3, 0, 2, 1],
+        "firm": [0, 0, 0, 70_000, 0, 0],
+        "savings": [0, 30, 0, 2**32 - 1, 7, 0],
+        "pay": [0, 0, 0, 65_535, 0, 0],
+        "owes": [0, 1, 0, 65_535, 0, 1],
+        "rent": [0, 0, 0, 65_535, 0, 0],
+        "mood": [50, 50, 0, 100, 50, 50],
+        "health": [50, 50, 0, 0, 50, 50],
+        "home": [1, 0, 0, 6, 0, 4],
     }
     for name, kind in TYPES.items():
         assert columns[name].dtype == everyone[name].dtype == nobody[name].dtype == np.dtype(kind)
