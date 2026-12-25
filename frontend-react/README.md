@@ -51,7 +51,7 @@ Keep each file under 3 MB; if one is larger, lower `--households` to 300.
 
 ## Island Towns
 
-`/?view=island` plays the recorded towns in `public/island/` with no backend. Your own towns need the backend from the steps above. Start one or two, with up to 10,000 people shared between them, for 1 to 10 years, and change their rules while they run. Leaders are recorded for now, so only recorded towns can have one.
+`/?view=island` plays the recorded towns in `public/island/` with no backend. Your own towns need the backend from the steps above. Start one or two, with up to 10,000 people shared between them, for 1, 2, 5 or 10 years, and change their rules while they run. Leaders are recorded for now, so only recorded towns can have one.
 
 ## Checks
 
@@ -86,9 +86,9 @@ It is not wired into CI. It prints a plain list of results; a failing run leaves
 Run these from `frontend-react/`:
 
 ```bash
-node scripts/island/check.mjs            # checks for the island view
-node scripts/island/made-up-server.mjs   # stands in for the backend, with made-up towns
-node scripts/island/proof/live.mjs       # checks live towns
+node scripts/island/check.mjs all --url "http://localhost:5173/?view=island"   # walls, doors, taps, pictures and speed of a running app
+node scripts/island/proof/start.mjs --plan one   # starts the app and the backend, then checks a live town
+node scripts/island/made-up-server.mjs           # stands in for the backend, with made-up towns
 npx playwright test e2e/island           # browser specs
 ```
 
