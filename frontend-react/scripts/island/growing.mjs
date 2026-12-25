@@ -1,21 +1,23 @@
 // A made-up town grows on the real page: how long the frames take when readings land, whether anybody jumps,
-// and pictures of it. node scripts/island/growing.mjs [people] [folder for pictures] [width] [height]
+// whether anybody stands in a wall, and pictures of it: a big town on a phone and a village on a computer.
+// node scripts/island/growing.mjs [people] [folder for pictures]
 import path from 'node:path'
 import { createServer } from 'vite'
 import { launch, nap } from './browser.mjs'
 import { open } from './page.mjs'
 
-const n = +(process.argv[2] || 10000)
 const folder = process.argv[3]
-const w = +(process.argv[4] || 390)
-const h = +(process.argv[5] || 844)
+const LOOKS = [
+  [+(process.argv[2] || 10000), 390, 844],
+  [300, 1280, 800],
+]
 
 const server = await createServer({ root: path.resolve(import.meta.dirname, '../..'), server: { port: 0, hmr: false }, logLevel: 'error' })
 await server.listen()
 const url = `http://localhost:${server.httpServer.address().port}/?view=island`
 const { browser, card, real } = await launch()
 const errors = []
-try {
+async function look(n, w, h) {
   const got = await open(browser, url, 'places', { w, h })
   const { page } = got
   errors.push(got.errors)
@@ -30,12 +32,14 @@ try {
   await nap(4000)
   if (folder) await page.screenshot({ path: path.join(folder, `${n}-${w}-first.png`) })
   const out = await page.evaluate(async () => {
-    const { isl, clock, T } = window.__chk
+    const { isl, clock, T, Solid } = window.__chk
     const I = isl.mine
     const run = window.__run
     const F = []
     const landed = []
     let jumps = 0
+    let walls = 0
+    let seen = 0
     let last = performance.now()
     const was = I.folk.map((p) => [p.x, p.y])
     const next = () => new Promise((done) => requestAnimationFrame(done))
@@ -46,6 +50,10 @@ try {
       last = t
       I.folk.forEach((p, i) => {
         if (p.size > 0.3 && Math.hypot(p.x - was[i][0], p.y - was[i][1]) > 2.5) jumps++
+        if (into.length % 15 === 0 && p.on && p.size > 0.5 && !p.ghost && /go|work|wait|sit|queue/.test(p.st)) {
+          seen++
+          if (Solid.hit(I, p.x, p.y, 0, p.i)) walls++
+        }
         was[i][0] = p.x
         was[i][1] = p.y
       })
@@ -64,12 +72,15 @@ try {
     }
     const c = {}
     for (const p of I.folk) c[p.st] = (c[p.st] || 0) + 1
-    return { quiet: sum(F), landing: sum(landed), jumps, people: I.folk.length, doing: c, sand: I.sand.length, beds: I.beds.length, k: I.k, todo: I.todo }
+    return { quiet: sum(F), landing: sum(landed), jumps, walls, seen, people: I.folk.length, doing: c, sand: I.sand.length, beds: I.beds.length, k: I.k, todo: I.todo }
   })
   if (folder) await page.screenshot({ path: path.join(folder, `${n}-${w}-later.png`) })
-  console.log(card, real ? '' : '(no graphics card, speed means nothing)')
-  console.log(JSON.stringify(out, null, 1))
+  console.log(`${n} people, ${w}x${h}`, JSON.stringify(out, null, 1))
   await got.close()
+}
+try {
+  console.log(card, real ? '' : '(no graphics card, speed means nothing)')
+  for (const one of LOOKS) await look(...one)
 } finally {
   await browser.close()
   await server.close()

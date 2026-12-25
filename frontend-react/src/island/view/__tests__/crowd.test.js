@@ -78,6 +78,28 @@ describe('the people of a growing town', () => {
     expect(I.folk.filter((p) => p.tent >= 0)).toHaveLength(200)
     expect(I.folk.every((p) => p.key !== 'gone')).toBe(true)
   }, 60000)
+
+  test('a year more leaves everybody where they are', () => {
+    const { town } = run,
+      was = I.folk.map((p) => [p.key, p.slot, p.tent]),
+      mood = town.hh[5].m[town.k],
+      steps = town.steps
+    town.ingest({ type: 'EXTENDED', horizonTick: town.horizon + 52 })
+    stage.towns.grew(town.id)
+    stage.pass(1)
+    expect(town.steps).toBe(steps + 13)
+    expect(I.folk.map((p) => [p.key, p.slot, p.tent])).toEqual(was)
+    expect(town.hh[5].m[town.k]).toBe(mood)
+    expect(I.now.M[5]).toBe(mood)
+  })
+
+  test('workers of a stall stand behind its counter', () => {
+    const p = I.folk.find((q) => q.key[0] === 'S' && q.slot === 0 && !I.by[q.key.slice(1)]?.P.length)
+    if (!p) return
+    I.stallOf = () => ({ work: [[3, 4], [4, 4]], buy: [3, 6] })
+    expect(stage.crowd().spot(I, p).slice(0, 2).map(Math.round)).toEqual([3, 4])
+    I.stallOf = null
+  })
 })
 
 test('in a city word goes round over several frames, and everybody hears', async () => {
