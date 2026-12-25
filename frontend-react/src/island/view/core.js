@@ -34,6 +34,10 @@ export const money = (v) =>
 
 export const P = (id) => PLACES.find((p) => p.id === id) || LEADERS.find((p) => p.id === id) || towns.get(id)
 export const FIRST = 12 // weeks 1 to 8 are the simulator setting itself up
+// Weeks 1 to 10 of a recorded place give everyone work, so it would say that nobody wants a job.
+// Its numbers count from the first week whose four-week average holds none of those weeks.
+export const SETTLED = 13
+export const settled = (id, t) => !T(id)?.recorded || t >= SETTLED
 export const stepOf = (t) => readingOf(t, Infinity) // people and shops are read every 4 weeks. The clock never runs past what a town has
 export const stepF = (t) => Math.max(0, (t + 1) / PEOPLE_EVERY)
 // How many people the island shows, 0 for everyone in the town. A bigger town is the same one several times over, a smaller one is a part of it.
