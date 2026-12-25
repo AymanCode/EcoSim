@@ -9,7 +9,6 @@
 //   onDone()       after the screen has left because the run is 'running'; without it onClose is called
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
 import { DEFAULT_POLICY } from '../../next/catalog.js'
-import { estimatePhrase, estimateSeconds } from '../../next/live/plan.js'
 import { artFor } from './art.js'
 import { Hall, IdeaPic, Tree } from './drawings.jsx'
 import { RuleBoard } from './Rules.jsx'
@@ -29,7 +28,7 @@ const CLOSE = 'M5 5l14 14M19 5L5 19'
 const AGAIN = 'M20 11a8 8 0 1 0-2.3 6.200M20 4v7h-7'
 
 // The island at every size on top of each other, so a bigger place grows out of the smaller one.
-function Island({ art, sizes, households, children }) {
+function Island({ sizes, households, children }) {
   const at = Math.max(0, sizes.findIndex(size => size.n === households))
   const [ready, setReady] = useState([])
   const loaded = n => setReady(list => (list.includes(n) ? list : [...list, n]))
@@ -39,7 +38,7 @@ function Island({ art, sizes, households, children }) {
   return (
     <div className={`st-isle s${at}${first ? ' in' : ''}`}>
       {sizes.map(({ n }) => ((first || n === households) && (
-        <img key={n} src={artFor(art, n)} alt="" draggable="false" className={n === shown ? 'on' : ''} ref={img => { if (img?.complete && img.naturalWidth) loaded(n) }} onLoad={() => loaded(n)} />
+        <img key={n} src={artFor(n)} alt="" draggable="false" className={n === shown ? 'on' : ''} ref={img => { if (img?.complete && img.naturalWidth) loaded(n) }} onLoad={() => loaded(n)} />
       )))}
       {children}
     </div>
@@ -67,17 +66,21 @@ export default function StartTown({ onStart, onClose, onCancel, onDone, status =
   const [state, dispatch] = useReducer(setupReducer, random, initSetup)
   const [pane, setPane] = useState('rules')
   const [board, setBoard] = useState(false)
+  // The rules are drawn the first time they are opened, and kept so they can slide away.
+  const [opened, setOpened] = useState(false)
   const [leaving, setLeaving] = useState(false)
   // A problem that was read and put aside, until the run says something new.
   const [aside, setAside] = useState(null)
   const root = useRef(null)
   const done = useRef(null)
   const ownRef = useRef(null)
+  const doneRef = useRef(null)
 
   const { towns, on, households, years } = state
   const town = towns[on]
   const two = towns.length > 1
   const sizes = sizesFor(towns.length)
+  const same = sameRules(towns)
   const waiting = status === 'connecting'
   const trouble = aside === status ? null : troubleOf(status)
   const busy = waiting || Boolean(trouble) || status === 'running'
@@ -107,6 +110,8 @@ export default function StartTown({ onStart, onClose, onCancel, onDone, status =
     return () => before?.focus?.({ preventScroll: true })
   }, [])
 
+  useEffect(() => { if (board) doneRef.current?.focus({ preventScroll: true }) }, [board])
+
   const closeBoard = () => {
     setBoard(false)
     ownRef.current?.focus({ preventScroll: true })
@@ -119,7 +124,9 @@ export default function StartTown({ onStart, onClose, onCancel, onDone, status =
   const onKeyDown = event => {
     if (event.key === 'Escape') {
       event.stopPropagation()
-      back()
+      // In the name, Escape only leaves the name.
+      if (event.target.matches('.st-name input')) event.target.blur()
+      else back()
     } else if (event.key === 'Tab') {
       const inside = [...root.current.querySelectorAll('button, input')].filter(node => !node.disabled && !node.closest('[inert]') && node.getClientRects().length)
       const [first, last] = [inside[0], inside.at(-1)]
@@ -133,7 +140,10 @@ export default function StartTown({ onStart, onClose, onCancel, onDone, status =
 
   const chooseIdea = id => {
     dispatch({ type: 'idea', id })
-    if (id === 'own') setBoard(true)
+    if (id === 'own') {
+      setOpened(true)
+      setBoard(true)
+    }
   }
   const start = () => {
     setBoard(false)
@@ -153,7 +163,7 @@ export default function StartTown({ onStart, onClose, onCancel, onDone, status =
 
   return (
     <div className={`st${two ? ' two' : ''}${board ? ' board' : ''}${busy ? ' busy' : ''}${trouble ? ' off' : ''}${leaving ? ' leaving' : ''}`} role="dialog" aria-modal="true" aria-label="Start a town" tabIndex={-1} ref={root} onKeyDown={onKeyDown}>
-      <div className="st-sea" />
+      <div className="st-sea" onClick={board ? closeBoard : undefined} />
       <header className="st-top">
         <button type="button" className="st-back" aria-label={waiting ? 'Stop' : 'Back'} onClick={back}><Icon d={BACK} /></button>
         <h1>{two ? 'Start two towns' : 'Start a town'}<small>{two ? 'Same people, different rules' : 'Give it rules and see what happens'}</small></h1>
@@ -168,7 +178,7 @@ export default function StartTown({ onStart, onClose, onCancel, onDone, status =
                 <TownName town={each} index={i} dispatch={dispatch} disabled={busy} others={towns.filter((_, j) => j !== i).map(other => other.name)} />
                 <p key={ruleOf(each)}>{ruleOf(each)}</p>
               </div>
-              <Island art={i ? 'b' : 'a'} sizes={sizes} households={households}>
+              <Island sizes={sizes} households={households}>
                 {tag && (
                   <span className="st-tag" key={each.idea + tag}>
                     <IdeaPic id={each.idea} size={24} />{!two && <span>{tag}</span>}
@@ -182,7 +192,7 @@ export default function StartTown({ onStart, onClose, onCancel, onDone, status =
         })}
         {!two && !busy && (
           <button type="button" className="st-add" onClick={() => dispatch({ type: 'add' })}>
-            <img src={artFor('b', 100)} alt="" draggable="false" />
+            <img src={artFor(100)} alt="" draggable="false" />
             <span><b>+</b> Add a second town<br />to compare</span>
           </button>
         )}
@@ -233,7 +243,7 @@ export default function StartTown({ onStart, onClose, onCancel, onDone, status =
                   <i />
                   {sizes.map(({ n, word }, i) => (
                     <button key={i} type="button" aria-pressed={n === households} onClick={() => dispatch({ type: 'households', value: n })}>
-                      <img src={artFor(on ? 'b' : 'a', n)} alt="" draggable="false" /><b>{count(n)}</b>{' '}<span>{word}</span>
+                      <img src={artFor(n)} alt="" draggable="false" /><b>{count(n)}</b>{' '}<span>{word}</span>
                     </button>
                   ))}
                 </div>
@@ -250,8 +260,8 @@ export default function StartTown({ onStart, onClose, onCancel, onDone, status =
                 </div>
               </section>
             </div>
-            <p className="st-sum">
-              {sameRules(towns) ? 'Both towns have the same rules.' : <><b>{count(households)}</b> people{two && ' each'}, <b>{years}</b> {years === 1 ? 'year' : 'years'}. <span>{takes({ households, towns: towns.length, years })}</span></>}
+            <p className={`st-sum${same ? ' same' : ''}`}>
+              {same ? 'Both towns have the same rules.' : <><b>{count(households)}</b> people{two && ' each'}, <b>{years}</b> {years === 1 ? 'year' : 'years'}</>}
             </p>
             <button type="button" className="st-go" onClick={start}>Start {names}</button>
           </>
@@ -262,17 +272,12 @@ export default function StartTown({ onStart, onClose, onCancel, onDone, status =
         <div className="st-bhead">
           <Hall size={44} />
           <h2>{town.name}<small>{ideaOf(town.idea).id === 'own' && ruleOf(town) !== ideaOf('usual').rule ? ruleOf(town) : 'Change what you like'}</small></h2>
-          <button type="button" className="st-go" onClick={closeBoard}>Done</button>
+          <button type="button" className="st-go" ref={doneRef} onClick={closeBoard}>Done</button>
         </div>
-        <RuleBoard rules={DEFAULT_POLICY} draft={town.policy} onChange={patch => dispatch({ type: 'policy', patch })} />
+        {opened && <RuleBoard rules={DEFAULT_POLICY} draft={town.policy} onChange={patch => dispatch({ type: 'policy', patch })} />}
       </div>
     </div>
   )
-}
-
-const takes = size => {
-  const phrase = estimatePhrase(estimateSeconds(size)).replace(/\.$/, '')
-  return `Takes ${phrase.charAt(0).toLowerCase()}${phrase.slice(1)}.`
 }
 
 // Boats bringing people over while the town is made.
