@@ -68,7 +68,7 @@ from firm_hiring import pick_applicants, weakest_first
 from household_cushion import comfort_shares, cushion_budgets, cushion_gap, cushion_target, hard_times_worry, own_job_worry, trait_position, worry_level
 from firm_research import PROJECT_MODELS, RESEARCH_CATEGORIES, ResearchState, sample_entry_quality
 from owned_bank import close_bank_week
-from payment_payroll import is_private_payroll_firm, workers_quit_when_unpaid
+from payment_payroll import is_private_payroll_firm, leave_unpaid_jobs, nobody_applies
 from payments import PaymentBook, MONEY_EPS, proportional
 from service_space_investment import SERVICE_INFRASTRUCTURE_TERM_TICKS, evaluate_recurring_overflow
 from household_liquidity import (
@@ -2908,9 +2908,7 @@ class Economy:
                 leaving = weakest_first(firm, self.household_lookup, CONFIG.firms, firm.employees)
                 leaving = leaving[:len(production_plan["planned_layoffs_ids"])]
                 production_plan["planned_layoffs_ids"] = firm.planned_layoffs_ids = leaving
-            if (production_plan["planned_hires_count"] > 0 and firm.payment_wage_arrears > MONEY_EPS
-                    and workers_quit_when_unpaid(self)):
-                # Word gets around: nobody applies to a business that owes its staff.
+            if production_plan["planned_hires_count"] > 0 and nobody_applies(self, firm):
                 production_plan["planned_hires_count"] = 0
                 firm.planned_hires_count = firm.last_tick_planned_hires = 0
                 firm._record_hiring_block("owes_wages", wages_owed=float(firm.payment_wage_arrears))
@@ -3142,7 +3140,7 @@ class Economy:
             if project and project.get("status") == "authorized" and project.get("work_tick") == self.current_tick:
                 fid = project["firm_id"]
                 plan = firm_production_plans.get(fid)
-                if plan is not None:
+                if plan is not None and not nobody_applies(self, self.firm_lookup[fid]):
                     self.payment_project_baseline_hires[fid] = int(plan.get("planned_hires_count", 0))
                     plan["planned_hires_count"] = int(plan.get("planned_hires_count", 0)) + 1
                     firm = self.firm_lookup.get(fid)
@@ -3161,6 +3159,7 @@ class Economy:
             firm_wage_plans=firm_wage_plans,
             household_labor_plans=household_labor_plans,
         )
+        leave_unpaid_jobs(self, tick.firm_labor_outcomes, tick.household_labor_outcomes)
         if payment_arm:
             from payment_behavior import diagnose_observed_offer
             for fid, outcome in tick.firm_labor_outcomes.items():
@@ -3205,7 +3204,7 @@ class Economy:
         deferred_private_history = []
         private_payroll_ids = set()
         if payment_arm:
-            from payment_payroll import enforce_private_payroll, leave_unpaid_jobs
+            from payment_payroll import enforce_private_payroll
             private_payroll_ids = {
                 firm.firm_id for firm in self.firms if is_private_payroll_firm(self, firm)
             }
@@ -3248,7 +3247,6 @@ class Economy:
         if payment_arm:
             enforce_private_payroll(self, firm_labor_outcomes, household_labor_outcomes)
             self._record_failed_hiring_events(tick.firm_production_plans, firm_labor_outcomes)
-            leave_unpaid_jobs(self, firm_labor_outcomes, household_labor_outcomes)
         for household, anchor in deferred_private_history:
             employer = self.firm_lookup.get(household.employer_id)
             household._apply_labor_history(
@@ -5295,6 +5293,8 @@ class Economy:
         synthetic_vacancies: Dict[int, int] = {}
         if job_switch_count > 0:
             for firm_id in private_non_hiring_firm_ids:
+                if nobody_applies(self, self.firm_lookup[firm_id]):
+                    continue
                 if self.firm_lookup[firm_id]._is_generic_services_firm():
                     # A synthetic vacancy would bypass the firm's staffing
                     # patience, space cap, or cash-distress hiring decision.

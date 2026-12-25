@@ -345,6 +345,13 @@ function distinctCount(events) {
   return new Set(events.map(who)).size
 }
 
+// Families out of a job: some lost it, some walked out because they were not paid.
+function leftOrLost(events) {
+  const quit = events.filter(event => event.text === 'unpaid').length
+  if (!quit) return FAMILIES.laid_off
+  return quit === events.length ? 'left their jobs after weeks without full pay' : 'left or lost their jobs'
+}
+
 export function eventGroupSentence(events, names = {}) {
   const list = (events ?? []).filter(Boolean)
   if (list.length <= 1) return eventSentence(list[0], names)
@@ -355,7 +362,8 @@ export function eventGroupSentence(events, names = {}) {
   }
   const n = distinctCount(list)
   if (n <= 1) return eventSentence(first, names)
-  const family = first.type === 'regime' ? FAMILY_REGIMES[first.text] : FAMILIES[first.type]
+  const family = first.type === 'regime' ? FAMILY_REGIMES[first.text]
+    : first.type === 'laid_off' ? leftOrLost(list) : FAMILIES[first.type]
   if (family && list.every(event => known(event.householdId))) return families(n, family)
   const counted = first.type === 'regime' ? COUNTED_REGIMES[first.text] : COUNTED[first.type]
   if (counted) return counted(n)

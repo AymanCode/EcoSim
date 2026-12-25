@@ -20,34 +20,44 @@ def workers_quit_when_unpaid(economy: Any) -> bool:
             and not economy.in_warmup)
 
 
+def nobody_applies(economy: Any, firm: Any) -> bool:
+    """Word gets around: nobody applies to a business that owes its staff."""
+    return firm.payment_wage_arrears > MONEY_EPS and workers_quit_when_unpaid(economy)
+
+
 def leave_unpaid_jobs(economy: Any, firm_labor_outcomes: dict, household_labor_outcomes: dict) -> None:
-    """Let workers who have waited long enough for full pay walk out, before this week's work."""
+    """Let workers who have waited long enough for full pay quit, as part of this week's job changes.
+
+    Runs on the outcomes of job matching, before they are applied, so the rest of the week
+    (work, history, benefits) already treats a quitter as out of work.
+    """
     if not workers_quit_when_unpaid(economy):
         return
     cfg = CONFIG.households
     shortest, longest = sorted(cfg.unpaid_weeks_range)
     since_warmup = economy.current_tick - economy.warmup_ticks
-    for hid, streak in sorted(economy.payment_state["unpaid_streaks"].items()):
+    streaks = economy.payment_state["unpaid_streaks"]
+    for hid, streak in sorted(streaks.items()):
         hh = economy.household_lookup.get(hid)
-        firm = economy.firm_lookup.get(hh.employer_id) if hh is not None and hh.employer_id is not None else None
-        if (firm is None or hid not in firm.employees or hh.medical_training_status in {"resident", "doctor"}
-                or hid in firm_labor_outcomes[firm.firm_id].get("hired_households_ids", ())):
+        if hh is None or hh.employer_id is None or household_labor_outcomes[hid]["employer_id"] != hh.employer_id:
+            del streaks[hid]  # they no longer work there; a new employer starts with a clean slate
             continue
+        if hh.medical_training_status in {"resident", "doctor"}:
+            continue  # they can only work at a clinic
         patience = float(trait_position(np.array([hh.frugality]), cfg.frugality_range)[0])
         if min(streak, since_warmup) < round(shortest + patience * (longest - shortest)):
             continue
+        firm = economy.firm_lookup[hh.employer_id]
         economy.last_labor_events.append({
             "tick": int(economy.current_tick + 1), "household_id": int(hid), "firm_id": int(firm.firm_id),
             "event_type": "layoff", "actual_wage": float(hh.wage), "wage_offer": float(firm.wage_offer),
             "reservation_wage": float(hh.reservation_wage), "skill_level": float(hh.skills_level),
             "reason_code": "unpaid",
         })
-        firm.employees.remove(hid)
-        firm.actual_wages.pop(hid, None)
-        firm._invalidate_wage_bill_cache()
-        hh.employer_id = None
-        hh.wage = 0.0
+        outcome = firm_labor_outcomes[firm.firm_id]
+        outcome["confirmed_layoffs_ids"] = [*outcome["confirmed_layoffs_ids"], hid]
         household_labor_outcomes[hid] = {"employer_id": None, "wage": 0.0, "employer_category": None}
+        del streaks[hid]
 
 
 def is_private_payroll_firm(economy: Any, firm: Any) -> bool:
