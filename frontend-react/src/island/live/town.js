@@ -386,7 +386,10 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
       case 'CONFIG_APPLIED': addReceipt(message); break
       case 'EXTENDED': extendTo(message.horizonTick); break
       case 'HORIZON_REACHED':
-      case 'FINISHED': town.done = true; break
+      case 'FINISHED':
+        work() // the last week can be drawn before the town says it is done
+        town.done = true
+        break
       default: if (isFrame(message)) ingestFrame(message)
     }
     return town
