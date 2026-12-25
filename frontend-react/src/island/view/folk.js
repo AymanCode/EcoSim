@@ -1,4 +1,6 @@
-// People. Each of the hundred keeps the same build, hair, coat and favourite colour for five years. The job adds work clothes on top; age, health and mood change how they carry themselves.
+// People. Everyone keeps the same build, hair, coat and favourite colour for as long as the town lives. The job adds work clothes on top; age, health and mood change how they carry themselves.
+import { LOOKING, NOT_WORKING } from '../codes.js'
+import { SEC_ } from './everyone.js'
 import { SICK, disc, hp, mixh, rnd, rr } from './kit.js'
 import { clamp } from './core.js'
 
@@ -79,7 +81,8 @@ const build = () => {
       v = hp(h, k),
       age = h.age + k / 13,
       m = h.m[k] / 100,
-      sec = h.s[k] === 'w' ? h.sec[k] : null,
+      code = h.J[k],
+      sec = code < NOT_WORKING ? SEC_[h.P.firms[code].k] : null,
       w = WORK[sec],
       sw = still ? 0.05 : Math.sin(step),
       grey = clamp((age - 44) / 16, 0, 1),
@@ -179,7 +182,7 @@ const build = () => {
     else if (L.bag === 1) {
       line(c, [-0.06, -0.76], [hd[0] * 0.4 - 0.04, -0.5], 0.014, '#4a3324')
       rr(c, hd[0] - 0.06, hd[1] + 0.02, 0.13, 0.11, 0.02, L.scarf || '#8a5a34')
-    } else if (h.s[k] === 'l') {
+    } else if (code === LOOKING) {
       c.save()
       c.translate(hd[0] + 0.02, hd[1])
       c.rotate(-0.2)
