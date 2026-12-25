@@ -5,6 +5,7 @@
   inset: auto 0 var(--play-bottom, 0px);
   z-index: 5;
   overflow: hidden;
+  background: none; /* the island shows until the band has slid over it */
   pointer-events: none;
   color: var(--ink, #fdf8ea);
   font: 400 17px/1.3 var(--f, Figtree), system-ui, sans-serif;
