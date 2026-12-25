@@ -156,7 +156,7 @@ function checkSetup(config) {
   }
 }
 
-// Everything the towns share: the settings of a run and the register of experiments.
+// Each command is a method named after it. What it throws goes back as "<COMMAND> failed: ...", as on the server.
 class Session {
   constructor(channel, options, register) {
     Object.assign(this, { channel, options, register, id: newId(), town: null, running: false, finished: false, queue: [], timer: null, bytes: 0, busyMs: 0 })
