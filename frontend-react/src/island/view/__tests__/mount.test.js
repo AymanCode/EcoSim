@@ -121,6 +121,12 @@ describe('mountIsland', () => {
       host.querySelector('.shead .x').click()
     }
 
+    // more people, chosen with the button in the corner
+    host.querySelector('#many').click()
+    const more = [...host.querySelectorAll('#sizes button')].find((b) => +b.dataset.n > t.hh.length)
+    expect(() => more.onclick()).not.toThrow()
+    expect(host.querySelector('#many b').textContent).toBe((+more.dataset.n).toLocaleString('en-US'))
+
     m.dispose()
     expect(host.children).toHaveLength(0)
     expect(lost).toHaveBeenCalledTimes(1)

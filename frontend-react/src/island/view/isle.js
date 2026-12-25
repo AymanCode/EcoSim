@@ -957,7 +957,7 @@ export function bootIsle(onReady) {
     if (I.city) {
       City.sea(I, B, t)
       City.trains(I, B, t)
-    } else if (cam.s < 60) City.sea(I, B, t, words.length || names.length ? (p) => aside(cam, p) : undefined)
+    } else if (cam.s < 60) City.sea(I, B, t, wet.length || names.length ? (p) => aside(cam, p) : undefined)
     if (!full) return B.send()
     // harvesters work up and down a giant's corn
     const b = I.boss
@@ -2328,13 +2328,21 @@ export function bootIsle(onReady) {
       p = GX.camera({ ...z, clip: null }).px([Math.cos(a) * r * U, 0, Math.sin(a) * r * U])
     return { x: p[0] - 45, y: Math.min(s.y1 - 30, p[1] + (cityNow() ? 30 : 9)) }
   }
-  // The words that stand on the water of the town on screen. Boats sail round them, on the side away from the land.
-  let words = []
-  const onWater = (L) => (words = L)
+  // The words that stand on the water of my own town. Boats sail round them, on the side away from the land.
+  // In a recorded town boats and clouds go their usual way.
+  let wet = []
+  const onWater = (L) => {
+    wet = T(route.a).recorded ? [] : L
+    return L
+  }
   // How much of a cloud there may be at p: none over the name at the top, or over the words of a town.
   let names = []
+  const onNames = (L) => {
+    names = pair.every((id) => T(id).recorded) ? [] : L
+    return L
+  }
   const clearOf = ([x, y]) =>
-    [...words, ...names].reduce(
+    [...wet, ...names].reduce(
       (k, l) => {
         const dx = Math.max(l.x - x, x - l.x - Math.min(l.w, 160), 0),
           dy = Math.max(l.y - y, y - l.y - 48, 0)
@@ -2346,7 +2354,7 @@ export function bootIsle(onReady) {
     const at = (a, b) => cam.px([a * U, 0, b * U]),
       p = at(x, y)
     let dy = 0
-    for (const l of [...words, ...names]) {
+    for (const l of [...wet, ...names]) {
       const top = l.y - 16,
         end = l.y + (l.h || (/data-n/.test(l.html) ? 48 : 26)) + 16,
         up = names.includes(l) || end < G.h * 0.4, // over the island the way out is up, under it down
@@ -2761,7 +2769,7 @@ export function bootIsle(onReady) {
       over(c, s, L)
     },
     labels(s) {
-      words = names = []
+      wet = names = []
       const was_ = view_
       if (cityNow() && !sel) view_ = rest()
       try {
@@ -2806,7 +2814,7 @@ export function bootIsle(onReady) {
       if (v === 'compare')
         return sel && !wide
           ? []
-          : (names = pair.map((id, i) => ({
+          : onNames(pair.map((id, i) => ({
               x: wide ? s.x0 + (i * w) / 2 + 40 : 16,
               y: wide ? 24 : s.y0 + (i ? h / 2 + 6 : 6),
               w: wide ? 320 : 210,
@@ -2843,7 +2851,7 @@ export function bootIsle(onReady) {
           L_ = [
             {
               x: nw ? clamp(nw[0] - 60, s.x0 + 16, s.x1 - 130) : Math.max(s.x0 + 16, z.ax - r),
-              y: nw ? Math.max(s.y0 + 2, nw[1] - 34) : Math.max(s.y0 + 2, z.ay - r * 0.84 - 16),
+              y: nw ? Math.max(s.y0 + 2, nw[1] - 34) : Math.max(s.y0 + 2, z.ay - r * 0.84 - (T(route.a).recorded ? 0 : 16)),
               w: 120,
               cls: 'bank',
               html: '<span style="color:var(--ink)">Food shops</span>',
