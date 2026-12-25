@@ -240,7 +240,14 @@ const build = () => {
   function to(k, what) {
     const l = what === undefined,
       turn = tab === k && sel?.hall
-    if (tab === k && (k !== 'leader' || (l && list))) return
+    if (tab === k && (k !== 'leader' || (l && list))) {
+      // the tab of the rules leads back to the controls
+      if (road && sel?.hall && isYours(sel.id)) {
+        road = false
+        again(-26)
+      }
+      return
+    }
     if (tab !== k) road = false
     tab = k
     list = l
@@ -250,12 +257,17 @@ const build = () => {
     app.repin?.()
     if (!sel?.hall) return
     $$('.tabs button', sheet).forEach((z) => z.setAttribute('aria-selected', z.dataset.v === tab))
+    again(turn ? (l ? -26 : 26) : 0)
+  }
+  // fills the card anew, sliding in from the side it is on
+  function again(from) {
     sheet.scrollTop = 0
     fill()
-    if (turn && !RM)
+    app.refocus?.()
+    if (from && !RM)
       $('#ask5').animate(
         [
-          { opacity: 0, translate: `${l ? -26 : 26}px 0` },
+          { opacity: 0, translate: `${from}px 0` },
           { opacity: 1, translate: '0 0' },
         ],
         { duration: 240, easing: 'cubic-bezier(.23,1,.32,1)' },
@@ -281,6 +293,7 @@ const build = () => {
       road = false
     }
     clearOut()
+    $('.flip', sheet)?.remove()
     $('#ask5').said = null
     const on = listing(id),
       small = $('.shead small', sheet)
@@ -714,38 +727,30 @@ const build = () => {
       })
     return f
   }
-  // A town you run: the place for its controls, and the way to what you changed so far.
+  // A town you run: the place for its controls. The button beside the title goes to what you changed so far, and back.
   function controls(id, host) {
-    const back = road && known(id).length > 0
-    host.innerHTML = back
-      ? `<div class="yours"><button class="all">${ICON.back}Rules now</button></div><div class="record"></div>`
-      : `<div class="yours"><button class="all">${ROAD}<span></span></button><p>No rule changed yet</p></div><div class="levers"></div>`
-    const flip = $('.all', host)
+    const flip = el('button', 'flip')
     flip.onclick = () => {
       road = !road
-      sheet.scrollTop = 0
-      fill()
-      app.refocus?.()
-      if (!RM)
-        host.animate(
-          [
-            { opacity: 0, translate: `${road ? 26 : -26}px 0` },
-            { opacity: 1, translate: '0 0' },
-          ],
-          { duration: 240, easing: 'cubic-bezier(.23,1,.32,1)' },
-        )
+      again(road ? 26 : -26)
     }
-    if (back) return Record.open($('.record', host), id, (i) => to('leader', decisionsOf(id)[i]))
+    $('.shead .x', sheet).before(flip)
+    if (listing(id)) {
+      flip.textContent = 'Change rules'
+      return Record.open(host, id, (i) => to('leader', decisionsOf(id)[i]))
+    }
+    host.innerHTML = '<div class="levers"></div>'
     const place = $('.levers', host),
-      none = $('p', host),
       out = mountRules?.(place, T(id))
-    if (out) takeOut = typeof out === 'function' ? out : () => {}
+    if (out) {
+      takeOut = typeof out === 'function' ? out : () => {}
+      sheet.toggleAttribute('data-list', true) // the controls scroll by themselves
+    }
     return () => {
       const n = known(id).length
       flip.hidden = !n
-      none.hidden = n > 0
-      put_($('span', flip), `${n} ${n === 1 ? 'change' : 'changes'} so far`)
-      if (!out) put_(place, rules(id, 11))
+      put_(flip, `${n} ${n === 1 ? 'change' : 'changes'}`)
+      if (!out) put_(place, `<h3>Rules now</h3>${rules(id, 11)}`)
     }
   }
   const rules = (id, most = 5) =>
