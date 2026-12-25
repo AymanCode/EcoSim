@@ -72,7 +72,7 @@ beforeAll(async () => {
   core = await import('../core.js')
   ;({ towns, T, FID } = await import('../towns.js'))
   ;({ fromFile } = await import('../recorded.js'))
-})
+}, 60_000) // the first import can be slow on a busy machine
 afterEach(() => towns.list().forEach((t) => towns.remove(t.id)))
 
 describe('a recorded town', () => {
