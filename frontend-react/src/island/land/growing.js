@@ -58,3 +58,24 @@ export function landBanks(form, n) {
 }
 // Where a bank ends, counted from the river: the line the ground picture needs.
 export const edgeOf = patch => Math.max(...patch.map(([x, y]) => y + Geo.SLOPE * x + 1.5))
+
+// Where the front shop may stand on its land, and how big it is drawn (1 is full size). `m` is the size of a house.
+// On tight land the shop gets smaller first and then the free ground round it, so there is always a spot and nothing
+// jumps when the land gets a little tighter. It stops a bit short of the biggest that fits: that one has a single spot,
+// which can be far away a moment later.
+const SPARE = 0.9
+const SMALLEST = 0.2
+export function roomFor(P, m) {
+  const seats = q => {
+    const k = Math.max(q, SMALLEST), e = Math.min(1, q / SMALLEST)
+    return Geo.seats(P, (0.62 * m * k + 1.05) * e, (1.27 * m * k + 1.05) * e, (0.4 * m * k + 1.15) * e)
+  }
+  if (seats(1 / SPARE).length) return { fit: 1, spots: seats(1) }
+  let lo = 0, hi = 1 / SPARE
+  for (let i = 0; i < 14; i++) {
+    const q = (lo + hi) / 2
+    if (seats(q).length) lo = q
+    else hi = q
+  }
+  return { fit: Math.max(SMALLEST, lo * SPARE), spots: seats(lo * SPARE) }
+}

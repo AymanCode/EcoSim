@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { Geo } from './geo.js'
-import { BOARDED, between, boarded, castOf, freeSlot, landBanks, windowAt } from './growing.js'
+import { BOARDED, between, boarded, castOf, freeSlot, landBanks, roomFor, windowAt } from './growing.js'
 
 const shop = (from_, z, share) => ({ f: { from_, z }, share, bays: new Map() })
 
@@ -70,6 +70,26 @@ describe('ground kept for the market', () => {
         expect(v).toBeLessThan(all[i])
         expect(v / all[i]).toBeGreaterThan(0.7)
       })
+    }
+  })
+})
+
+describe('room for the shop itself', () => {
+  const plot = (w, h) => [[0, 0], [w, 0], [w, h], [0, h]]
+  it('is drawn at full size on wide land', () => {
+    expect(roomFor(plot(20, 20), 2.2).fit).toBe(1)
+  })
+  it('always has a spot, and never jumps while the land gets tighter', () => {
+    let was = null
+    for (let h = 9; h > 0.5; h -= 0.01) {
+      const { fit, spots } = roomFor(plot(12, h), 2.2)
+      expect(spots.length).toBeGreaterThan(2)
+      const at = Geo.nearest(spots, 2, 4)
+      if (was) {
+        expect(Math.hypot(at[0] - was.at[0], at[1] - was.at[1])).toBeLessThan(0.1)
+        expect(Math.abs(fit - was.fit)).toBeLessThan(0.02)
+      }
+      was = { at, fit }
     }
   })
 })
