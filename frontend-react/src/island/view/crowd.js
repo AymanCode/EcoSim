@@ -1,0 +1,2150 @@
+// Who is where, and how they get there. Everyone has a home, a place at work or on the beach that stays theirs, and walks between them on paths, through gates and over bridges.
+const Crowd = (() => {
+  const { U, CARE, CR, PIER, HALL, lands, F0 } = Land,
+    { TAU, outR, midY, wig, RIVER, NORTH, GREEN, inside, mid } = Geo,
+    E = 66,
+    ROOT = Math.SQRT2,
+    SPANS = Geo.SPANS,
+    bridges = (I) => SPANS.filter((x) => Math.hypot(x, midY(x)) < outR(I.st, Math.atan2(midY(x), x)) * 0.93),
+    BIT = People.BIT
+  // a bridge runs from the top of one bank to the top of the other, with a small arch
+  const REACH = 4.7,
+    ends = {},
+    deckOf = (st, X, d) => {
+      const [a, b] = (ends[st + X] ||= [-1, 1].map((s) => lands[st].height(X, midY(X) + wig(st, X) + s * REACH))),
+        t = (d + REACH) / (2 * REACH)
+      return lerp(a, b, t) + 0.015 + Math.sin(t * Math.PI) * 0.07
+    }
+  const careDeck = (I, u) => lerp(I.span[5], I.span[6], u) + 0.03 + Math.sin(u * Math.PI) * 0.13
+  const deckAt = (I, x, y) => {
+    for (const X of bridges(I))
+      if (Math.abs(x - X) < 1.7) {
+        const d = y - midY(X) - wig(I.st, X)
+        if (Math.abs(d) < REACH) return deckOf(I.st, X, d)
+      }
+    const c = I.span
+    if (c) {
+      const t = (x - c[0]) * c[2] + (y - c[1]) * c[3]
+      if (t > -0.2 && t < c[4] + 0.2 && Math.abs((x - c[0]) * c[3] - (y - c[1]) * c[2]) < 1.25)
+        return careDeck(I, clamp(t / c[4], 0, 1)) + 0.04
+    }
+    return -1
+  }
+  // bridges are only looked for where one is near, which keeps thousands of walkers cheap
+  const DG = 48,
+    nearDeck = (I, x, y) => {
+      I.dg ||= (() => {
+        const a = new Uint8Array(DG * DG),
+          s = (2 * E) / DG
+        for (let j = 0; j < DG; j++)
+          for (let i = 0; i < DG; i++)
+            for (let v = 0; v < 25 && !a[j * DG + i]; v++)
+              if (deckAt(I, (i + (v % 5) * 0.3 - 0.1) * s - E, (j + ((v / 5) | 0) * 0.3 - 0.1) * s - E) > 0)
+                a[j * DG + i] = 1
+        return a
+      })()
+      return I.dg[
+        clamp((((y + E) / (2 * E)) * DG) | 0, 0, DG - 1) * DG + clamp((((x + E) / (2 * E)) * DG) | 0, 0, DG - 1)
+      ]
+    }
+  // on a bridge you walk down the middle; its edges are railings
+  const side = (I, x, y) => {
+    for (const X of bridges(I)) {
+      const a = Math.abs(x - X),
+        d = Math.abs(y - midY(X) - wig(I.st, X))
+      if (a < 2.3 && d < 4.9) return a < 1.25 ? 1 : -1
+      if (a < 1.25 && d < 5.6) return 1
+    }
+    const c = I.span
+    if (c) {
+      const t = (x - c[0]) * c[2] + (y - c[1]) * c[3],
+        a = Math.abs((x - c[0]) * c[3] - (y - c[1]) * c[2])
+      if (t > 0.2 && t < c[4] - 0.2 && a < 2) return a < 0.85 ? 1 : -1
+      if (t > -0.8 && t < c[4] + 0.8 && a < 0.85) return 1
+    }
+    return 0
+  }
+  const groundAt = (I, x, y) => Math.max(lands[I.st].height(x, y), nearDeck(I, x, y) ? deckAt(I, x, y) : 0, 0.01)
+  // ---- the map people find their way on: 0 cannot go, small numbers are easy going
+  // the height and steepness of the ground at every spot of that map, worked out once for each island
+  const reliefs = {},
+    relief = (st, M) =>
+      (reliefs[st + M] ||= (() => {
+        const L = lands[st],
+          cs = (2 * E) / M,
+          at = (i) => (i + 0.5) * cs - E,
+          H = new Float32Array(M * M),
+          S = new Float32Array(M * M)
+        for (let j = 0; j < M; j++)
+          for (let i = 0; i < M; i++) {
+            const x = at(i),
+              y = at(j),
+              h = (H[j * M + i] = L.height(x, y))
+            if (h > 0.07 && h < 2.4)
+              S[j * M + i] =
+                Math.abs(L.height(x + 0.6, y) - L.height(x - 0.6, y)) +
+                Math.abs(L.height(x, y + 0.6) - L.height(x, y - 0.6))
+          }
+        return { H, S }
+      })())
+  function terrain(I) {
+    const M = (I.M = 224),
+      c = (I.cost ||= new Uint8Array(M * M)),
+      L = lands[I.st]
+    if (c.length !== M * M) I.cost = new Uint8Array(M * M)
+    const C = I.cost,
+      cs = (2 * E) / M,
+      at = (i) => (i + 0.5) * cs - E,
+      base = I.wild?.length === M * M ? I.wild : null
+    if (!base) {
+      const B = (I.wild = new Uint8Array(M * M)),
+        T_ = I.town,
+        Z = relief(I.st, M)
+      for (let j = 0; j < M; j++)
+        for (let i = 0; i < M; i++) {
+          const x = at(i),
+            y = at(j),
+            H = Z.H[j * M + i],
+            off = y - midY(x)
+          let v = 0
+          if (H > 0.07 && H < 2.4) {
+            const q = Math.hypot(x, y) / outR(I.st, Math.atan2(y, x))
+            v = H < 0.1 ? 45 : 15
+            if (Z.S[j * M + i] > 0.62 || (I.city && (H < 0.1 || (Math.abs(off) < 4.2 && Z.S[j * M + i] > 0.18)))) v = 0
+            else if (q < 0.945 && off > -NORTH && off < GREEN) {
+              v = 22
+              if (off > 0) {
+                const f = Math.abs(
+                    off - T_.y0 - T_.pitch * clamp(Math.round((off - T_.y0) / T_.pitch), 0, T_.rows - 1),
+                  ),
+                  cx = Geo.lane(x)
+                if (
+                  f < T_.half + 0.3 ||
+                  (Geo.landing(x) < 1.6 && off > 3.4) ||
+                  (cx < T_.half * 0.8 + 0.3 && off > T_.y0 - 0.5) ||
+                  Math.hypot((x - HALL[0]) / 8, (off - HALL[1] - 1.4) / 4.8) < 1
+                )
+                  v = 10
+              } else if (Math.abs(off + NORTH - 0.85) < 1) v = 10
+            } else if (q > 0.945 && H > 0.1) v = 32
+          }
+          if (I.city && v && Z.S[j * M + i] > 0.36) v = 240
+          {
+            const dk = side(I, x, y)
+            if (dk) v = dk > 0 ? 10 : 0
+          }
+          B[j * M + i] = v
+        }
+      for (const h of I.homes) {
+        const w = (I.hs / U) * (h.wd > 1 ? 1.1 : h.segs ? 0.47 : 0.42),
+          d = (I.hs / U) * 0.44
+        if (w < cs * 0.55) {
+          const i = Math.floor((h.x + E) / cs),
+            j = Math.floor((h.y + E) / cs)
+          if (B[j * M + i] > 10) B[j * M + i] = 60
+          continue
+        }
+        fillBox(B, M, cs, h.x, h.y, w, d, 0)
+        if (!h.segs && /quill|salt|brack/.test(I.st)) {
+          const k = (I.hs / U) * 0.92
+          fillBox(
+            B,
+            M,
+            cs,
+            h.x + Math.sin(h.yaw) * 0.66 * k,
+            h.y + Math.cos(h.yaw) * 0.66 * k,
+            0.5 * k,
+            0.07 * k,
+            90,
+            1,
+          )
+        } /* the low wall or the steps in front: walk round, not through */
+      }
+      {
+        const a = PIER,
+          r = outR(I.st, a),
+          c = Math.cos(a),
+          s = Math.sin(a)
+        for (let v = r - 2.1; v < r + 6; v += cs * 0.5)
+          for (let w = -1.5; w <= 1.5; w += cs * 0.5) {
+            const i = Math.floor((c * v - s * w + E) / cs),
+              j = Math.floor((s * v + c * w + E) / cs)
+            if (i >= 0 && j >= 0 && i < M && j < M) B[j * M + i] = 0
+          }
+      }
+      {
+        const z = Land.hallScale(I) / U
+        fillBox(B, M, cs, HALL[0], midY(HALL[0]) + HALL[1] - 0.2 * z, 1.45 * z, 0.72 * z, 0)
+        for (const [x, y, w, d] of Land.annex(I)) fillBox(B, M, cs, x, y, w, d, 0)
+        fillBox(B, M, cs, CARE[0], CARE[1] - CR[1] * 0.62, ...City.ward(I), 0)
+      }
+    }
+    const PL = I.plot?.length === M * M ? I.plot.fill(0) : (I.plot = new Uint8Array(M * M))
+    C.set(I.wild)
+    for (const kind of ['Food', 'Services']) {
+      const S = I.shops.filter((s) => s.f.k === kind && s.P.length)
+      if (!S.length) continue
+      const up = kind === 'Food'
+      for (let j = 0; j < M; j++) {
+        const y = at(j)
+        for (let i = 0; i < M; i++) {
+          const q = j * M + i
+          if (!C[q]) continue
+          const x = at(i),
+            off = y - midY(x)
+          if (up ? off > -NORTH : off < GREEN) continue
+          if (C[q] === 32 && Math.hypot(x, y) > outR(I.st, Math.atan2(y, x)) * 0.945) continue
+          let b = 1e9,
+            o = null
+          for (const s of S) {
+            const v = (x - s.x) ** 2 + (y - s.y) ** 2 - s.W
+            if (v < b) {
+              b = v
+              o = s
+            }
+          }
+          let e = 1e9
+          for (const s of S)
+            if (s !== o) {
+              const v = ((x - s.x) ** 2 + (y - s.y) ** 2 - s.W - b) / (2 * Math.hypot(s.x - o.x, s.y - o.y))
+              if (v < e) e = v
+            }
+          e = Math.min(e, up ? -off - NORTH : off - GREEN)
+          PL[q] = e < 1.15 ? 0 : o.slot + 1
+          C[q] = e < 0.5 ? 10 : e < 1.35 ? 250 : e > 2.4 && Land.solidAt(I, o, x, y) ? 240 : 34
+        }
+      }
+      for (const s of S) {
+        fillBox(
+          C,
+          M,
+          cs,
+          s.bx,
+          (s.box[1] + s.box[3] + s.gate) / 2,
+          0.6,
+          Math.max(0.5, (s.gate - s.box[1] - s.box[3]) / 2 + 0.6),
+          10,
+          1,
+        )
+        fillBox(C, M, cs, s.box[0], s.box[1], s.box[2] + 0.9, s.box[3] + 0.9, 12, 1)
+      }
+      for (const s of S)
+        for (
+          let j = Math.max(0, Math.floor((s.box[1] - s.box[3] + E) / cs));
+          j <= Math.min(M - 1, (s.box[1] + s.box[3] + E) / cs);
+          j++
+        )
+          for (
+            let i = Math.max(0, Math.floor((s.box[0] - s.box[2] + E) / cs));
+            i <= Math.min(M - 1, (s.box[0] + s.box[2] + E) / cs);
+            i++
+          )
+            if (Land.under(s, at(i), at(j), 0.1)) C[j * M + i] = 0
+    }
+    if (I.city)
+      for (const s of I.shops)
+        if (s.deps) {
+          const r = Math.hypot(s.dep.w, s.dep.d)
+          for (const [a, b] of s.deps)
+            for (let j = Math.max(0, Math.floor((b - r + E) / cs)); j <= Math.min(M - 1, (b + r + E) / cs); j++)
+              for (let i = Math.max(0, Math.floor((a - r + E) / cs)); i <= Math.min(M - 1, (a + r + E) / cs); i++)
+                if (City.inYard(s, at(i), at(j), 0.1)) C[j * M + i] = 0
+        }
+    for (const s of I.shops)
+      if (s.shut > 0.5) fillBox(C, M, cs, s.bx, s.by - (0.6 * I.hs) / U, (0.55 * I.hs) / U, (0.55 * I.hs) / U, 0)
+    for (const [x, y, sx, sy, l] of I.rails || [])
+      for (let v = -l / 2; v <= l / 2; v += cs * 0.45) {
+        const i = Math.floor((x + sx * v + E) / cs),
+          j = Math.floor((y + sy * v + E) / cs)
+        if (i >= 0 && j >= 0 && i < M && j < M) C[j * M + i] = 0
+      }
+    for (const [, x, , y, r] of I.tops || []) {
+      const R = (r / U) * 0.48,
+        i0 = Math.floor((x / U - R + E) / cs),
+        j0 = Math.floor((y / U - R + E) / cs)
+      for (let j = j0; at(j) - cs / 2 < y / U + R; j++)
+        for (let i = i0; at(i) - cs / 2 < x / U + R; i++)
+          if (
+            i >= 0 &&
+            j >= 0 &&
+            i < M &&
+            j < M &&
+            Math.hypot(at(i) - x / U, at(j) - y / U) < R + cs * 0.3 &&
+            C[j * M + i]
+          )
+            C[j * M + i] = Math.max(C[j * M + i], 200)
+    }
+    I.cs = cs
+    I.fresh = (I.fresh || 0) + 1
+  }
+  const fillBox = (C, M, cs, x, y, w, d, v, soft) => {
+    for (let j = Math.max(0, Math.floor((y - d + E) / cs)); j <= Math.min(M - 1, (y + d + E) / cs); j++)
+      for (let i = Math.max(0, Math.floor((x - w + E) / cs)); i <= Math.min(M - 1, (x + w + E) / cs); i++) {
+        const q = j * M + i
+        if (soft && !C[q]) continue
+        C[q] = v
+      }
+  }
+  const yardAt = (I, x, y) => {
+    if (!I.cs || !I.plot) return 0
+    const i = Math.floor((x + E) / I.cs),
+      j = Math.floor((y + E) / I.cs)
+    return i < 0 || j < 0 || i >= I.M || j >= I.M ? 0 : I.plot[j * I.M + i]
+  }
+  const costAt = (I, x, y) => {
+    if (!I.cs) return 1
+    const i = Math.floor((x + E) / I.cs),
+      j = Math.floor((y + E) / I.cs)
+    return i < 0 || j < 0 || i >= I.M || j >= I.M ? 0 : I.cost[j * I.M + i]
+  }
+  const inHome = (I, x, y) => {
+    const u = (I.hs / U) * 0.92,
+      g = (I.p / U) * 0.28
+    for (const h of I.homes)
+      if (Math.abs(y - h.y) < 0.47 * u + g && Math.abs(x - h.x) < (h.wd > 1 ? 1.2 : 0.5) * u + g) return true
+    return false
+  }
+  const openNear = (I, x, y, r = 9) => {
+    if (costAt(I, x, y)) return [x, y]
+    for (let d = 0.6; d < r; d += 0.6)
+      for (let a = 0; a < 12; a++) {
+        const u = x + Math.cos(a * 0.5236) * d,
+          v = y + Math.sin(a * 0.5236) * d
+        if (costAt(I, u, v)) return [u, v]
+      }
+    return [x, y]
+  }
+  // how far every spot is from one goal, spreading out from it like water. Between two fences a lane may pass corner to corner.
+  const RING = 1024,
+    HEAD = new Int32Array(RING)
+  let NEXT = null,
+    CELL = null
+  function spread(I, x, y, out) {
+    const M = I.M,
+      N = M * M,
+      D = out?.length === N ? out : new Float32Array(N),
+      C = I.cost,
+      PL = I.plot
+    D.fill(1e9)
+    HEAD.fill(-1)
+    if (NEXT?.length !== N * 9) {
+      NEXT = new Int32Array(N * 9)
+      CELL = new Int32Array(N * 9)
+    }
+    const [gx, gy] = openNear(I, x, y),
+      s = clamp(Math.floor((gy + E) / I.cs), 1, M - 2) * M + clamp(Math.floor((gx + E) / I.cs), 1, M - 2)
+    let top = 0,
+      free = -1,
+      left = 0,
+      d = 0
+    const put = (n, v) => {
+      let k = free
+      if (k >= 0) free = NEXT[k]
+      else k = top++
+      CELL[k] = n
+      NEXT[k] = HEAD[v & 1023]
+      HEAD[v & 1023] = k
+      left++
+    }
+    D[s] = 0
+    put(s, 0)
+    const O = [1, -1, M, -M, M + 1, M - 1, 1 - M, -M - 1],
+      A = [0, 0, 0, 0, 1, -1, 1, -1],
+      B = [0, 0, 0, 0, M, M, -M, -M]
+    while (left > 0) {
+      for (let k; (k = HEAD[d & 1023]) >= 0;) {
+        HEAD[d & 1023] = NEXT[k]
+        NEXT[k] = free
+        free = k
+        left--
+        const q = CELL[k]
+        if (D[q] !== d) continue
+        const c0 = C[q] || 10
+        for (let i = 0; i < 8; i++) {
+          const n = q + O[i]
+          if (n < 0 || n >= N) continue
+          const c1 = C[n]
+          if (!c1) continue
+          if (i > 3 && (!C[q + A[i]] || !C[q + B[i]]) && !(c0 === 10 && c1 === 10 && !PL[q] && !PL[n])) continue
+          const v = d + Math.round((c0 + c1) * 0.5 * (i > 3 ? ROOT : 1))
+          if (v < D[n]) {
+            D[n] = v
+            put(n, v)
+          }
+        }
+      }
+      d++
+      if (d > 4e5) break
+    }
+    return D
+  }
+  const goalOf = (I, key) => {
+    const t = key[0],
+      n = +key.slice(1)
+    if (t === 'S') {
+      const s = I.by[n]
+      return s ? [s.bx, s.box[1] + s.box[3] + 0.7] : null
+    }
+    if (t === 'B') return I.board
+    if (t === 'C') return [CARE[0] - 3, CARE[1] - CR[1] * 0.3]
+    if (t === 'H') return [HALL[0], midY(HALL[0]) + HALL[1] + 3.4]
+    if (t === 'b') return I.shoreAt(n)
+    const h = I.homes[I.hub[n]]
+    return [h.x, h.y - ((h.side * I.hs) / U) * 0.85]
+  }
+  function field(I, key) {
+    const F = (I.ways ||= new Map()),
+      f = F.get(key)
+    if (f && (f.v === I.fresh || !I.may || now - f.at < 3.5)) return f.D
+    if (!I.may) {
+      I.need = 1
+      return null
+    }
+    I.may--
+    const g = goalOf(I, key)
+    if (!g) return null
+    const D = spread(I, g[0], g[1], f?.D)
+    F.set(key, { D, v: I.fresh, at: now + rnd(F.size) })
+    return D
+  }
+
+  // ---- places that belong to someone
+  function setup(I, n) {
+    const H = T(I.id).hh,
+      N = H.length
+    I.n = n
+    I.hood = null
+    I.movers = []
+    I.vans = []
+    I.cz = clamp(I.hs * 1.1, 0.34, 0.9)
+    I.span = lands[I.st].span
+    {
+      const a = PIER + 0.085,
+        r = outR(I.st, a) * 0.985
+      I.board = [Math.cos(a) * r, Math.sin(a) * r]
+    }
+    I.wild = null
+    I.dryY = null
+    I.lineDry = null
+    I.campX = null
+    I.ways = null
+    I.dg = null
+    I.coats = null
+    let S = []
+    const HULL = I.city ? Geo.banks(I.st) : {},
+      inPoly = (P, x, y) => {
+        let c = false
+        for (let i = 0, j = P.length - 1; i < P.length; j = i++)
+          if (P[i][1] > y !== P[j][1] > y && x < ((P[j][0] - P[i][0]) * (y - P[i][1])) / (P[j][1] - P[i][1]) + P[i][0])
+            c = !c
+        return c
+      }
+    const L = lands[I.st],
+      leaf = { pine: 1.8, cypress: 0.7 }[L.K.kind] || 1.2,
+      want =
+        Math.ceil(
+          (Math.max(...Array.from({ length: STEPS }, (_, k) => H.reduce((c, h) => c + (h.J[k] === 255 ? 1 : 0), 0))) *
+            n) /
+            N,
+        ) + 8
+    // spots on the sand, enough for the worst week: loose groups if there is room, closer together if there is not
+    for (const [g, d1, d2, inner] of [
+      [0.95, 0.3, 0.2, 0.955],
+      [0.84, 0.14, 0.1, 0.945],
+      [0.74, 0.04, 0.05, 0.93],
+      [0.62, 0, 0.03, 0.92],
+      [0.52, 0, 0, 0.91],
+      ...(I.city
+        ? [
+            [0.45, 0, 0, 0.91],
+            [0.39, 0, 0, 0.9],
+            [0.39, 0, 0, 0.87],
+            [0.36, 0, 0, 0.85],
+          ]
+        : []),
+    ]) {
+      S = []
+      const gap = Math.max(I.city ? 0.165 : 0.3, (I.p / U) * g)
+      let c = 0
+      for (let row = 0; row < (I.city ? 60 : 40); row++)
+        for (let a = 0; ; a++) {
+          const ang = (a * gap) / 47
+          if (ang > 2.7) break
+          for (const s of a ? [1, -1] : [1]) {
+            c++
+            if (s < 0 && ang > 0.95) continue
+            const q = 1.035 - ((row * gap) / 47) * 0.92,
+              b = PIER + s * ang + ((rnd(c * 3.1) - 0.5) * 0.4 * gap) / 47,
+              r = outR(I.st, b) * (q + ((rnd(c * 5.7) - 0.5) * 0.4 * gap) / 47)
+            if (q < inner || Math.abs(r - (outR(I.st, b) * 0.945 - 0.8)) < 0.34 + (I.p / U) * 0.26) continue
+            const x = Math.cos(b) * r,
+              y = Math.sin(b) * r,
+              h = L.height(x, y)
+            if (
+              h < 0.075 ||
+              h > 0.8 ||
+              L.height(x + 0.7, y) < 0.035 ||
+              L.height(x - 0.7, y) < 0.035 ||
+              L.height(x, y + 0.7) < 0.035 ||
+              L.height(x, y - 0.7) < 0.035 ||
+              Math.hypot(x - I.board[0], y - I.board[1]) < 2.6 ||
+              (Math.abs(y * Math.cos(PIER) - x * Math.sin(PIER)) < 2.1 &&
+                x * Math.cos(PIER) + y * Math.sin(PIER) > 0) ||
+              Math.abs(y - midY(x) - wig(I.st, x)) < 6 ||
+              (I.trees
+                ? I.treeBy(x, y, (t) => (t.s * leaf * I.leafK) / 0.67 + 0.35)
+                : L.trees.some((t) => Math.hypot(x - t.x, y - t.y) < t.s * leaf + 0.35)) ||
+              (inner > (I.city ? 0 : 0.915) &&
+                Math.abs(L.height(x + 0.7, y) - L.height(x - 0.7, y)) +
+                  Math.abs(L.height(x, y + 0.7) - L.height(x, y - 0.7)) >
+                  (I.city ? 0.34 : 0.3)) ||
+              (I.city && Object.values(HULL).some((P) => inPoly(P, x, y))) ||
+              L.marks.some((m) => Math.hypot(x - m.x, y - m.y) < m.r) ||
+              (() => {
+                const z = ((I.p / U) * 0.85) / 47,
+                  u = b - PIER
+                return u > -0.045 && u < 0.135 + z * 14 && q > 0.975 - z * 2.1 && q < 0.975 + z * 1.1
+              })() ||
+              (Math.abs((x - I.span[0]) * I.span[3] - (y - I.span[1]) * I.span[2]) < 2 &&
+                Math.hypot(x - I.span[0], y - I.span[1]) < 8)
+            )
+              continue
+            if (rnd(Math.floor(b * 9) + Math.floor(row / 2) * 0.1) < d1 || rnd(c * 1.9) < d2) continue
+            S.push([x, y, b, ang * (s < 0 ? 1.7 : 1) + row * 0.05 + rnd(c * 2.3) * 0.5])
+          }
+        }
+      if (S.length >= want) break
+    }
+    if (I.city) {
+      const u = I.hs / U
+      S = S.filter(
+        (s) =>
+          !I.homes.some(
+            (h) => Math.abs(h.x - s[0]) < u * (0.55 + (h.wd > 1 ? 0.6 : 0)) && Math.abs(h.y - s[1]) < u * 0.55,
+          ),
+      )
+    }
+    // when the sand is full, the last ones wait on the grass of the two parks
+    if (I.city && S.length < want) {
+      const u = I.hs / U,
+        g = Math.max(0.24, (I.p / U) * 0.56),
+        T_ = I.town
+      let c = 0
+      for (const [a, o, w, h_] of City.PARKS)
+        for (let i = -w; i < w; i += g)
+          for (let j = -h_; j < h_; j += g) {
+            c++
+            const x = a + i + (rnd(c * 3.1) - 0.5) * g * 0.5,
+              y = midY(x) + o + j + (rnd(c * 5.7) - 0.5) * g * 0.5,
+              off = y - midY(x)
+            if (
+              (i / w) ** 2 + (j / h_) ** 2 > 0.94 ||
+              Math.abs(off - T_.y0 - T_.pitch * clamp(Math.round((off - T_.y0) / T_.pitch), 0, T_.rows - 1)) <
+                T_.half + 0.1 ||
+              I.treeBy(x, y, (t) => ((t.s * leaf * I.leafK) / 0.67) * 0.6 + 0.2) ||
+              I.homes.some(
+                (q) => Math.abs(q.x - x) < u * (0.5 * (q.wd || 1)) + 0.35 && Math.abs(q.y - y) < u * 0.55 + 0.3,
+              )
+            )
+              continue
+            S.push([x, y, rnd(c * 2.9) * TAU, 90 + Math.hypot(i, j) * 0.2 + rnd(c * 2.3)])
+          }
+    }
+    S.sort((a, b) => a[3] - b[3])
+    I.sand = S
+    I.shoreAt = (j) => {
+      const b = PIER - 0.7 + j * 0.42,
+        r = outR(I.st, b) * 0.985
+      return [Math.cos(b) * r, Math.sin(b) * r]
+    }
+    // where very many lose their homes the tents are smaller and stand in three rows, so they still fit between the river and the farms
+    {
+      let t = 0
+      for (let k = 0; k < STEPS; k++) {
+        let c = 0
+        for (const h of H) if (h.J[k] !== 253 && h.J[k] !== 254 && h.noHome(k)) c++
+        t = Math.max(t, c)
+      }
+      I.tentMax = (t * n) / N
+      I.tentShare = 0
+      I.tentK = (t * n) / N > 104 / ((I.p / U) * 1.62) ? 0.74 : 1
+    }
+    // beds: enough for the worst week this place ever has, each on its own spot
+    let most = 0
+    for (let k = 0; k < STEPS; k++) {
+      let c = 0
+      for (const h of H) if (h.J[k] === 254) c++
+      most = Math.max(most, c)
+    }
+    most = Math.ceil((most * n) / N) + 6
+    const wx = (I.p / U) * 0.92,
+      wy = (I.p / U) * 1.55
+    let sq = 2.1,
+      beds = []
+    for (let t = 0; t < 18; t++) {
+      beds = []
+      const gx = wx * sq,
+        gy = wy * sq
+      for (let r = 0, y = CARE[1] - CR[1] * 0.26; y < CARE[1] + CR[1] * 0.74; y += gy * (r % 2 ? 1.28 : 1), r++) {
+        const half = CR[0] * 0.78 * Math.sqrt(Math.max(0, 1 - ((y - CARE[1]) / (CR[1] * 0.8)) ** 2))
+        for (let x = -half; x <= half; x += gx)
+          if (Math.abs(x) > gx * 0.55) beds.push([CARE[0] + x, y, Math.abs(x) * 0.6 + r * gy])
+      }
+      if (beds.length >= most) break
+      sq *= 0.91
+    }
+    beds.sort((a, b) => a[2] - b[2])
+    I.beds = beds
+    I.bedK = Math.min(1, sq * 1.05)
+    {
+      const step = Math.max(1, Math.floor(I.homes.length / 12))
+      I.hub = []
+      for (let i = Math.floor(step / 2); i < I.homes.length; i += step) I.hub.push(i)
+      I.homes.forEach((h) => {
+        let b = 1e9
+        I.hub.forEach((z, i) => {
+          const o = I.homes[z],
+            d = Math.hypot(o.x - h.x, (o.y - h.y) * 2)
+          if (d < b) {
+            b = d
+            h.hub = i
+          }
+        })
+      })
+    }
+    I.slots = {}
+    I.folk = Array.from({ length: n }, (_, i) => {
+      const h = H[i % N],
+        g = I.addr ? I.addr[i] : Math.floor(rnd(i * 1.31 + 3) * I.homes.length)
+      return {
+        i,
+        h,
+        home: g,
+        x: 0,
+        y: 0,
+        z: 0,
+        yaw: rnd(i) * 6,
+        v: 0,
+        u: rnd(i * 2.1),
+        a: 0,
+        md: 0,
+        bl: 0,
+        lean: 0,
+        al: 0,
+        ar: 0,
+        el: 0.15,
+        hd: 0,
+        hy: 0,
+        size: 0,
+        key: null,
+        slot: -1,
+        tent: -1,
+        st: 'new',
+        t: rnd(i * 3.7) * 6,
+        tx: 0,
+        ty: 0,
+        way: null,
+        bits: 0,
+        act: 0,
+        dress: -1,
+        gait: 0.9 + rnd(i * 4.3) * 0.25,
+        side: rnd(i * 5.9) - 0.5,
+        fade: 0,
+        scale: lerp(0.88, 1.1, clamp((Folk.look(h).tall - 0.9) / 0.16, 0, 1)),
+        on: undefined,
+        grp: undefined,
+        dl: 0,
+        far: 0,
+        fall: 0,
+        ride: 0,
+        want: 0,
+        vs: 0,
+        rw: 0,
+        ghost: 0,
+        up: 0,
+        sure: 0,
+        nope: 0,
+        stuck: 0,
+        trip: 0,
+        new_: 0,
+        path: null,
+        enter: undefined,
+        room: null,
+        off: null,
+        then: undefined,
+        kind: undefined,
+        job: undefined,
+        face: undefined,
+        q: undefined,
+        px: undefined,
+        bits2: undefined,
+        run_: undefined,
+      }
+    })
+    I.byHome = null
+    I.crowd ||= new People.Crowd(64)
+    I.kk = -1
+  }
+  const take = (I, key, p) => {
+      const S = (I.slots[key] ||= [])
+      let j = S.indexOf(null)
+      if (j < 0) j = S.length
+      S[j] = p.i
+      return j
+    },
+    leave = (I, p) => {
+      const S = I.slots[p.key]
+      if (S && S[p.slot] === p.i) S[p.slot] = null
+    }
+  // tents stand on the open bank between the river and the fields, one for everybody without a home
+  const dry = (I, x) => {
+    const h = lands[I.st].height
+    let o = 3.4
+    while (o < NORTH - 1 && (h(x, midY(x) - o) < 0.12 || h(x, midY(x) - o - 0.6) - h(x, midY(x) - o + 0.5) > 0.1))
+      o += 0.15
+    return o
+  }
+  const camp = (I, j) => {
+    const g = (I.p / U) * 1.62 * I.tentK,
+      X_ = (I.campX ||= Array.from(
+        { length: Math.floor(78 / g) },
+        (_, i) => -2 + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * g,
+      )
+        .filter(
+          (x) =>
+            bridges(I).every((b) => Math.abs(x - b) > 2 + g * 0.6) &&
+            Math.hypot(x, midY(x) - 5) < outR(I.st, Math.atan2(midY(x) - 5, x)) * 0.92,
+        )
+        .filter((x, i, A) => {
+          const f = (A.flat_ ??= A.filter((x) => dry(I, x) < 4.45).length >= (I.n < 200 ? 1 : I.tentMax))
+          return !f || dry(I, x) < 4.45
+        })),
+      R_ = Math.max(I.n < 200 ? 1 : 2, 1 + Math.floor((NORTH - 0.3 - 3.9 - g * 0.55) / (g * 1.12))),
+      room = X_.length * R_
+    I.tentShare ||= I.tentMax > room ? Math.max(1, Math.ceil(I.tentMax / (room + lawns(I, g).length))) : 1
+    j = Math.floor(j / I.tentShare)
+    const r = Math.floor(j / X_.length),
+      x = X_[j % X_.length]
+    const L = lands[I.st],
+      K = (I.dryY ||= {}),
+      X = Math.round(x * 2)
+    if (K[X] == null) {
+      K[X] = dry(I, x)
+    }
+    if (r >= R_) {
+      const Y = lawns(I, g)
+      if (Y.length) return Y[(j - X_.length * R_) % Y.length]
+    }
+    return [x, midY(x) - K[X] - r * g * 1.12]
+  }
+  // rows by the river, as many as fit; anyone left pitches on the empty lawns of the town, nearest the hall first
+  const lawns = (I, g) =>
+    (I.campY ||= (() => {
+      const o = [],
+        u = I.hs / U,
+        L = lands[I.st]
+      for (let f = 5.7; f < Geo.GREEN - 1.4; f += g * 1.12)
+        for (let x = -41; x < 43; x += Math.min(0.4, g * 0.5)) {
+          const y = midY(x) + f,
+            h = L.height(x, y)
+          if (
+            Geo.lane(x) < 1.2 + g * 0.5 ||
+            (o.length && o[o.length - 1][2] === f && x - o[o.length - 1][0] < g) ||
+            Geo.landing(x) < 2 + g * 0.5 ||
+            Math.hypot((x - Land.HALL[0]) / (8.4 + g * 0.5), (f - Land.HALL[1] - 1.4) / (5.2 + g * 0.5)) < 1 ||
+            Math.hypot(x, y) > outR(I.st, Math.atan2(y, x)) * 0.9 ||
+            Math.abs(L.height(x + 1, y) - h) + Math.abs(L.height(x, y + 1) - h) > 0.16 ||
+            I.homes.some(
+              (q) => Math.abs(q.x - x) < u * 0.5 * (q.wd || 1) + g * 0.55 && Math.abs(q.y - y) < u * 0.5 + g * 0.75,
+            )
+          )
+            continue
+          o.push([x, y, f])
+        }
+      return o
+        .sort(
+          (a, b) =>
+            Math.hypot(a[0] - Land.HALL[0], a[1] - midY(a[0]) - 9) -
+            Math.hypot(b[0] - Land.HALL[0], b[1] - midY(b[0]) - 9),
+        )
+        .map((q) => [q[0], q[1]])
+    })())
+  const roleOf = (p, k) => {
+    const j = p.h.J[k]
+    return j < 250 ? 'S' + p.h.P.firms[j].id : j === 254 ? 'ill' : j === 255 ? 'seek' : 'gone'
+  }
+  // where somebody's own spot is right now. A worker's spot moves only when the fence does.
+  // nobody stands in a fence: whoever would is moved the short way to one side of it
+  const offRail = (I, x, y, more = 0) => {
+    if (!I.rails?.length) return [x, y]
+    const M = (I.railMap ||= (() => {
+        const m = new Map()
+        for (const r of I.rails) {
+          const k = Math.floor(r[0] / 3) * 999 + Math.floor(r[1] / 3)
+          ;(m.get(k) || m.set(k, []).get(k)).push(r)
+        }
+        return m
+      })()),
+      m = 0.3 + (I.p / U) * 0.26,
+      i = Math.floor(x / 3),
+      j = Math.floor(y / 3)
+    for (let a = -1; a <= 1; a++)
+      for (let b = -1; b <= 1; b++)
+        for (const [rx, ry, sx, sy, l] of M.get((i + a) * 999 + j + b) || []) {
+          const dx = x - rx,
+            dy = y - ry,
+            u = dx * sy - dy * sx
+          if (Math.abs(u) < m && Math.abs(dx * sx + dy * sy) < l / 2 + 0.15) {
+            const g = (u < 0 ? -m - more : m + more) - u
+            x += sy * g
+            y -= sx * g
+          }
+        }
+    return [x, y]
+  }
+  const spot = (I, p) => {
+    const s = spot0(I, p)
+    if (s[2] >= 1 && s[2] <= 3) {
+      const o = offRail(I, s[0], s[1], ((rnd(p.i * 1.3) * I.p) / U) * 1.1)
+      s[0] = o[0]
+      s[1] = o[1]
+    }
+    if (I.solid && s[2] >= 1 && s[2] !== 7 && s[2] !== 9) {
+      const o = Solid.push(I, s[0], s[1], (I.p / U) * 0.19)
+      if (Solid.land(I, o[0], o[1])) {
+        s[0] = o[0]
+        s[1] = o[1]
+      }
+    }
+    return s
+  }
+  function spot0(I, p) {
+    const { key, slot } = p
+    if (key === 'ill') {
+      const b = I.beds[slot % I.beds.length]
+      return [b[0], b[1], 0]
+    }
+    if (key === 'seek' && p.tent >= 0) {
+      const c = camp(I, p.tent),
+        g = I.p / U,
+        w = p.tent % I.tentShare
+      return [c[0] + g * (0.55 - w * 0.5), c[1] + g * (0.5 + (w % 2) * 0.12), 8, 1.571]
+    }
+    if (key === 'seek') {
+      if (slot < I.queue) {
+        const r = slot % 2,
+          n = slot >> 1,
+          g = (I.p / U) * 0.85,
+          d = PIER + 0.135 + (n * g) / 47,
+          dry = ((I.lineDry ||= {})[n] ??= (() => {
+            let q = 0.975
+            while (
+              q > 0.9 &&
+              lands[I.st].height(Math.cos(d) * outR(I.st, d) * q, Math.sin(d) * outR(I.st, d) * q) < 0.07
+            )
+              q -= 0.006
+            return q
+          })()),
+          R = outR(I.st, d) * (dry - (r * g) / 47)
+        return [Math.cos(d) * R, Math.sin(d) * R, 1]
+      }
+      const s = I.sand[(slot - I.queue) % I.sand.length]
+      return [s[0], s[1], 2, s[2]]
+    }
+    if (key === 'gone') return [0, 0, 9]
+    const f = FID[I.id][key.slice(1)],
+      s = I.by[f.id]
+    if (s && s.P.length && (slot < keepers(I, s, f) || slot >= keepers(I, s, f) + roomFor(I, s))) {
+      const D = Solid.door(I, ['S', f.id])
+      return [D[0][0], D[0][1], 7]
+    }
+    if (s && s.P.length) {
+      const m = mid(s.P),
+        cap = Math.min(roomFor(I, s), Math.max(6, (((staff(f, I.k) || 1) * I.n) / T(I.id).hh.length) * 1.15)),
+        B = s.box,
+        g = (I.p / U) * 0.7
+      let x = 0,
+        y = 0
+      for (let t = 0; t < 12; t++) {
+        const a = slot * 2.39996 + f.id + t * 1.13,
+          q = Math.sqrt(t ? ((slot * 0.618 + t * 0.382) % 1) * 0.85 + 0.15 : ((slot % cap) + 0.7) / cap),
+          cx = Math.cos(a),
+          cy = Math.sin(a)
+        let R = 60
+        for (let i = 0, n = s.P.length; i < n; i++) {
+          const A = s.P[i],
+            B = s.P[(i + 1) % n],
+            ex = B[0] - A[0],
+            ey = B[1] - A[1],
+            den = cx * ey - cy * ex
+          if (Math.abs(den) < 1e-6) continue
+          const t = ((A[0] - m[0]) * ey - (A[1] - m[1]) * ex) / den,
+            w = ((A[0] - m[0]) * cy - (A[1] - m[1]) * cx) / den
+          if (t > 0 && w >= -0.001 && w <= 1.001 && t < R) R = t
+        }
+        R = Math.max(R * 0.55, R - 1.7)
+        x = m[0] + cx * R * q
+        y = m[1] + cy * R * q
+        if ((t < 9 && Geo.depth(s.P, x, y) < 1.15 + (I.p / U) * 0.22) || (t < 11 && !Solid.canReach(I, s, x, y)))
+          continue
+        if (
+          t < 9
+            ? (Math.abs(x - B[0]) > B[2] + g || Math.abs(y - B[1]) > B[3] + g) && !(s.deps && City.inYard(s, x, y, g))
+            : !Land.under(s, x, y, g)
+        )
+          return [x, y, 3]
+      }
+      {
+        x = B[0] + (B[2] + g) * (((slot * 0.618) % 1) * 2 - 1)
+        y = B[1] + B[3] + g * (1 + (slot % 3))
+      }
+      return [x, y, 3]
+    }
+    if (f.k === 'Healthcare') {
+      const a = slot * 2.4
+      return [
+        CARE[0] + Math.cos(a) * CR[0] * 0.5 * Math.sqrt(((slot + 1) / 24) % 1),
+        CARE[1] + Math.sin(a) * CR[1] * 0.45 * Math.sqrt(((slot + 1) / 24) % 1),
+        4,
+      ]
+    }
+    if (f.k === 'PublicWorks') {
+      const a = slot * 1.9,
+        T_ = I.town,
+        x = -38 + ((slot * 23.7) % 76),
+        o = openNear(I, x, midY(x) + T_.y0 + T_.pitch * (slot % T_.rows) + ((slot % 2) - 0.5) * T_.half)
+      return [o[0], o[1], 5]
+    }
+    const h = I.homes[(slot * 13 + f.id) % I.homes.length]
+    const o = openNear(I, h.x + (((rnd(slot) - 0.5) * I.hs) / U) * 0.9, h.y - ((h.side * I.hs) / U) * 0.78),
+      qx = o[0] + (rnd(slot * 3.1 + 1) - 0.5) * 1.5,
+      qy = o[1] + (rnd(slot * 5.3 + 2) - 0.5) * 1.1
+    if (I.city)
+      for (let t = 0; t < 8; t++) {
+        const w = 2 + t * 0.9,
+          X = o[0] + (rnd(slot * 3.1 + t * 7.3) - 0.5) * w * 1.3,
+          Y = o[1] + (rnd(slot * 5.3 + t * 4.7) - 0.5) * w
+        if (costAt(I, X, Y) && !inHome(I, X, Y)) return [X, Y, 6]
+      }
+    return costAt(I, qx, qy) ? [qx, qy, 6] : [o[0], o[1], 6]
+  }
+  // how many can work on a plot without standing in each other; the rest are indoors
+  const roomFor = (I, s) => {
+    let a = 0
+    const P = I.city
+      ? s.inP === s.P
+        ? s.inn
+        : ((s.inP = s.P), (s.inn = s.P.length && Geo.depth(s.P, ...mid(s.P)) > 1.5 ? Geo.inset(s.P, 1.3) : []))
+      : s.P
+    for (let i = 0, n = P.length; i < n; i++) {
+      const A = P[i],
+        B = P[(i + 1) % n]
+      a += A[0] * B[1] - A[1] * B[0]
+    }
+    const z_ = I.city ? (I.p / U) * 0.9 : 0
+    a = Math.max(0, Math.abs(a) / 2 - (s.box[2] + z_) * (s.box[3] + z_) * 4)
+    return Math.max(3, Math.floor((a * (I.city ? 0.4 : 0.6)) / ((I.p / U) * 0.75) ** 2))
+  }
+  // a few of the staff serve inside; you meet them when the roof comes off
+  const keepers = (I, s, f) => {
+    const n = ((staff(f, I.k) || 0) * I.n) / T(I.id).hh.length
+    return n < 3 ? 0 : Math.min(s.bays.size, Math.ceil(n * 0.22))
+  }
+  // what the job looks like
+  const ACT = {
+    wheat: 'rake',
+    beds: 'rake',
+    vines: 'pick',
+    orchard: 'reach',
+    flowers: 'pick',
+    glass: 'pick',
+    meadow: 'stand',
+    sheets: 'reach',
+    cars: 'fix',
+    crates: 'haul',
+    garden: 'pick',
+    paper: 'haul',
+    timber: 'saw',
+  }
+  const actOf = (I, p) => {
+    if (!p.key || p.key[0] !== 'S') return null
+    const f = FID[I.id][p.key.slice(1)],
+      s = I.by[f.id]
+    if (s) return p.slot % 5 === 4 ? 'haul' : ACT[Land.CROP(f)]
+    return f.k === 'Healthcare' ? 'tend' : f.k === 'PublicWorks' ? 'rake' : p.slot % 2 ? 'reach' : 'pick'
+  }
+  const clear = (I, x0, y0, x1, y1) => Solid.clear(I, x0, y0, x1, y1, (I.p / U) * 0.13)
+  const wayTo = (I, p, x, y) => {
+    const s = p.key?.[0] === 'S' ? I.by[+p.key.slice(1)] : null
+    if (s && s.P.length && inside(s.P, x, y)) return p.key
+    if (p.key === 'ill' || Math.hypot((x - CARE[0]) / CR[0], (y - CARE[1]) / CR[1]) < 1) return 'C'
+    if (p.key === 'seek') {
+      const a = ((((Math.atan2(y, x) - PIER + 0.7 + 0.21) % TAU) + TAU) % TAU) / 0.42
+      return 'b' + clamp(Math.floor(a), 0, 7)
+    }
+    const off = y - midY(x)
+    let b = 1e9,
+      h = 0
+    I.homes.forEach((z) => {
+      const d = (z.x - x) ** 2 + (z.y - y) ** 2
+      if (d < b) {
+        b = d
+        h = z.hub
+      }
+    })
+    return 'h' + h
+  }
+  function send(I, p, x, y, way, then) {
+    const from = p.st,
+      room = p.room
+    p.path = null
+    p.ghost = 0
+    p.sure = 0
+    p.nope = 0
+    p.room = null
+    if ((from === 'in' || from === 'home') && room && !I.calm) {
+      const D = Solid.door(I, room)
+      if (D) {
+        const q = D[D.length - 1]
+        p.x = q[0]
+        p.y = q[1]
+        p.up = q[2]
+        p.path = D.slice(0, -1).reverse()
+        p.ghost = p.path.length
+      }
+    }
+    p.tx = x
+    p.ty = y
+    p.way = way
+    p.then = then
+    p.off = null
+    p.st = 'go'
+    p.stuck = 0
+    const d = Math.hypot(x - p.x, y - p.y),
+      v = hp(p.h, I.k),
+      on = p.ride
+    p.far = d
+    p.want = !way || d < 17 || v === 1 ? 0 : v === 0 ? 2 : 1
+    if (v === 1 && d > 26) p.want = 1
+    if (on === 1 && !p.want && d > 3) p.want = 1
+    if (on && !p.want) p.v = Math.min(p.v, (I.p / U) * 2.2)
+    p.trip = 0
+    p.enter = null
+  }
+  // a change of circumstances: a new job, a lost one, an illness
+  function change(I, k, snap) {
+    I.k = k
+    const n = T(I.id).hh.length
+    I.queue = Math.min(26, Math.round(((count(I.id, k * 4, 'l') * I.n) / n) * 0.12))
+    for (const p of I.folk) {
+      const r = roleOf(p, k),
+        out = r !== 'gone' && r !== 'ill' && p.h.noHome(k),
+        had = p.tent >= 0
+      if (out && !had) {
+        const L = (I.slots.tent ||= [])
+        let j = L.indexOf(null)
+        if (j < 0) j = L.length
+        L[j] = p.i
+        p.tent = j
+      } else if (!out && had) {
+        I.slots.tent[p.tent] = null
+        p.tent = -1
+      }
+      if (p.key === r) {
+        if (out !== had && r === 'seek' && !snap) {
+          const s = spot(I, p)
+          send(I, p, s[0], s[1], wayTo(I, p, s[0], s[1]), 'arrive')
+        }
+        continue
+      }
+      const first = !p.key
+      leave(I, p)
+      p.key = r
+      p.slot = r === 'gone' ? 0 : take(I, r, p)
+      p.job = actOf(I, p)
+      if (first || snap || r === 'gone') {
+        p.fade = first ? 2 : 1
+        p.st = 'fade'
+      } else {
+        const s = spot(I, p)
+        send(I, p, s[0], s[1], wayTo(I, p, s[0], s[1]), 'arrive')
+      }
+    }
+  }
+  // nobody sits down where the ground falls away under their feet
+  const flat = (I, x, y, f) => {
+    const b = I.p / U,
+      h = groundAt(I, x, y)
+    return Math.abs(h - groundAt(I, x + Math.cos(f) * 0.4 * b, y + Math.sin(f) * 0.4 * b)) < 0.1 * b * U
+  }
+  function arrive(I, p) {
+    p.v = 0
+    p.new_ = now
+    p.ride = p.want = 0
+    p.path = null
+    p.ghost = 0
+    p.up = 0
+    const s = spot(I, p)
+    p.kind = s[2]
+    if (p.key === 'ill') {
+      p.st = 'lie'
+      p.x = s[0]
+      p.y = s[1]
+      if (p.size < 0.1) p.yaw = 0
+    } else if (p.kind === 7) {
+      p.st = 'in'
+      p.room = ['S', +p.key.slice(1)]
+      p.t = 14 + rnd(p.i + now) * 30
+    } else if (p.key === 'seek') {
+      p.st =
+        p.kind === 1 ? 'queue' : (p.i * 7) % 10 < (p.kind === 8 ? 8 : 5) && flat(I, s[0], s[1], s[3]) ? 'sit' : 'wait'
+      p.face = p.kind === 1 ? PIER : s[3]
+      p.t = 5 + rnd(p.i + now) * 14
+    } else {
+      p.st = 'work'
+      p.t = 3.5 + rnd(p.i * 3 + now) * 6
+    }
+  }
+  const shopFor = (I, r) => {
+    const k = I.k,
+      fd = r % 1 < 0.62 ? 'Food' : 'Services',
+      L = I.shops.filter((s) => s.f.k === fd && s.P.length)
+    let q = rnd(r * 91.7) * L.reduce((a, s) => a + s.A, 0)
+    for (const s of L) {
+      q -= s.A
+      if (q <= 0) return s
+    }
+    return L[0]
+  }
+  function next(I, p) {
+    const r = rnd(p.i * 1.7 + Math.floor(now * 3) * 0.37),
+      v = hp(p.h, I.k),
+      s = spot(I, p)
+    if (p.st === 'counter') {
+      p.bits |= BIT.bag
+      leaveQueue(p)
+      const h = I.homes[p.home],
+        R = p.key[0] === 'S' && r < 0.5
+      if (R) return send(I, p, s[0], s[1], wayTo(I, p, s[0], s[1]), 'arrive')
+      const D = Solid.door(I, ['h', p.home])
+      return send(I, p, D[0][0], D[0][1], 'h' + h.hub, 'home')
+    }
+    if (p.st === 'in') {
+      const s_ = I.by[+p.key.slice(1)],
+        in_ = s_ && s_.P.length ? (I.slots[p.key] || []).length - roomFor(I, s_) : 1
+      if (r > 0.3 * Math.min(1, (I.city ? 4 + s_?.bays.size * 1.5 : 40) / Math.max(1, in_))) {
+        p.t = 10 + rnd(now + p.i) * 8
+        return
+      }
+      const z = s_ && s_ !== I.cutS && I.p / U
+      if (!z) {
+        p.t = 6
+        return
+      }
+      return send(
+        I,
+        p,
+        I.city ? s_.box[0] + (rnd(p.i + now) - 0.5) * 2 * (s_.box[2] + z) : p.x + (rnd(p.i + now) - 0.5) * z * 5,
+        p.y + z * (1 + rnd(now) * 2),
+        null,
+        'air',
+      )
+    }
+    if (s[2] === 7 && p.st !== 'counter' && p.st !== 'home')
+      return send(I, p, s[0], s[1], Math.hypot(p.x - s[0], p.y - s[1]) > 3 ? wayTo(I, p, s[0], s[1]) : null, 'arrive')
+    if (p.st === 'home') {
+      p.bits &= ~BIT.bag
+      return send(I, p, s[0], s[1], wayTo(I, p, s[0], s[1]), 'arrive')
+    }
+    if (v === 2 && r < (p.key === 'seek' ? 0.035 : 0.05)) {
+      const z = shopFor(I, p.i * 0.77 + now)
+      if (z) {
+        return queueAt(I, p, z)
+      }
+    }
+    if (p.key === 'seek') {
+      if ((p.kind === 2 || p.kind === 8) && r > 0.84 && p.st !== 'sit') {
+        const a = rnd(p.i + now) * TAU,
+          x = s[0] + Math.cos(a) * 3.2,
+          y = s[1] + Math.sin(a) * 3.2
+        if (costAt(I, x, y) && lands[I.st].height(x, y) > 0.055 && clear(I, p.x, p.y, x, y))
+          return send(I, p, x, y, null, 'pause')
+      }
+      {
+        const d_ = Math.hypot(p.x - s[0], p.y - s[1])
+        if (d_ > 0.5) return send(I, p, s[0], s[1], d_ > 6 ? wayTo(I, p, s[0], s[1]) : null, 'arrive')
+      }
+      p.t = 6 + r * 12
+      if (p.st === 'wait' && r > 0.3 && r < 0.4) p.st = 'sit'
+      else if (p.st === 'sit' && r < 0.12) p.st = 'wait'
+      return
+    }
+    // the next bit of work, close by
+    const c = 1.6 + rnd(p.i + 9) * 1.8,
+      S = I.by[+p.key.slice(1)],
+      far_ = Math.hypot(p.x - s[0], p.y - s[1]),
+      body = I.p / U
+    for (let t = 0; t < 4; t++) {
+      const a = rnd(p.i * 2.3 + Math.floor(now) + t * 1.7) * TAU
+      let x = s[0] + Math.cos(a) * c,
+        y = s[1] + Math.sin(a) * c * 0.8
+      if (
+        S && S.P.length
+          ? !inside(S.P, x + Math.cos(a), y + Math.sin(a)) || !Solid.canReach(I, S, x, y)
+          : !costAt(I, x, y)
+      )
+        continue
+      ;[x, y] = offRail(I, x, y, rnd(p.i * 1.3) * body)
+      ;[x, y] = Solid.push(I, x, y, body * 0.19)
+      if (crowded(I, p, x, y) || !clear(I, p.x, p.y, x, y)) continue
+      return send(I, p, x, y, null, 'work')
+    }
+    if (far_ > 0.6) return send(I, p, s[0], s[1], far_ > 6 ? wayTo(I, p, s[0], s[1]) : null, 'work')
+    p.t = 3 + r * 4
+  }
+  function queueAt(I, p, s) {
+    const Q = (s.queue ||= [])
+    let j = Q.indexOf(null)
+    if (j < 0) j = Q.length
+    if (j > 17) return
+    Q[j] = p
+    p.q = [s, j]
+    const g = (I.p / U) * 0.8,
+      w = (j % 3) - 1,
+      y = s.box[1] + s.box[3] + 0.55 + (Math.floor(j / 3) + 0.6) * g
+    send(I, p, s.bx + ((0.5 * I.hs) / U) * 0.2 + w * g * 1.1, y, 'S' + s.f.id, 'counter')
+  }
+  const leaveQueue = (p) => {
+    if (p.q) {
+      p.q[0].queue[p.q[1]] = null
+      p.q = null
+    }
+  }
+  const turnTo = (p, a, dt, k = 7) => {
+    let d = (a - p.yaw) % TAU
+    if (d > Math.PI) d -= TAU
+    if (d < -Math.PI) d += TAU
+    const s = clamp(d * k, -5.5, 5.5) * dt
+    p.yaw += Math.abs(s) > Math.abs(d) ? d : s
+    return Math.abs(d)
+  }
+  // who is standing or walking where, looked up afresh every frame, so that nobody walks through anybody
+  const spotOf = (z, x, y) =>
+    clamp(Math.floor((y + E) / z.c), 3, z.g - 4) * z.g + clamp(Math.floor((x + E) / z.c), 3, z.g - 4)
+  const hood = (I) => {
+    const c = clamp((0.7 * I.p) / U, 0.34, 1.5),
+      g = Math.ceil((2 * E) / c),
+      S = I.folk,
+      z =
+        I.hood?.c === c && I.hood.n.length >= S.length
+          ? I.hood
+          : (I.hood = { c, g, h: new Int32Array(g * g), f: new Int32Array(g * g), n: new Int32Array(S.length), fn: [] })
+    z.h.fill(-1)
+    z.f.fill(-1)
+    z.fn.length = 0
+    const V = (I.movers = [...(I.reapers || [])]),
+      b = I.p / U,
+      vans = (I.vans = [])
+    for (const p of S) {
+      if (p.vs > 0.3) {
+        vans.push(p)
+        const e = b * 0.4,
+          a = Math.sin(p.yaw) * e,
+          o = Math.cos(p.yaw) * e
+        V.push(
+          [p.x + a, p.y + o, e * 1.05, p.i],
+          [p.x - a, p.y - o, e * 1.05, p.i],
+          [p.x + a * 2.7, p.y + o * 2.7, e * 0.9, p.i],
+          [p.x + a * 4.3, p.y + o * 4.3, e * 0.9, p.i],
+        )
+      } else if (p.ghost && p.st === 'go' && p.size > 0.4) V.push([p.x, p.y, 0.16 * b, p.i])
+      else if (p.size < 0.4 || p.st === 'in' || p.st === 'home' || p.st === 'lie' || p.ghost) continue
+      const q = spotOf(z, p.x, p.y)
+      z.n[p.i] = z.h[q]
+      z.h[q] = p.i
+    }
+    V.forEach(([x, y, r], v) => {
+      const k = Math.ceil((r + 0.2 * b) / c),
+        q = spotOf(z, x, y)
+      for (let j = -k; j <= k; j++)
+        for (let i = -k; i <= k; i++) {
+          const o = q + j * g + i
+          if (o < 0 || o >= g * g) continue
+          z.fn.push(v, z.f[o])
+          z.f[o] = z.fn.length - 2
+        }
+    })
+  }
+  const around = (I, x, y, R, f) => {
+    const z = I.hood
+    if (!z) return
+    const k = Math.min(3, Math.ceil(R / z.c)),
+      q = spotOf(z, x, y)
+    for (let j = -k; j <= k; j++)
+      for (let i = -k; i <= k; i++)
+        for (let n = z.h[q + j * z.g + i]; n >= 0; n = z.n[n]) {
+          const o = I.folk[n],
+            a = o.x - x,
+            b = o.y - y
+          if (a * a + b * b < R * R) f(o, a, b, Math.hypot(a, b))
+        }
+  }
+  const crowded = (I, p, x, y) => {
+    let c = false
+    around(I, x, y, (0.34 * I.p) / U, (o) => {
+      if (o !== p && o.st !== 'go') c = true
+    })
+    return c
+  }
+  // walking up to somebody: bear to one side of them, and never closer than a shoulder's width. The van slows down for people instead, and a bike waits behind the van.
+  const RO = { turn: 0, slow: 1, x: 0, y: 0, k: 1.2 }
+  function round_(I, p, w, body, ride) {
+    RO.turn = 0
+    RO.slow = 1
+    RO.x = RO.y = 0
+    RO.k = 1.2
+    if (I.n > 1200 && (!p.on || (I.tall < 6 && ride !== 2))) return RO
+    const hx = Math.sin(w),
+      hy = Math.cos(w),
+      R = body * (ride === 2 ? 2.3 : ride ? 0.95 : 0.66)
+    around(I, p.x, p.y, R, (o, a, b, e) => {
+      if (o === p || (o.vs > 0.3 && (ride !== 2 || Math.cos(o.yaw - p.yaw) < 0.3))) return
+      const f = a * hx + b * hy,
+        s = a * hy - b * hx
+      if (ride === 2) {
+        if (f > 0 && Math.abs(s) < 0.5 * body)
+          RO.slow = Math.min(RO.slow, clamp((f - 0.95 * body) / (1.2 * body), 0.06, 1))
+        return
+      }
+      if (f > 0 && e > 1e-4)
+        RO.turn += ((Math.abs(s) < 0.02 * body ? (p.i > o.i ? 1 : -1) : s > 0 ? -1 : 1) * (1 - e / R) * 1.15 * f) / e
+      if (e < 0.3 * body) {
+        const k = e > 1e-4 ? (0.3 * body - e) / e : 0
+        RO.x -= a * k
+        RO.y -= b * k
+      }
+    })
+    if (ride === 1)
+      for (const o of I.vans || []) {
+        const a = o.x - p.x,
+          b = o.y - p.y,
+          f = a * hx + b * hy
+        if (f > 0 && f < 2.3 * body && Math.abs(a * hy - b * hx) < 0.55 * body && Math.cos(o.yaw - p.yaw) > -0.2)
+          RO.slow = Math.min(RO.slow, clamp((f - 1.2 * body) / (1.1 * body), 0.02, 1))
+      }
+    RO.turn = clamp(RO.turn, -1, 1)
+    if (ride !== 2) {
+      const m = shove(I, p, body)
+      if (m) {
+        RO.x += m[0]
+        RO.y += m[1]
+        RO.k = ride ? 5 : 3
+      }
+    }
+    return RO
+  }
+  // the van and the harvester coming through: how far to step out of their way
+  const shove = (I, p, body) => {
+    const z = I.hood
+    if (!z) return null
+    let o = null
+    for (let n = z.f[spotOf(z, p.x, p.y)]; n >= 0; n = z.fn[n + 1]) {
+      const [x, y, r, i] = I.movers[z.fn[n]]
+      if (i === p.i) continue
+      const a = p.x - x,
+        b = p.y - y,
+        d = Math.hypot(a, b),
+        R = r + 0.18 * body
+      if (d < R && d > 1e-4) {
+        const k = (R - d) / d
+        o ||= [0, 0, 0]
+        o[0] += a * k
+        o[1] += b * k
+        o[2] = Math.hypot(o[0], o[1]) || 1
+      }
+    }
+    return o
+  }
+  // two people on one spot: the later one takes a step to the side
+  const apart = (I, p, body) => {
+    let q = null
+    around(I, p.x, p.y, 0.27 * body, (o, a, b, e) => {
+      if (o.i < p.i && o.st !== 'go' && !(o.vs > 0.3) && !q)
+        q = e > 0.01 ? [-a / e, -b / e] : [Math.sin(p.i * 2.4), Math.cos(p.i * 2.4)]
+    })
+    if (!q) return null
+    const o = Solid.push(I, p.x + q[0] * 0.14 * body, p.y + q[1] * 0.14 * body, body * 0.15, p.i)
+    return Solid.land(I, o[0], o[1]) && Math.hypot(o[0] - p.x, o[1] - p.y) < 0.4 * body ? o : null
+  }
+  // a fence has just moved and this spot is not on the map of the way yet: the nearest one that is
+  const joinAt = (I, D, q) => {
+    const M = I.M
+    for (let k = 1; k < 15; k++)
+      for (let a = 0; a < 16; a++) {
+        const o = q + Math.round(Math.cos(a * 0.3927) * k) + Math.round(Math.sin(a * 0.3927) * k) * M
+        if (o >= 0 && o < M * M && D[o] < 1e9 && I.cost[o])
+          return [((o % M) + 0.5) * I.cs - E, (Math.floor(o / M) + 0.5) * I.cs - E]
+      }
+    return null
+  }
+  // the spot this many steps further along the way
+  const ahead = (I, p, n) => {
+    const D = I.ways?.get(p.way)?.D
+    if (!D) return null
+    const M = I.M
+    let q = clamp(Math.floor((p.y + E) / I.cs), 1, M - 2) * M + clamp(Math.floor((p.x + E) / I.cs), 1, M - 2)
+    if (D[q] >= 1e9) {
+      const o = openNear(I, p.x, p.y)
+      q = clamp(Math.floor((o[1] + E) / I.cs), 1, M - 2) * M + clamp(Math.floor((o[0] + E) / I.cs), 1, M - 2)
+    }
+    for (let t = 0; t < n; t++) {
+      let b = q
+      for (const o of [1, -1, M, -M]) if (D[q + o] < D[b]) b = q + o
+      if (b === q) break
+      q = b
+    }
+    return [((q % M) + 0.5) * I.cs - E, (Math.floor(q / M) + 0.5) * I.cs - E]
+  }
+  // after a jump in time everybody is put where they belong at once: sort out who stands in what before it is seen
+  const settle = (I) => {
+    hood(I)
+    for (let t = 0; t < 3; t++) {
+      for (const p of I.folk) {
+        if (!/work|wait|sit|queue/.test(p.st) || (p.size > 0.98 && t > 1)) continue
+        const b = I.p / U,
+          o = Solid.push(I, p.x, p.y, b * 0.15, p.i)
+        p.x = o[0]
+        p.y = o[1]
+        const a = apart(I, p, b)
+        if (a) {
+          p.x = a[0]
+          p.y = a[1]
+        }
+      }
+      hood(I)
+    }
+  }
+  const STAND = { work: 1, wait: 1, sit: 1, queue: 1, counter: 1 }
+  // one person, one moment
+  function live(I, p, dt) {
+    const body = I.p / U,
+      tall = body * (I.look || 1),
+      v = hp(p.h, I.k)
+    let amp = 0,
+      lean = v === 1 ? 0.2 : p.h.age > 57 ? 0.06 : 0,
+      al = 0,
+      ar = 0,
+      el = 0.15,
+      hd = (1 - p.h.m[I.k] / 100) * 0.28 - 0.02,
+      hy = 0,
+      md = 0,
+      bits = p.bits & BIT.bag
+    if (p.fade) {
+      p.size = Math.max(0, p.size - dt * 6)
+      if (p.size <= 0 || p.fade === 2) {
+        leaveQueue(p)
+        p.bits = 0
+        const g = p.key === 'gone'
+        if (g) {
+          p.size = 0
+          return
+        }
+        const s = spot(I, p)
+        p.x = s[0]
+        p.y = s[1]
+        p.fade = 0
+        p.ride = 0
+        arrive(I, p)
+        p.t = rnd(p.i * 7.7) * 9
+        if (p.st === 'lie') p.yaw = 0
+        else if (p.st === 'queue') p.yaw = 1.571 - PIER
+        else if (p.face != null) p.yaw = 1.571 - p.face
+        else p.yaw = rnd(p.i) * TAU
+        p.dress = -1
+        p.z = groundAt(I, p.x, p.y)
+      }
+    } else if (p.size < 1 && p.st !== 'home' && p.st !== 'in') p.size = Math.min(1, p.size + dt * 5)
+    if (p.st === 'go') {
+      const real = !I.calm && !!I.solid
+      let dx = p.tx - p.x,
+        dy = p.ty - p.y,
+        d = Math.hypot(dx, dy),
+        ok = true,
+        w_ = null
+      p.trip = (p.trip || 0) + dt
+      // bikes and the van keep to the lanes; in a yard, at a door and on the care garden everybody is on foot
+      {
+        const c = p.want && !p.ghost ? costAt(I, p.x, p.y) : 99,
+          w =
+            c <= (p.want === 2 ? 11 : 22) &&
+            !yardAt(I, p.x, p.y) &&
+            (p.want === 1 || Math.hypot((p.x - CARE[0]) / CR[0], (p.y - CARE[1]) / CR[1]) > 0.8)
+              ? p.want
+              : 0
+        if (w === p.ride) p.rw = 0
+        else if ((p.rw = (p.rw || 0) + dt) > 0.3 || p.ghost) {
+          p.ride = w
+          p.rw = 0
+        }
+      }
+      const ride = p.ride,
+        r = body * (ride === 2 ? 0.36 : ride ? 0.15 : 0.13)
+      const walk = (P) => {
+        p.path = P
+        w_ = P[0]
+        dx = w_[0] - p.x
+        dy = w_[1] - p.y
+        d = Math.hypot(dx, dy) + (P.length > 1 || p.way ? 9 : 0)
+      }
+      // one straight walk after another: round something, or through a door
+      if (p.path) {
+        let w = p.path[0]
+        while (
+          w &&
+          Math.hypot(w[0] - p.x, w[1] - p.y) < (p.ghost ? 0.1 : p.path.length > 1 || p.way ? 0.4 : 0.05) * body + 0.03
+        ) {
+          p.path.shift()
+          if (p.ghost) p.ghost--
+          w = p.path[0]
+        }
+        if (
+          w &&
+          !p.ghost &&
+          !p.way &&
+          p.path.length === 1 &&
+          p.stuck > 0.3 &&
+          Math.hypot(p.tx - p.x, p.ty - p.y) < 0.5 * body
+        ) {
+          w = null
+          p.tx = p.x
+          p.ty = p.y
+          p.sure = 1
+          p.path = null
+        } else if (w) walk(p.path)
+        else {
+          p.path = null
+          if (!p.way) p.sure = p.enter ? 1 : 0
+        }
+      }
+      if (!p.path && !p.sure) {
+        if (p.way && d < 5.5 && clear(I, p.x, p.y, p.tx, p.ty)) {
+          p.way = null
+          p.sure = 1
+        }
+        if (p.way) {
+          const D = field(I, p.way)
+          if (!D) ok = false
+          else {
+            const M = I.M,
+              i = clamp(Math.floor((p.x + E) / I.cs), 1, M - 2),
+              j = clamp(Math.floor((p.y + E) / I.cs), 1, M - 2),
+              q = j * M + i,
+              d0 = D[q]
+            if (d0 < 14) p.way = null
+            else {
+              let ax = 0,
+                ay = 0
+              for (let b = -1; b <= 1; b++)
+                for (let a = -1; a <= 1; a++) {
+                  if (!a && !b) continue
+                  const e = D[q + b * M + a]
+                  if (e >= 1e9) continue
+                  const g = d0 - e
+                  if (g > 0) {
+                    const w = (g * g) / (a && b ? 2.83 : 1)
+                    ax += a * w
+                    ay += b * w
+                  }
+                }
+              if (d0 >= 1e9) {
+                const o = joinAt(I, D, q)
+                if (!o) {
+                  p.nope += dt * 4
+                  ok = false
+                } else if (!real) {
+                  ax = o[0] - p.x
+                  ay = o[1] - p.y
+                } else if (I.plans > 0) {
+                  I.plans--
+                  const P = clear(I, p.x, p.y, o[0], o[1]) ? [o] : Solid.path(I, p.x, p.y, o[0], o[1], r, p.i, 6000)
+                  if (P?.length) walk(P)
+                  else {
+                    p.nope++
+                    ok = false
+                  }
+                } else ok = false
+              }
+              if (!w_ && ok) {
+                const l = Math.hypot(ax, ay) || 1,
+                  sd = p.side * 0.5
+                dx = ax / l - (ay / l) * sd
+                dy = ay / l + (ax / l) * sd
+                d = 99
+              }
+            }
+          }
+        }
+        if (!p.way && !p.sure) {
+          if (!real || clear(I, p.x, p.y, p.tx, p.ty)) p.sure = 1
+          else if (I.plans > 0) {
+            I.plans--
+            const P = Solid.path(I, p.x, p.y, p.tx, p.ty, r, p.i)
+            p.sure = 1
+            if (P?.length) walk(P)
+            else {
+              p.nope++
+              p.sure = 0
+            }
+          } else ok = false
+        }
+      }
+      const top =
+          body *
+          p.gait *
+          (p.ghost
+            ? 0.95
+            : (v === 1 ? (ride ? 0.85 : 0.62) : 1) *
+              (ride === 1 ? 3.5 : ride === 2 ? 5.2 : d > 8 || p.far > 9 ? 1.45 : 1)),
+        stop = Math.min(top, 0.25 * body + d * (ride ? 1.15 : 2.4))
+      let w = Math.atan2(dx, dy)
+      const N_ = real && ok && !p.ghost ? round_(I, p, w, body, ride) : null
+      if (N_ && d > 0.5 * body) w += N_.turn
+      const off = ok ? turnTo(p, w, dt, ride ? 5 : 7) : 0,
+        want = ok ? stop * clamp(1.25 - off * 0.9, 0.12, 1) * (N_ ? N_.slow : 1) : 0
+      p.v += clamp(want - p.v, -dt * body * (N_ && N_.slow < 0.6 ? 14 : 6), dt * body * (ride ? 2.6 : 3))
+      if (p.md === 2 && !ride) p.v = Math.min(p.v, body * 2.2)
+      const d_ = w_ ? Math.hypot(dx, dy) : d,
+        st = Math.min(p.v * dt, d_)
+      let nx = p.x + Math.sin(p.yaw) * st,
+        ny = p.y + Math.cos(p.yaw) * st
+      if (d_ < (p.ghost ? 2 : 0.8) * body) {
+        nx = p.x + (dx / (d_ || 1)) * st
+        ny = p.y + (dy / (d_ || 1)) * st
+      }
+      if (p.ghost) {
+        const h = w_?.[2] || 0
+        p.up = (p.up || 0) + (h - (p.up || 0)) * Math.min(1, st / Math.max(d_, 0.02))
+      } else {
+        p.up = 0
+        if (real) {
+          if (N_) {
+            const l = Math.hypot(N_.x, N_.y),
+              k = l ? Math.min(1, (dt * body * N_.k) / l) : 0
+            nx += N_.x * k
+            ny += N_.y * k
+          }
+          const o = Solid.push(I, nx, ny, r, p.i),
+            a = o[0] - nx,
+            b = o[1] - ny,
+            l = Math.hypot(a, b),
+            k = l > 0.12 * body ? Math.min(1, (dt * body * 3) / l) : 1
+          nx += a * k
+          ny += b * k
+          if (!Solid.land(I, nx, ny) && Solid.land(I, p.x, p.y)) {
+            if (Solid.land(I, nx, p.y)) ny = p.y
+            else if (Solid.land(I, p.x, ny)) nx = p.x
+            else {
+              nx = p.x
+              ny = p.y
+            }
+          }
+        }
+      }
+      const moved = Math.hypot(nx - p.x, ny - p.y)
+      p.x = nx
+      p.y = ny
+      const vb = moved / dt / tall
+      if (ride) {
+        md = ride === 1 ? 2 : 4
+        if (ride === 1) bits |= BIT.bike
+        p.u += moved / (tall * 2.4)
+        amp = 0
+      } else {
+        amp = clamp(Math.sqrt(vb / 1.02), 0, 1.35)
+        if (amp > 0.02) p.u += moved / (tall * p.scale * 0.84 * Math.max(amp, 0.25))
+      }
+      hy = 0
+      if (ride === 1 && !p.way && d < 1.6 && p.v < body * 2.1) p.want = 0
+      // held up: look for another way round. If there is none, stop here rather than disappear.
+      if (real && !p.ghost && ok && N_.slow > 0.5) {
+        if (moved < 0.3 * Math.max(p.v, 0.25 * body) * dt) p.stuck += dt
+        else p.stuck = Math.max(0, p.stuck - dt * 2)
+        if (p.stuck > 0.5 && I.plans > 0) {
+          I.plans--
+          p.stuck = 0
+          p.nope += 0.5
+          let T_ = [p.tx, p.ty]
+          if (p.way)
+            for (const n of [16, 22, 29, 11]) {
+              const o = ahead(I, p, n)
+              if (o && !Solid.hit(I, o[0], o[1], r, p.i)) {
+                T_ = o
+                break
+              }
+            }
+          const P = Solid.path(I, p.x, p.y, T_[0], T_[1], r, p.i, 6000)
+          if (P?.length) p.path = P
+          else p.nope++
+        } else if (p.nope > 0 && p.stuck < 0.1) p.nope = Math.max(0, p.nope - dt * 0.4)
+      }
+      if (p.nope > 4 || p.trip > 90) {
+        p.nope = 0
+        p.trip = 0
+        p.path = null
+        p.way = null
+        p.want = p.ride = 0
+        if (p.key === 'ill' || (I.solid && Solid.hit(I, p.x, p.y, 0, p.i)) || !p.on) p.fade = 1
+        else {
+          p.st = p.key[0] === 'S' ? 'work' : 'wait'
+          p.t = 5 + rnd(p.i + now) * 6
+        }
+      } else if (
+        !p.path &&
+        !p.way &&
+        (p.enter || d < 0.06 * body + 0.03 || (d < 0.4 && p.v < 0.02) || (p.stuck > 0.3 && d < 0.5 * body))
+      ) {
+        const t = p.then,
+          room =
+            real &&
+            !p.enter &&
+            (t === 'home'
+              ? ['h', p.home]
+              : t === 'arrive' && p.key[0] === 'S' && spot(I, p)[2] === 7
+                ? ['S', +p.key.slice(1)]
+                : null),
+          D = room && Solid.door(I, room)
+        if (D) {
+          p.enter = room
+          p.path = D.slice(1)
+          p.ghost = p.path.length
+          const e = D[D.length - 1]
+          p.tx = e[0]
+          p.ty = e[1]
+          p.want = 0
+        } else {
+          p.v = 0
+          if (t === 'arrive') arrive(I, p)
+          else if (t === 'work') {
+            p.st = 'work'
+            p.t = 3 + rnd(p.i + now) * 6
+          } else if (t === 'counter') {
+            p.st = 'counter'
+            p.t = 2.4 + rnd(p.i + now) * 3
+            p.face = null
+          } else if (t === 'home') {
+            p.st = 'home'
+            p.room = ['h', p.home]
+            p.t = 4 + rnd(p.i + now) * 9
+          } else {
+            p.st = 'wait'
+            p.t = 2 + rnd(p.i + now) * 5
+          }
+        }
+      }
+    } else {
+      p.v = 0
+      p.t -= dt
+      if (p.vs) p.ride = p.want = 0
+      if (!I.calm && I.solid && !p.fade && STAND[p.st]) {
+        // whatever moves up against somebody standing there, they step aside for it
+        const m = shove(I, p, body)
+        if (m) {
+          p.x += m[0] * Math.min(1, (dt * body * 3) / m[2])
+          p.y += m[1] * Math.min(1, (dt * body * 3) / m[2])
+          p.off = null
+          p.new_ = now
+        } else if ((p.i + I.frame) % (p.key[0] !== 'S' && now - (p.new_ || 0) > 3 ? 32 : p.on ? 4 : 16) === 0) {
+          const o = Solid.push(I, p.x, p.y, body * 0.15, p.i),
+            l = Math.hypot(o[0] - p.x, o[1] - p.y)
+          if (l > 0.3 * body && !RM) {
+            const t = p.st === 'work' ? 'work' : 'pause'
+            send(I, p, o[0], o[1], null, t)
+            p.path = [[o[0], o[1], 0]]
+            p.ghost = 1
+          } else if (l > 0.004) p.off = o
+          else if (now - (p.new_ || 0) < 3) p.off = apart(I, p, body)
+        }
+      }
+      if (p.off && p.st !== 'lie' && p.st !== 'go') {
+        const a = p.off[0] - p.x,
+          b = p.off[1] - p.y,
+          d = Math.hypot(a, b),
+          k = Math.min(1, (dt * body * 1.5) / (d || 1))
+        p.x += a * k
+        p.y += b * k
+        if (k === 1) p.off = null
+      }
+      if (p.t < 0 && p.st !== 'lie' && !RM && !I.calm) next(I, p)
+      const w = now * (2.1 + p.gait) + p.i
+      hy = Math.sin(now * 0.37 + p.i * 2.2) * Math.max(0, Math.sin(now * 0.23 + p.i)) * 0.7
+      if (p.st === 'home' || p.st === 'in') p.size = Math.max(0, p.size - dt * 4)
+      else if (p.st === 'lie') {
+        md = turnTo(p, 0, dt, 9) < 0.05 ? 3 : 0
+        hd = 0
+        hy = 0
+        lean = 0
+      } else if (p.st === 'sit') {
+        md = 1
+        al = 0.75
+        ar = 0.75
+        el = 0.5
+        turnTo(p, 1.571 - p.face + (rnd(p.i * 5) - 0.5) * 1.1, dt, 3)
+        if (p.i % 4 === 0) {
+          ar = 0.95
+          el = 1.05
+          hd += 0.22
+          bits |= BIT.paper
+        }
+      } else if (p.st === 'queue') {
+        turnTo(p, Math.atan2(I.board[0] - p.x, I.board[1] - p.y), dt, 3)
+        if (p.i % 3 === 0) {
+          ar = 0.55
+          el = 1.1
+          hd += 0.2
+          bits |= BIT.paper
+        }
+      } else if (p.st === 'wait') {
+        if (p.face != null) turnTo(p, 1.571 - p.face + (rnd(p.i * 5) - 0.5) * 2.4, dt, 2.5)
+        if (p.i % 5 === 0) {
+          ar = 0.55
+          el = 1.1
+          hd += 0.2
+          bits |= BIT.paper
+        } else if (p.i % 5 === 1) {
+          al = ar = 0.28
+          el = 1.75
+        }
+      } else if (p.st === 'counter') {
+        turnTo(p, Math.PI, dt, 4)
+      } else if (p.st === 'work') {
+        const c = 0.5 + 0.5 * Math.sin(w),
+          e = 0.5 + 0.5 * Math.sin(w + 0.9),
+          J = p.job
+        if (J === 'rake') {
+          al = 0.75 + 0.55 * c
+          ar = 0.95 + 0.55 * c
+          el = 0.35
+          lean += 0.16 + 0.16 * e
+          hd += 0.1
+          bits |= BIT.hoe
+        } else if (J === 'pick') {
+          al = 0.9 + 0.35 * c
+          ar = 0.9 + 0.35 * (1 - c)
+          el = 0.3
+          lean += 0.5 + 0.06 * e
+        } else if (J === 'reach') {
+          al = 2.1 + 0.35 * c
+          ar = 2.1 + 0.35 * (1 - c)
+          el = 0.5 - 0.2 * c
+          hd = -0.35
+          lean -= 0.05
+        } else if (J === 'fix') {
+          al = 1.1 + 0.2 * c
+          ar = 1.1 + 0.25 * (1 - c)
+          el = 0.35
+          lean += 0.42
+        } else if (J === 'saw') {
+          ar = 0.55 + 0.5 * c
+          al = 0.7
+          el = 0.75
+          lean += 0.3
+        } else if (J === 'tend') {
+          al = ar = 0.7 + 0.15 * c
+          el = 0.6
+          lean += 0.28
+        } else if (J === 'haul') {
+          al = ar = 0.62
+          el = 0.95
+        }
+      }
+    }
+    if (p.job === 'haul' && (p.st === 'work' || (p.st === 'go' && p.then === 'work'))) {
+      bits |= BIT.crate
+      al = ar = 0.62
+      el = 0.95
+    }
+    const q = RM ? 1 : 1 - Math.exp(-dt * 7)
+    p.a += (amp - p.a) * (RM ? 1 : 1 - Math.exp(-dt * 11))
+    p.lean += (lean - p.lean) * q
+    p.al += (al - p.al) * q
+    p.ar += (ar - p.ar) * q
+    p.el += (el - p.el) * q
+    p.hd += (hd - p.hd) * q
+    p.hy += (hy - p.hy) * q * 0.5
+    if (md !== p.md) {
+      p.bl -= dt * 4
+      if (p.bl <= 0 || RM) {
+        p.md = md
+        p.bl = 0
+      } else if (p.md === 2) bits |= BIT.bike
+    }
+    if (md === p.md) p.bl = md ? Math.min(1, p.bl + dt * 3.2) : 0
+    const Z = p.zx === p.x && p.zy === p.y ? p.zz : (p.zz = groundAt(I, (p.zx = p.x), (p.zy = p.y)))
+    {
+      const h_ = Z + (p.up || 0)
+      p.z = p.st === 'lie' || p.st === 'go' || Math.abs(h_ - p.z) > 0.8 ? h_ : p.z + (h_ - p.z) * Math.min(1, dt * 12)
+    }
+    p.vs = near(p.vs || 0, p.ride === 2 ? 1 : 0, dt, 11)
+    if (p.vs < 0.02) p.vs = 0
+    if (p.md === 1) {
+      const q_ = p.x * 131 + p.y * 17 + Math.round(p.yaw * 8)
+      if (p.sq !== q_) {
+        p.sq = q_
+        p.fall = clamp(
+          (groundAt(I, p.x, p.y) -
+            groundAt(I, p.x + Math.sin(p.yaw) * 0.36 * tall, p.y + Math.cos(p.yaw) * 0.36 * tall)) /
+            (tall * U),
+          -0.1,
+          0.12,
+        )
+      }
+    }
+    if (bits !== p.bits2) {
+      p.bits2 = bits
+      p.dress = -1
+    }
+  }
+  function step(I, dt, k, snap, lim = 1e9, full = true) {
+    I.calm = !full
+    I.frame = (I.frame || 0) + 1
+    if (I.kk !== k) {
+      change(I, k, snap || I.kk < 0)
+      I.kk = k
+    }
+    I.may = I.need || I.frame % (I.n > 2500 ? 7 : 5) === 0 ? 1 : 0
+    I.need = 0
+    const S = I.folk
+    if (full) {
+      Solid.sync(I)
+      I.floods = 1
+      if (I.frame === 5 || (snap && I.frame > 5)) settle(I)
+      if (I.n < 2500 || I.frame & 1 || !I.hood) hood(I)
+    }
+    if (full && !snap && S.length > 2500) return tides(I, dt, S, lim)
+    const many = S.length > 2500 && !I.close,
+      z = many ? 3 : 1
+    for (let i = many ? I.frame % z : 0; i < Math.min(lim, S.length); i += z) {
+      live(I, S[i], dt * z)
+    }
+  }
+  // thousands at once: whoever is off the screen moves on in longer strides, less often, and so do people too small to tell
+  function tides(I, dt, S, lim) {
+    const near_ = I.tall > 26 ? 1 : I.tall > 11 ? 2 : I.tall > 6 ? 3 : 4,
+      f = I.frame
+    for (let i = 0, n = Math.min(lim, S.length); i < n; i++) {
+      const p = S[i]
+      if (p.fade === 2 && now - I.born < 0.15 + ((i * 37) % 101) / 72) continue
+      const t = (p.dl = (p.dl || 0) + dt),
+        z = p.on || p.fade ? near_ : 8
+      if ((i + f) % z) continue
+      p.dl = 0
+      live(I, p, Math.min(t, 0.3))
+    }
+  }
+  // hand the visible ones to the painter
+  const put = (D, q, p, k, x, z, y, yaw, size, keep) => {
+    D[q] = x
+    D[q + 1] = z
+    D[q + 2] = y
+    D[q + 3] = yaw
+    D[q + 4] = p.u % 64
+    D[q + 5] = p.md === 1 ? p.fall || 0 : p.a
+    D[q + 6] = p.lean
+    D[q + 7] = p.md + p.bl * 0.97
+    D[q + 8] = p.al
+    D[q + 9] = p.ar
+    D[q + 10] = p.el
+    D[q + 11] = p.hd
+    D[q + 12] = size
+    D[q + 13] = keep
+    D[q + 14] = p.h.m[k] / 100
+    D[q + 15] = p.hy
+  }
+  // someone behind the counter stands where the opened shop has room for them
+  const indoors = (I, p) => {
+    const L = I.indoor,
+      r = L?.[p.slot]
+    if (!r) return null
+    const [g, x, z, yaw] = r,
+      o = GX.add(GX.add(g.o, g.x, x), g.z, z)
+    return [o[0], o[1] + 0.03 * I.hs, o[2], yaw]
+  }
+  function show(I, see, k, o) {
+    const C = I.crowd,
+      S = I.folk
+    if (C.cap < S.length) C.size(S.length)
+    const D = C.d,
+      cut = o.cut && o.u > 0.3 ? 'S' + o.cut.f.id : null
+    let n = 0,
+      may = 900
+    I.seen ||= []
+    if (I.seenBy !== C.cap) {
+      I.seen = []
+      I.seenBy = C.cap
+    }
+    const W = (I.coats ||= { c: new Uint8Array(S.length * 16), m: new Uint32Array(S.length) })
+    W.w ||= new Uint32Array(W.c.buffer)
+    C.w = C.wc === C.c ? C.w : new Uint32Array((C.wc = C.c).buffer)
+    for (const p of S) {
+      if (p.i >= o.lim) break
+      p.px = null
+      let q = n * 16
+      if (p.st === 'in' && cut === p.key) {
+        const r = indoors(I, p)
+        if (!r || p.i === o.hide) continue
+        p.px = r
+        put(
+          D,
+          q,
+          p,
+          k,
+          r[0],
+          r[1],
+          r[2],
+          r[3] + Math.sin(now * 0.4 + p.i) * 0.3,
+          clamp((o.u - 0.3) * 1.8, 0, 1),
+          o.keep ? o.keep(p) : 0,
+        )
+      } else {
+        p.on = see(p.x, p.y)
+        if (!p.on || p.size <= 0.01 || p.vs > 0.5 || p.i === o.hide || p.grp) continue
+        put(
+          D,
+          q,
+          p,
+          k,
+          p.x * U,
+          p.st === 'lie' ? p.z + 0.12 * I.p : p.z,
+          p.y * U,
+          p.yaw,
+          p.size * o.hush,
+          o.keep ? o.keep(p) : 0,
+        )
+      }
+      let new_ = I.seen[n] !== p
+      if (p.dress !== k && (p.dress === -1 || may-- > 0)) {
+        People.dress(p.h, k, W, p.i, p.bits2 | 0)
+        p.dress = k
+        new_ = true
+      }
+      if (new_) {
+        const a = p.i * 4,
+          b = n * 4
+        C.w[b] = W.w[a]
+        C.w[b + 1] = W.w[a + 1]
+        C.w[b + 2] = W.w[a + 2]
+        C.w[b + 3] = W.w[a + 3]
+        C.m[n] = W.m[p.i]
+        C.dirty = true
+        I.seen[n] = p
+      }
+      n++
+    }
+    C.n = n
+    for (let i = n; i < I.seen.length; i++) I.seen[i] = null
+    return n
+  }
+  // the one you follow, drawn on their own so they can be shown in full
+  function one(I, C, p, k) {
+    let r =
+      p.st === 'in' ? indoors(I, p) || (I.indoor?.length ? indoors(I, { slot: p.slot % I.indoor.length }) : null) : null
+    if (p.st === 'in' && !r) {
+      C.n = 0
+      C.was = null
+      return
+    }
+    if (r) {
+      p.px = r
+      put(C.d, 0, p, k, r[0], r[1], r[2], r[3], 1, 1)
+    } else
+      put(C.d, 0, p, k, p.x * U, p.st === 'lie' ? p.z + 0.12 * I.p : p.z, p.y * U, p.yaw, p.vs > 0.5 ? 0 : p.size, 1)
+    {
+      const D = C.d,
+        W = C.was,
+        at = [D[0], D[1], D[2]]
+      if (W && W.i === p.i && W.in !== !!r && !RM) C.sw = { p: W.p, yaw: W.yaw, t: now }
+      else if (W && W.i !== p.i) C.sw = null
+      if (C.sw) {
+        const e = now - C.sw.t
+        if (e < 0.16) {
+          ;[D[0], D[1], D[2]] = C.sw.p
+          D[3] = C.sw.yaw
+          D[5] = 0
+          D[12] = 1 - e / 0.16
+        } else if (e < 0.4) D[12] = Math.min(1, (e - 0.16) / 0.24)
+        else C.sw = null
+        if (C.sw) p.px = [D[0], D[1], D[2]]
+      }
+      C.was = { i: p.i, in: !!r, p: at, yaw: C.sw ? (W?.yaw ?? D[3]) : D[3] }
+    }
+    const key = p.i + '|' + k + '|' + (p.bits2 | 0)
+    if (C.key !== key) {
+      C.key = key
+      People.dress(p.h, k, C, 0, p.bits2 | 0)
+    }
+    C.n = 1
+  }
+  // the people of one house, out on the doorstep together
+  function group(I, C, H, k, u) {
+    const N = T(I.id).hh.length,
+      L = I.folk
+        .filter(
+          (p) => p.home === H.i && p.i < N && p.h.J[k] < 256 && p.h.J[k] !== 254 && p.h.J[k] !== 253 && !p.h.noHome(k),
+        )
+        .slice(0, 12),
+      g = (I.p / U) * 0.74,
+      per = L.length > 5 ? Math.ceil(L.length / 2) : L.length,
+      y0 = H.y + (I.hs / U) * 0.46 + g * 0.7
+    L.forEach((p, i) => {
+      const r = (i / per) | 0,
+        w = r ? L.length - per : per,
+        x = H.x + ((i % per) - (w - 1) / 2) * g + (rnd(p.i) - 0.5) * g * 0.15,
+        y = y0 + r * g * 0.9 + (rnd(p.i * 3) - 0.5) * g * 0.2,
+        z = groundAt(I, x, y)
+      p.grp = true
+      p.px = [x * U, z, y * U]
+      put(C.d, i * 16, p, k, x * U, z, y * U, (rnd(p.i * 7) - 0.5) * 0.5 + Math.sin(now * 0.3 + p.i) * 0.08, u, 1)
+      const D = C.d,
+        q = i * 16
+      D[q + 4] = 0
+      D[q + 5] = 0
+      D[q + 6] = hp(p.h, k) === 1 ? 0.18 : 0
+      D[q + 7] = 0
+      D[q + 8] = D[q + 9] = 0.04
+      D[q + 10] = 0.15
+      D[q + 11] = (1 - p.h.m[k] / 100) * 0.28 - 0.02
+    })
+    const key = 'g' + L.map((p) => p.i).join() + '|' + k
+    if (C.key !== key) {
+      C.key = key
+      L.forEach((p, i) => People.dress(p.h, k, C, i, 0))
+    }
+    C.n = L.length
+    return L
+  }
+  return {
+    side,
+    relief,
+    deckOf,
+    careDeck,
+    REACH,
+    camp,
+    one,
+    group,
+    setup,
+    step,
+    show,
+    change,
+    terrain,
+    groundAt,
+    spot,
+    bridges,
+    deckAt,
+    field,
+    costAt,
+    openNear,
+    roleOf,
+    send,
+    arrive,
+  }
+})()
