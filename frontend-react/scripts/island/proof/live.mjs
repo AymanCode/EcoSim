@@ -21,7 +21,7 @@ import { address, countDrawings, install, PRESS, RECORDED, RULE, SAYS } from './
 const PLANS = {
   one: { towns: 1, people: 1000, years: 2 },
   two: { towns: 2, people: 500, years: 1 },
-  big: { towns: 1, people: 10000, years: 1 },
+  big: { towns: 1, people: 10000, years: 2 },
   lost: { towns: 1, people: 1000, years: 1 },
   full: { towns: 1, people: 1000, years: 1 },
   recorded: {},
@@ -212,6 +212,7 @@ async function follow(row, note, id, seconds, { quiet = false } = {}) {
   row('people who went to another place', m.places, 'some', m.places > 0)
   row('shops whose land changed', `${m.landChanged} of ${m.shops}`, 'some', m.landChanged > 0)
   row('longest step of a person in one frame', `${m.far[0]?.v ?? 0}, 999 of 1,000 under ${m.usual} (${m.steps.toLocaleString('en-US')} steps)`, `under ${LIMIT.step}`, m.steps > 0 && (m.far[0]?.v ?? 0) < LIMIT.step)
+  note('longest step of a person in 17 ms', m.rate.toFixed(3))
   note('fastest change of land in one frame', `${(m.fastest * 100).toFixed(2)}% of the bank`)
   row('land that moved more than its sales did, in one frame', `${((m.areas[0]?.v ?? 0) * 100).toFixed(2)}% of the bank`, `under ${LIMIT.area * 100}%`, m.areas.length > 0 && m.areas[0].v < LIMIT.area)
   row('furthest a shop building moved in one frame', m.hops[0]?.v ?? 0, `under ${LIMIT.hop}`, m.hops.length > 0 && m.hops[0].v < LIMIT.hop)
@@ -256,6 +257,10 @@ async function keepGoing(id) {
   const a = await state(id)
   await nap(400)
   if ((await state(id)).t > a.t) return 'by itself'
+  if ((await state(id)).on) { // it runs, and only waits for the server
+    await until('the weeks to go on', 8000, async () => (await state(id)).t > a.t)
+    return 'by itself'
+  }
   if (await sees(PRESS.panelPlay)) await press('panelPlay', PRESS.panelPlay); else await page.keyboard.press('Space')
   await until('the weeks to go on', 3000, async () => (await state(id)).t > a.t)
   return 'after pressing play'
@@ -429,10 +434,28 @@ async function play() {
   if (await where(PRESS.live).isEnabled()) await press('live', PRESS.live); else await press('play', PRESS.play)
 }
 
-async function finish(row, note, id, then) {
+// A card that is open when the town finishes stays usable, and what is said about the end waits for it or stands beside it.
+async function cardAtTheEnd(row, note, id) {
+  await until('the end to be near', 240000, async () => { const s = await state(id); return s.t > s.horizon - 14 })
+  await ask('hurry', 1)
+  await tap('shop')
+  note('a card open: weeks went on', await keepGoing(id))
+}
+async function closeAtTheEnd(row) {
+  await nap(1500)
+  const { kind } = await ask('panel'), said = await ask('onTop', PRESS.message)
+  await picture('finished-with-a-card')
+  row('a card open at the end: its close button can be pressed', (await ask('onTop', PRESS.close)) ? 'yes' : 'covered', 'yes', kind === 'shop' && (await ask('onTop', PRESS.close)))
+  const wideOne = width >= 900
+  row('a card open at the end: the message', said ? 'is there' : 'waits', wideOne ? 'is there' : 'waits', said === wideOne)
+  await shut()
+  row('the card closes, and the message shows', await until('the message', 4000, () => ask('onTop', PRESS.message)).then(() => 'yes', () => 'no message'), 'yes', await ask('onTop', PRESS.message))
+}
+async function finish(row, note, id, then, card = false) {
   const a = await state(id)
   if (!a.on) await play()
   await ask('hurry', 8)
+  if (card) await cardAtTheEnd(row, note, id)
   // The server sets the pace here, and a busy computer can halve it. So the wait goes on for as long as weeks keep coming.
   let far = a.t, since = Date.now()
   const b = await until('the last week', 240000, async () => {
@@ -443,6 +466,7 @@ async function finish(row, note, id, then) {
   })
   await ask('hurry', 1)
   row('played to the end', `week ${b.week + 1}`, `week ${a.horizon}`, b.week + 1 >= a.horizon - 1)
+  if (card) await closeAtTheEnd(row)
   const turn = await ask('turnover', id, 2, b.k)
   row('shops over the whole run', `${turn.opened} opened, ${turn.closed} closed`, 'some opened', turn.opened > 0)
   // A quiet town may keep all of its shops, so what counts is what the server said. A shop shows as closed from the next reading on.
@@ -526,7 +550,7 @@ try {
       await part('ten rounds', (r, n) => rounds(r, n, id))
       await part('going elsewhere', (r, n) => away(r, n, id))
       let end = null
-      await part('the end', async (r, n) => { end = await finish(r, n, id, then) })
+      await part('the end', async (r, n) => { end = await finish(r, n, id, then, args.plan === 'one') })
       if (args.plan === 'one' && end) {
         await part('another year', (r, n) => another(r, n, id, end))
         await part('a second town', async (row) => {

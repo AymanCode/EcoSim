@@ -15,6 +15,7 @@ export const PRESS = {
   // the strip that tells how the run is doing, and the start screen when there is trouble
   yesStartAnother: '.play-status .act:not(.minor)',
   addYear: ['button', /add a year/i],
+  message: '.play-status[data-open] .band', // what is said about the run, when it is said
   tryAgain: ['button', /^(try again|start over)$/i],
   // a town
   play: '#play',
@@ -153,7 +154,7 @@ export function install() {
     // Follows every person and every shop from one frame to the next.
     watch(id) {
       const was = new Map(), land = new Map(), keys = new Map(), W = { stop: false }
-      const S = { frames: 0, slow: 0, gaps: [], steps: 0, bins: new Uint32Array(4000), far: [], areas: [], fastest: 0, hops: [], from: clock.t, moved: 0 }
+      const S = { frames: 0, slow: 0, gaps: [], steps: 0, rate: 0, bins: new Uint32Array(4000), far: [], areas: [], fastest: 0, hops: [], from: clock.t, moved: 0 }
       const top = (list, v, more) => {
         if (list.length < 8 || v > list[7].v) { list.push({ v: +v.toFixed(4), ...more }); list.sort((a, b) => b.v - a.v); list.length = Math.min(8, list.length) }
       }
@@ -171,6 +172,7 @@ export function install() {
             if (o && o.ok && ok) {
               const d = Math.hypot(p.x - o.x, p.y - o.y)
               S.steps++
+              S.rate = Math.max(S.rate, d * Math.min(1, 16.7 / ms))
               S.bins[Math.min(3999, Math.floor(d * 1000))]++
               if (d > 0.05) top(S.far, d, { who: p.i, from: o.st, to: p.st, ride: p.ride, ms: Math.round(ms) })
             }
@@ -202,7 +204,7 @@ export function install() {
         const at = (q) => { let left = S.steps * q; for (let i = 0; i < 4000; i++) { left -= S.bins[i]; if (left <= 0) return i / 1000 } return 4 }
         return {
           frames: S.frames, middle: g[g.length >> 1], slowest: g[g.length - 1], long: g.filter((v) => v > 100).length,
-          people: was.size, steps: S.steps, usual: at(0.999), far: S.far, areas: S.areas, fastest: S.fastest, hops: S.hops,
+          people: was.size, steps: S.steps, rate: S.rate, usual: at(0.999), far: S.far, areas: S.areas, fastest: S.fastest, hops: S.hops,
           places: I.folk.filter((p) => keys.get(p.i) !== p.key + '|' + p.tent).length,
           landChanged: Object.keys({ ...start, ...end }).filter((f) => Math.abs((end[f] || 0) - (start[f] || 0)) > 0.05 * (start[f] || 1)).length,
           shops: Object.keys(end).length, body: I.p,
@@ -221,6 +223,11 @@ export function install() {
       }
       spots.sort((p, q) => p[2] - q[2])
       return spots.length ? { x: spots[0][0], y: spots[0][1], n: spots.length } : null
+    },
+    // whether a finger in the middle of this would reach it
+    onTop(sel) {
+      const e = document.querySelector(sel), b = e?.getBoundingClientRect()
+      return !!b && b.width > 0 && e.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2))
     },
     isUp: () => { const p = document.querySelector('#sheet'); return p.classList.contains('on') && !!eco.sel },
 
