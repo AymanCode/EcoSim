@@ -1,10 +1,13 @@
 // Starts everything a live town needs on free ports, runs live.mjs against it, and stops it all again.
 //
-//   node scripts/island/proof/start.mjs --plan one [--with real|made-up|prototype] [--at 390x844] [--out <folder>]
+//   node scripts/island/proof/start.mjs --plan one,two,lost,full,big,recorded [--at 390x844,1280x800] [--out <folder>]
+//   node scripts/island/proof/start.mjs --plan recorded --with prototype
 //   node scripts/island/proof/start.mjs --with made-up --stay [-- --speed 5]     only start, until Ctrl+C (or --stay-for <seconds>)
 //
-// Without --with: one and two use the real server, big, lost and full the made-up one, recorded needs none and
-// uses the app. Anything after -- goes to the made-up server. PYTHON says which Python runs the real one.
+// Several plans, or "all", run one after another in one go, and a plan that fails does not stop the next.
+// one and two use the real server, big, lost and full the made-up one, and recorded whichever is up. --with
+// picks one for all: real, made-up, prototype, or none for the app without a server.
+// Anything after -- goes to the made-up server. PYTHON says which Python runs the real one.
 import fs from 'node:fs'
 import http from 'node:http'
 import net from 'node:net'
@@ -22,9 +25,13 @@ const { values: args } = parseArgs({
     stay: { type: 'boolean', default: false }, 'stay-for': { type: 'string' },
   },
 })
-const server = args.with ?? { one: 'real', two: 'real', recorded: 'none' }[args.plan] ?? 'made-up'
-if (!['real', 'made-up', 'prototype', 'none'].includes(server)) throw new Error('--with is real, made-up, prototype or none')
-if (args.plan === 'big' && server !== 'made-up') throw new Error('10,000 people only run against the made-up server')
+const ALL = ['one', 'two', 'lost', 'full', 'big', 'recorded']
+const plans = args.plan === 'all' ? ALL : args.plan.split(','), sizes = (args.at ?? '390x844').split(',')
+const stop = (why) => { console.error(why); process.exit(2) }
+if (args.with && !['real', 'made-up', 'prototype', 'none'].includes(args.with)) stop('--with is real, made-up, prototype or none')
+for (const plan of plans) if (!ALL.includes(plan)) stop(`--plan is all, or some of ${ALL.join(',')}`)
+if (plans.includes('big') && args.with && args.with !== 'made-up') stop('10,000 people only run against the made-up server')
+const serverOf = (plan) => args.with ?? ({ one: 'real', two: 'real' }[plan] ?? 'made-up')
 
 const nap = (ms) => new Promise((done) => setTimeout(done, ms))
 const freePort = () => new Promise((done, no) => {
@@ -51,11 +58,8 @@ function run(name, command, argv, options) {
     console.log(`${name} is on port ${port}`)
   } }
 }
-let stopped = false
 function stopAll() {
-  if (stopped) return
-  stopped = true
-  for (const child of running) {
+  for (const child of running.splice(0)) {
     if (child.gone || !child.pid) continue
     if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true })
     else try { process.kill(-child.pid, 'SIGTERM') } catch { /* it has already gone */ }
@@ -76,7 +80,7 @@ async function prototype() {
   return `http://127.0.0.1:${site.address().port}/index.html`
 }
 
-async function app() {
+async function app(server) {
   const env = { ...process.env }, waits = []
   if (server !== 'none') {
     const port = await freePort()
@@ -97,24 +101,38 @@ async function app() {
   return `http://127.0.0.1:${port}/`
 }
 
-let code = 1
-try {
-  const url = server === 'prototype' ? await prototype() : await app()
+const open = async (server) => {
+  const url = server === 'prototype' ? await prototype() : await app(server)
   console.log(`Open ${url}${server === 'prototype' ? '' : '?view=island'}`)
+  return url
+}
+const results = []
+if (args.stay || args['stay-for']) {
+  try { await open(args.with ?? 'made-up') } catch (e) { stop(e.message) }
   if (args['stay-for']) { await nap(args['stay-for'] * 1000); process.exit(0) }
-  if (args.stay) await new Promise(() => { setInterval(() => {}, 1 << 30) })
-  const argv = [path.join(HERE, 'live.mjs'), '--url', url, '--plan', args.plan]
-  if (args.at) argv.push('--at', args.at)
-  if (args.only) argv.push('--only', args.only)
-  if (args.out) argv.push('--out', path.resolve(args.out))
-  if (server === 'made-up') argv.push('--made-up')
-  const check = spawn(process.execPath, argv, { stdio: 'inherit' })
-  running.push(check)
-  check.once('exit', () => { check.gone = true })
-  code = await new Promise((done) => check.once('exit', (c) => done(c ?? 1)))
-} catch (e) {
-  console.error(e.message)
-} finally {
+  await new Promise(() => { setInterval(() => {}, 1 << 30) })
+}
+// One server at a time: all its plans, then it goes and the next one comes.
+for (const server of [...new Set(plans.map(serverOf))]) {
+  const mineNow = plans.filter((plan) => serverOf(plan) === server).flatMap((plan) => sizes.map((at) => [plan, at]))
+  let url = null, why = ''
+  try { url = await open(server) } catch (e) { why = e.message; console.error(why) }
+  for (const [plan, at] of mineNow) {
+    if (!url) { results.push([plan, at, 'did not start']); continue }
+    console.log(`\n==== ${plan} at ${at}, ${server} server`)
+    const argv = [path.join(HERE, 'live.mjs'), '--url', url, '--plan', plan, '--at', at]
+    if (args.only) argv.push('--only', args.only)
+    if (args.out) argv.push('--out', path.resolve(args.out, `${plan}-${at}`))
+    if (server === 'made-up') argv.push('--made-up')
+    const check = spawn(process.execPath, argv, { stdio: 'inherit', detached: process.platform !== 'win32' })
+    running.push(check)
+    const late = setTimeout(() => { console.error('More than 8 minutes: stopped'); check.kill() }, 480000)
+    const code = await new Promise((done) => check.once('exit', (c) => { check.gone = true; done(c ?? 1) }))
+    clearTimeout(late)
+    results.push([plan, at, code ? 'FAILED' : 'fine'])
+  }
   stopAll()
 }
+console.log(`\n${results.map((r) => r.join('  ')).join('\n')}`)
+const code = results.every((r) => r[2] === 'fine') ? 0 : 1
 process.exit(code)
