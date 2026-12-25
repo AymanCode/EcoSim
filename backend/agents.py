@@ -2281,6 +2281,7 @@ class FirmAgent(AgentMixin):
     land_tax_rate: float = 0.0  # Government's land tax this week, dollars per space (land_tax_all_businesses)
     owner_picks_staff: bool = False  # Whether this shop's owner follows firms.owners_choose_staff this week
     recent_staff_targets: List[int] = field(default_factory=list)  # Staff it needed in recent weeks, newest last
+    sees_job_changers: bool = False  # Healthy, nobody spare: may take on someone who asks (owner_picks_staff)
     staff_weeks: Dict[int, int] = field(default_factory=dict)  # Weeks each current worker has been here (owner_picks_staff)
     age_in_ticks: int = 0
     burn_mode: bool = False
@@ -3702,6 +3703,7 @@ class FirmAgent(AgentMixin):
         """
         firm_config = self._firm_config()
         self.last_turnaround_candidate = False
+        self.sees_job_changers = False
         # FIX A precondition: stamp last_units_sold and age BEFORE refreshing the
         # health snapshot so sales_velocity_ema and inventory_weeks are computed
         # from this tick's actual sales rather than a stale lagging value.
@@ -4321,10 +4323,12 @@ class FirmAgent(AgentMixin):
 
         if self.owner_picks_staff:
             needed = target_workers
+            in_trouble = self.burn_mode or financially_stressed
+            self.sees_job_changers = needed >= current_workers and not in_trouble
             target_workers = self._steady_staff_target(
                 needed, current_workers,
                 hire_now=validated_lost_sales or healthy_stockout_expansion,
-                cut_now=self.burn_mode or financially_stressed,
+                cut_now=in_trouble,
             )
             self.decision_diagnostics["staff_needed_this_week"] = int(needed)
 

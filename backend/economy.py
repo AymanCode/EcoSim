@@ -5292,8 +5292,8 @@ class Economy:
                     # A synthetic vacancy would bypass the firm's staffing
                     # patience, space cap, or cash-distress hiring decision.
                     continue
-                if self.firm_lookup[firm_id].owner_picks_staff:
-                    continue  # The owner already decided how many to hire: none
+                if self.firm_lookup[firm_id].owner_picks_staff and not self.firm_lookup[firm_id].sees_job_changers:
+                    continue
                 if fix_switchers:
                     if firm_production_plans[firm_id]["planned_layoffs_ids"]:
                         continue

@@ -211,6 +211,19 @@ def test_a_loan_minimum_is_not_remembered_when_stock_is_piling_up_either(factory
     assert recorded(12) == recorded(0)
 
 
+def test_only_a_healthy_shop_with_nobody_spare_sees_job_changers(factory):
+    def sees(**fields):
+        shop = _shop(factory, **{"employees": [1], "actual_wages": {1: 40.0}, "cash_balance": 500_000.0, "inventory_units": 0.0,
+                                 "smoothed_profit_margin": 0.2, "revenue_ema": 5_000.0, "expected_sales_units": 200.0, **fields})
+        _plan(shop, sales=200.0)
+        return shop.sees_job_changers
+
+    assert sees()
+    assert not sees(employees=list(range(1, 31)), actual_wages={i: 40.0 for i in range(1, 31)})  # spare staff
+    assert not sees(profit_ema=-1_000.0)  # losing money on average
+    assert not sees(cash_balance=10.0)
+
+
 def test_survival_mode_starts_the_count_again(factory):
     shop = _overstaffed(factory, True, recent_staff_targets=[40, 40])
     shop.cash_balance = 10.0
@@ -220,7 +233,7 @@ def test_survival_mode_starts_the_count_again(factory):
 
 @pytest.mark.parametrize("fix_switchers", [True, False])
 @pytest.mark.parametrize("worth", [True, False])
-def test_a_shop_with_no_openings_takes_nobody_and_job_changers_keep_their_jobs(factory, exact, fix_switchers, worth):
+def test_a_shop_with_no_room_takes_nobody_and_job_changers_keep_their_jobs(factory, exact, fix_switchers, worth):
     exact.labor_market.fix_switcher_vacancies = fix_switchers
     exact.households.know_your_worth = worth
     mover = factory.household(household_id=1, employer_id=9, wage=20.0)
@@ -230,6 +243,9 @@ def test_a_shop_with_no_openings_takes_nobody_and_job_changers_keep_their_jobs(f
     firms, people = _match(eco, {}, {1: {"job_switching": True}}, both=True)
     assert firms[8]["hired_households_ids"] == []
     assert people[1]["employer_id"] == 9
+    if fix_switchers and worth:
+        shops[0].sees_job_changers = True
+        assert _match(eco, {}, {1: {"job_switching": True}})[8]["hired_households_ids"] == [1]
 
 
 def test_a_job_changer_who_would_say_no_does_not_use_up_the_opening(factory, exact):
