@@ -86,11 +86,11 @@ export class MadeUpTown {
     this.tick = 0
     this.payment = { ...PAYMENT }
     for (const key of Object.keys(PAYMENT)) if (config[key] !== undefined) this.payment[key] = config[key]
-    this.rules = { ...DEFAULT_RULES, ...checkRules(config.initial_policy) }
+    // Only income_first towns can have a grocery card, whose budget waits ready while it is off, and a land tax.
+    this.incomeFirst = this.payment.payment_sequence === 'income_first'
+    this.rules = { ...DEFAULT_RULES, food_credit_weekly_budget: this.incomeFirst ? 2.5 * this.fifth() : 0, ...checkRules(config.initial_policy) }
+    if (!this.incomeFirst) delete this.rules.land_tax
     if (this.payment.payment_food_credit_enabled && config.initial_policy?.food_credit_policy === undefined) this.rules.food_credit_policy = 'on'
-    if (this.rules.food_credit_policy === 'on' && config.initial_policy?.food_credit_weekly_budget === undefined) {
-      this.rules.food_credit_weekly_budget = 2.5 * this.fifth()
-    }
     this.arm = { experimentId: config.experiment_id ?? null, armLabel: config.arm_label ?? null, armCount: config.arm_count ?? 1 }
     this.setup = this.echo(config)
     this.policyChanges = []
@@ -235,6 +235,14 @@ export class MadeUpTown {
   // Sets the rules now and answers with the receipt.
   configure(config, actionId = 'made-up') {
     const { requested, applied, rejected } = sortChanges(this.rules, config, { lean: this.lean })
+    if (!this.incomeFirst) {
+      const needs = { land_tax: 'the land tax requires income_first', food_credit_policy: 'Grocery credit requires income_first', food_credit_weekly_budget: 'Grocery credit requires income_first' }
+      for (const [lever, reason] of Object.entries(needs)) {
+        if (!applied[lever] || applied[lever] === 'off') continue
+        rejected[lever] = reason
+        delete applied[lever]
+      }
+    }
     for (const [policy, value] of Object.entries(applied)) {
       this.rules[policy] = value
       const change = { tick: this.tick, policy, value, reason: `User updated ${policy} to ${value}`, actionId }
@@ -619,7 +627,7 @@ export class MadeUpTown {
       let profit = firm.sector === 'PublicWorks' ? -0.5 * firm.staff : firm.sales * (firm.margin + luck + 1.2 * swing) - (firm.baseline ? 0 : 12)
       firm.usualSales = fresh ? firm.sales : firm.usualSales + 0.15 * (firm.sales - firm.usualSales)
       if (firm.sector === 'Housing') {
-        const levy = r.land_tax * (firm.sales / BASE_PRICE.Housing)
+        const levy = (r.land_tax ?? 0) * (firm.sales / BASE_PRICE.Housing)
         profit -= levy
         landTax += levy
       }

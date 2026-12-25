@@ -157,9 +157,9 @@ function checkSetup(config) {
 }
 
 // Each command is a method named after it. What it throws goes back as "<COMMAND> failed: ...", as on the server.
-class Session {
+export class Session {
   constructor(channel, options, register) {
-    Object.assign(this, { channel, options, register, id: newId(), town: null, running: false, finished: false, queue: [], timer: null, bytes: 0, busyMs: 0 })
+    Object.assign(this, { channel, options, register, id: newId(), town: null, running: false, finished: false, queue: [], timer: null, loop: 0, bytes: 0, busyMs: 0 })
     this.stabilizers = { households: true, firms: true, government: true }
     this.send({ type: 'SESSION', sessionId: this.id })
   }
@@ -302,11 +302,13 @@ class Session {
     if (this.running) return
     this.running = true
     this.dueAt = Date.now()
-    this.timer = setTimeout(() => this.week(), 0)
+    // Each START has its own loop: one still waiting for a slow client must not wake up beside it.
+    const loop = (this.loop += 1)
+    this.timer = setTimeout(() => this.week(loop), 0)
   }
 
-  week() {
-    if (!this.running) return
+  week(loop) {
+    if (!this.running || loop !== this.loop) return
     this.applyQueue()
     if (this.atHorizon()) {
       this.running = false
@@ -332,7 +334,7 @@ class Session {
     const gap = slow ? 2000 : speed > 0 ? 1000 / speed : 0
     this.dueAt = Math.max(Date.now(), this.dueAt + gap)
     const next = () => {
-      if (this.running) this.timer = setTimeout(() => this.week(), Math.max(0, this.dueAt - Date.now()))
+      if (this.running && loop === this.loop) this.timer = setTimeout(() => this.week(loop), Math.max(0, this.dueAt - Date.now()))
     }
     if (clear) next()
     else this.channel.drained(next)

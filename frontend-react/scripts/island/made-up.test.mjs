@@ -7,8 +7,8 @@ import { MessageChannel } from 'node:worker_threads'
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest'
 import { createExperiment } from '../../src/next/live/experiment.js'
 import { setupConfigs } from '../../src/next/live/plan.js'
-import { sortChanges } from './made-up-rules.mjs'
-import { startServer } from './made-up-server.mjs'
+import { ExperimentRegister, sortChanges } from './made-up-rules.mjs'
+import { Session, startServer } from './made-up-server.mjs'
 import { createTown, toBase64 } from './made-up-town.mjs'
 
 const TYPES = { work: Uint8Array, firm: Uint32Array, savings: Uint32Array, pay: Uint16Array, owes: Uint16Array, rent: Uint16Array, mood: Uint8Array, health: Uint8Array, home: Uint8Array }
@@ -118,6 +118,22 @@ describe('the town', () => {
     expect(after({ price_stabilization_target: 'food', price_stabilization_level: 'strict' }).curated.priceFood).toBeLessThan(0.9 * same.curated.priceFood)
     expect(same.metrics.payment.fiscal).not.toHaveProperty('food_credit')
     expect(after({ food_credit_policy: 'on', food_credit_weekly_budget: 300 }).metrics.payment.fiscal.food_credit.issued).toBe(300)
+    expect(after({ food_credit_policy: 'on' }).metrics.payment.fiscal.food_credit.issued).toBe(500)
+  })
+
+  test('a town hall that overspends goes into debt, sent in millions', () => {
+    const rules = { wage_tax_rate: 0, profit_tax_rate: 0, benefit_level: 'crisis', social_spending: 'high', infrastructure_spending: 'high', technology_spending: 'high', public_works: 'on' }
+    const { curated, metrics } = run(lean({ initial_policy: rules }), 40).at(-1)
+    expect(curated.townHallCash).toBeLessThan(0)
+    expect(metrics.govDebt).toBeCloseTo(-curated.townHallCash / 1e6, 9)
+  })
+
+  test('without income_first there is no land tax and no grocery card', () => {
+    const town = lean({ payment_sequence: 'legacy' })
+    expect(town.setupComplete().config.applied_policy).not.toHaveProperty('land_tax')
+    expect(town.configure({ land_tax: 1, food_credit_policy: 'on' })).toMatchObject({
+      applied: {}, rejected: { land_tax: 'the land tax requires income_first', food_credit_policy: 'Grocery credit requires income_first' },
+    })
   })
 
   test('packs little-endian bytes the same way with and without Buffer', () => {
@@ -296,6 +312,30 @@ describe('the server', () => {
     expect(town.log.at(-1).type).toBe('STOPPED')
     town.send({ command: 'NOPE' })
     expect((await town.until(message => message.error)).validCommands).toContain('SETUP')
+  })
+
+  test('a client that falls behind, stops and starts again still gets one week at a time', async () => {
+    const sent = []
+    const waiting = []
+    const channel = { text: text => sent.push(JSON.parse(text)) < 0, drained: next => waiting.push(next) }
+    const session = new Session(channel, { speed: 0 }, new ExperimentRegister())
+    const settle = () => new Promise(done => setTimeout(done, 60))
+    const weeks = () => sent.filter(isFrame).length
+    await session.receive(JSON.stringify({ command: 'SETUP', config: { num_households: 100, ...LEAN } }))
+    await session.receive('{"command":"START"}')
+    await settle()
+    expect(weeks()).toBe(1)
+    await session.receive('{"command":"STOP"}')
+    await session.receive('{"command":"START"}')
+    await settle()
+    expect(weeks()).toBe(2)
+    waiting[0]() // the first run's
+    await settle()
+    expect(weeks()).toBe(2)
+    waiting[1]()
+    await settle()
+    expect(weeks()).toBe(3)
+    session.end()
   })
 
   const PLAN = { households: 300, years: 1, seed: 11, towns: [{ label: 'Town A', color: 'red', policy: {} }, { label: 'Town B', color: 'blue', policy: { benefit_level: 'high' } }] }
