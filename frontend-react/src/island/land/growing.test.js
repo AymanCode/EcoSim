@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { Geo } from './geo.js'
-import { BOARDED, MOST, between, boarded, castOf, freeSlot, landAt, landBanks, roomFor, stepTo, windowAt } from './growing.js'
+import { BOARDED, MOST, between, boarded, castOf, freeSlot, landAt, landBanks, roomFor, standNear, straight, stepTo, windowAt } from './growing.js'
 import { createLandPlan } from './plan.js'
 
 const shop = (from_, z, share) => ({ f: { from_, z }, share, bays: new Map() })
@@ -92,6 +92,65 @@ describe('room for the shop itself', () => {
       }
       was = { at, fit }
     }
+  })
+})
+
+describe('a shop that loses its land fast', () => {
+  // The big food shop goes from 61% of all sales to 5% in one reading, on land that ends up as a strip along the shore.
+  function play(form, walk) {
+    const co = [1000, 1000, 1000, 817, 610, 47, 40, 35, 30], rest = [0.4, 1.7, 0.9, 0.5, 1.3, 0.7, 1.1, 0.35, 1.5]
+    const plan = createLandPlan({ banks: Geo.banks(form), form, steps: co.length })
+    const firms = [co, ...rest].map((_, i) => ({ id: i + 1, k: 'Food', from_: i ? 2 + (i % 3) : 0, rv: [], z: '' }))
+    co.forEach((sales, k) => {
+      const open = firms.filter(f => k >= f.from_)
+      for (const f of open) { f.z += 'y'; f.rv.push(f.id === 1 ? sales : (1000 - sales) / 9 * rest[f.id - 2]) }
+      plan.extend(k, open)
+    })
+    const was = new Map(), most = { hop: 0, size: 0, out: 0 }
+    for (let t = 8; t < 34; t += 0.031) {
+      const { k, k1, u } = between(t, co.length - 1), mix = a => a[k] + (a[k1] - a[k]) * u
+      const on = firms.map(f => plan.sites[f.id]).filter(s => s && (s.a[k] > 0 || s.a[k1] > 0))
+      const S = on.map(s => [s.x, s.y, mix(s.w)])
+      on.forEach((s, i) => {
+        const P = Geo.cell(Geo.banks(form).Food, S, i)
+        if (P.length < 3) return was.delete(s)
+        const old = was.get(s), now = standNear(P, 2.8, [mix(s.ax), mix(s.ay)], walk ? old : null)
+        if (old) {
+          most.hop = Math.max(most.hop, Math.hypot(now.at[0] - old.at[0], now.at[1] - old.at[1]))
+          most.size = Math.max(most.size, Math.abs(now.fit - old.fit))
+        }
+        most.out = Math.max(most.out, -Geo.depth(P, now.at[0], now.at[1]))
+        was.set(s, now)
+      })
+    }
+    return most
+  }
+  it('walks inside its fence and never hops', () => {
+    let without = 0
+    for (const form of ['home', 'verity', 'quill', 'brack']) {
+      const most = play(form, true)
+      expect(most.hop).toBeLessThan(0.75)
+      expect(most.size).toBeLessThan(0.05)
+      expect(most.out).toBeLessThan(1e-6)
+      without = Math.max(without, play(form, false).hop)
+    }
+    expect(without).toBeGreaterThan(1.1) // the same weeks do ask for a hop
+  })
+  it('has room behind a shore that bends inwards', () => {
+    const bent = [[0, 0], [15, 0.8], [30, 0], [30, 12], [0, 12]]
+    expect(roomFor(bent, 2.8).fit).toBe(1)
+    for (const [x, y] of straight(bent)) expect(Geo.depth(bent, x, y)).toBeGreaterThan(-1e-9)
+    const even = [[0, 0], [30, 0], [30, 12], [0, 12]]
+    expect(straight(even)).toBe(even)
+  })
+  it('gets where it wants to be, and at once when nothing came before', () => {
+    const P = [[0, 0], [40, 0], [40, 12], [0, 12]], to = [33, 6]
+    const goal = standNear(P, 2.2, to).at
+    let now = standNear(P, 2.2, [6, 6])
+    for (let i = 0; i < 120; i++) now = standNear(P, 2.2, to, now)
+    expect(now.at[0]).toBeCloseTo(goal[0])
+    expect(now.at[1]).toBeCloseTo(goal[1])
+    expect(now.fit).toBe(1)
   })
 })
 

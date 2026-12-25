@@ -343,6 +343,10 @@ async function samePast(row, note, id, then) {
 
 async function rule(row, note, id) {
   await tap('hall')
+  // side by side, either town hall can be the one that opened
+  const shown = await page.evaluate(() => location.hash.slice(1).split('-').slice(1))
+  id = await page.evaluate(() => window.__eco.sel?.id) ?? id
+  const other = shown.find((x) => x !== id), others = other && (await state(other)).pol?.[RULE.lever]
   const a = await state(id), had = wire.applied.length
   for (const [name, target, key] of RULE.steps) {
     if (key) await where(target).press(key); else await press(name, target)
@@ -360,6 +364,7 @@ async function rule(row, note, id) {
   await until('the week of the new rule', 15000, async () => (await state(id)).t >= b.ruleWeek)
   row('receipts from the server', wire.applied.length - had, 'one', wire.applied.length === had + 1)
   row('it is in the list of decisions', b.mine - a.mine, 'one more', b.mine === a.mine + 1)
+  if (other) { const now = (await state(other)).pol?.[RULE.lever]; row('the other town keeps its own rules', `${others}, then ${now}`, 'the same', now === others) }
   await picture('rule-in-force')
   await shut()
 }
@@ -535,6 +540,7 @@ try {
         })
       }
     } else if (args.plan === 'two') {
+      await part('a new rule', (r, n) => rule(r, n, id))
       await part('side by side', async (row) => {
         await nap(500)
         const both = await page.evaluate(() => location.hash.slice(1).split('-'))
