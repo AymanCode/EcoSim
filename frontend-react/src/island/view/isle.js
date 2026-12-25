@@ -1642,7 +1642,8 @@ export function bootIsle(onReady) {
         put('L_fixed', x, y, r, [X, 0, s.x1, s.y1], o)
       } else put(route.a, x, y, r, null, o)
     }
-    for (const id in out) isl[id].want = null
+    // A new town can join Places a frame before its address opens, so its island may not be made yet.
+    for (const id in out) isle(id).want = null
     if (deep())
       for (const id in out) {
         const I = isl[id],
