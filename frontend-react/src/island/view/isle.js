@@ -1787,7 +1787,7 @@ export function bootIsle(onReady) {
     const jump = Math.abs(clock.t - (I.pt ?? clock.t)) > 9
     if (k !== I.kk && !jump && I.kk >= 0 && k === I.kk + 1)
       for (const f of T(I.id).firms) {
-        if (!sells(f) || f.b) continue
+        if (!sells(f) || f.b || !I.by[f.id]) continue
         const z = alive(f, k)
         if (z !== alive(f, k - 1)) (I.news ||= []).push({ s: I.by[f.id], f, z, w: clock.t })
       }

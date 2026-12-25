@@ -241,7 +241,7 @@ const build = () => {
       if (!S.length) continue
       const up = kind === 'Food'
       for (let j = 0; j < M; j++) {
-        if (j % 4 === 3) yield
+        yield
         const y = at(j)
         for (let i = 0; i < M; i++) {
           const q = j * M + i
@@ -2173,13 +2173,17 @@ const build = () => {
     const D = C.d,
       cut = o.cut && o.u > 0.3 ? 'S' + o.cut.f.id : null
     let n = 0,
-      may = 900
+      may = 60
     I.seen ||= []
     if (I.seenBy !== C.cap) {
       I.seen = []
       I.seenBy = C.cap
     }
-    const W = (I.coats ||= { c: new Uint8Array(S.length * 16), m: new Uint32Array(S.length) })
+    const W = (I.coats ||= {
+        c: new Uint8Array(S.length * 16),
+        m: new Uint32Array(S.length),
+        b: new Uint32Array(S.length), // what they wear, without what they carry
+      })
     W.w ||= new Uint32Array(W.c.buffer)
     C.w = C.wc === C.c ? C.w : new Uint32Array((C.wc = C.c).buffer)
     for (const p of S) {
@@ -2220,15 +2224,22 @@ const build = () => {
       }
       let new_ = I.seen[n] !== p
       if (p.dress !== k) {
-        // most readings change nobody's clothes, only work, health and grey hair do
-        const wears = People.wears(p.age, k, I.now.J[p.n], well(I, p), T(I.id).firms)
-        if (p.dress !== -1 && p.wears === wears) p.dress = k
-        else if (p.dress === -1 || may-- > 0) {
-          People.dress(p.h, k, W, p.i, p.bits2 | 0)
-          p.dress = k
+        // most readings change nobody's clothes, only work, health and grey hair do, and picking something up changes no cloth
+        const wears = People.wears(p.age, k, I.now.J[p.n], well(I, p), T(I.id).firms),
+          bare = p.wears === -1
+        if (p.wears !== wears && (bare || may > 0)) {
+          if (!bare) may--
+          People.dress(p.h, k, W, p.i)
           p.wears = wears
+          W.b[p.i] = W.m[p.i]
+          p.dress = -1
+        }
+        if (p.dress === -1) {
+          W.m[p.i] = W.b[p.i] | p.bits2
           new_ = true
         }
+        if (p.wears === wears) p.dress = k
+        else p.dress = -2 // still in the old clothes
       }
       if (new_) {
         const a = p.i * 4,
