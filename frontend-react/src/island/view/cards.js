@@ -534,11 +534,12 @@ const build = () => {
         b = o.say(id, t)
       if (B.textContent !== a) B.textContent = a
       if (X.textContent !== b) X.textContent = b
-      const L = PLACES.map((p) => avg(p.id, o.w, t)),
+      // a place that is still on its way has an empty row until it is here
+      const L = PLACES.map((p) => (T(p.id) ? avg(p.id, o.w, t) : null)),
         m = Math.max(...L, 1e-6)
       rows.forEach((n, i) => {
         const [, bar, val_] = n.children,
-          s = o.w === 'mood' || o.w === 'out' ? '' + Math.round(L[i]) : o.unit(L[i])
+          s = L[i] == null ? '' : o.w === 'mood' || o.w === 'out' ? '' + Math.round(L[i]) : o.unit(L[i])
         bar.firstChild.style.width = (L[i] / m) * 100 + '%'
         bar.firstChild.style.background = i === PLACES.findIndex((p) => p.id === id) ? o.col : ''
         if (val_.textContent !== s) val_.textContent = s
