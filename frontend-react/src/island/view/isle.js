@@ -2120,7 +2120,7 @@ export function bootIsle(onReady) {
               c,
               p[0],
               y,
-              fresh ? (T(I.id).ai ? 'AI leader' : 'New rule') : 'Town hall',
+              fresh ? (T(I.id).ai && !d.mine ? 'AI leader' : 'New rule') : 'Town hall',
               fresh ? '#fff' : '#fff1cf',
               '#33240a',
               show_,
