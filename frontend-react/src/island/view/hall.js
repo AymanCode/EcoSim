@@ -1,6 +1,8 @@
 // The town hall. One building that answers five questions: its money, its leader, who holds the savings, who is losing their home, and what happened this week.
 // Each question has its own picture in the card and its own place on the island: the strongroom, the notice board, the gold over the roofs, the red notices on the doors, the whole island.
 import './panels.css'
+import './decisions.css'
+import { outcomes } from './outcomes.js'
 import {
   $,
   $$,
@@ -426,12 +428,12 @@ const build = (panelOnly) => {
       const step = (i, L) =>
         `<button class="all">${ROAD}${yours ? 'All changes' : 'All rules'}</button><button data-d="-1" aria-label="Earlier decision" ${i ? '' : 'disabled'}>${ICON.back}</button><div>${when(L[i].t).replace('y', 'Y')}${L.length > 14 ? `<span class="of">${i + 1} of ${L.length}</span>` : `<ol aria-label="Decision ${i + 1} of ${L.length}">${L.map((_, j) => `<li class="${j === i ? 'on' : ''}"></li>`).join('')}</ol>`}</div><button data-d="1" aria-label="Later decision" ${i < L.length - 1 ? '' : 'disabled'}><span style="display:grid;rotate:180deg">${ICON.back}</span></button>`
       const draw_ = () => {
-        const L = D.filter((d) => d.t <= clock.live || d.i === pick),
-          i = pick ?? D.filter((d) => d.t <= clock.t).length - 1,
+        const L = known(id),
+          i = pick ?? L.filter((d) => d.t <= clock.t).length - 1,
           d = L[i],
-          end = Math.min(clock.live, L[i + 1]?.t ?? clock.last),
-          t = !d ? 0 : Math.max(d.t, pick != null && L[i + 1] ? end : clock.t),
-          k_ = [i, L.length, Math.floor(d ? t : clock.t)].join()
+          end = Math.floor(Math.min(clock.live, T(id).live, L[i + 1]?.t ?? clock.last)),
+          t = Math.min(end, Math.floor(clock.t)),
+          k_ = [i, L.length, Math.floor(clock.t), end].join()
         if (k_ === key) return
         const was = key.split(','),
           same_ = was[0] === `${i}`,
@@ -449,7 +451,7 @@ const build = (panelOnly) => {
         if (!same_) {
           const led = hasLeader(id)
           host.said = null
-          host.innerHTML = `<div class="st al"></div>${Decide.rows(d, id, t)}${d.mine ? (led ? '<p class="plain">You changed this yourself.</p>' : '') : Bot.says(d, id)}<div class="then"><p></p>${['want a job', 'mood', 'hall money'].map((n) => `<div><span>${n}</span><canvas></canvas><b></b><em></em></div>`).join('')}</div><h3>Rules now</h3><div class="now_">${rules(id)}</div>${led ? `<p class="note">${Bot.note(id)}${grow(id) > 1 ? ` Rules chosen for ${num(N(id))} people.` : ''}</p>` : ''}`
+          host.innerHTML = `<div class="st al"></div>${Decide.rows(d, id, t)}${d.mine ? (led ? '<p class="plain">You changed this yourself.</p>' : '') : Bot.says(d, id)}<div class="then readings"></div><h3>Rules now</h3><div class="now_">${rules(id)}</div>${led ? `<p class="note">${Bot.note(id)}${grow(id) > 1 ? ` Rules chosen for ${num(N(id))} people.` : ''}</p>` : ''}`
           Decide.slide(host)
           if (!d.mine) Bot.write(host, d)
         }
@@ -473,55 +475,17 @@ const build = (panelOnly) => {
         }
         put_($('.now_', host), rules(id))
         Decide.again(host, d, id, t)
-        const w = Math.floor(t - d.t),
-          Hm = T(id).recorded
-            ? Math.max(...T(id).w.hall.slice(0, 150))
-            : Math.max(1, ...T(id).w.hall.slice(0, T(id).live + 1))
-        put_($('.then>p', host), w < 1 ? (d.mine ? 'Starts this week' : 'Starts next week') : `${w} week${w === 1 ? '' : 's'} later`)
-        // each row: the weeks before the decision, the decision, and the weeks since. Only weeks that have been lived
-        $$('.then>div', host).forEach((n, j) => {
-          const [k, good, span, f] = [
-              ['out', -1, 14, (v) => Math.round(v) + ' of 100'],
-              ['mood', 1, 14, (v) => Math.round(v) + ' of 100'],
-              ['hall', 1, Hm * 0.12, (v) => money(v * grow(id))],
-            ][j],
-            g = (n.g_ ||= fit($('canvas', n))),
-            c = g.c,
-            a0 = Math.max(Math.min(FIRST, Math.max(0, d.t - 2)), d.t - 9),
-            V = []
-          for (let x = a0; x < t; x++) V.push([x, wk(id, k, x)])
-          V.push([t, wk(id, k, t)])
-          const a = wk(id, k, Math.max(0, d.t - 1)),
-            z = V.at(-1)[1],
-            q = V.map((v) => v[1]),
-            m = (Math.max(...q) + Math.min(...q)) / 2,
-            r = Math.max(span, Math.max(...q) - Math.min(...q)) / 2 || 1,
-            X = (x) => 5 + ((x - a0) / Math.max(12, t - a0)) * (g.w - 12),
-            Y = (v) => g.h / 2 - ((v - m) / r) * (g.h / 2 - 6),
-            same = j < 2 ? Math.round(a) === Math.round(z) : Math.abs(z - a) < Hm * 0.008,
-            col = w < 1 || same ? INK : (z - a) * good > 0 ? GREEN_ : '#ff9d8a'
-          clear_(g)
-          c.lineWidth = 3
-          c.lineJoin = c.lineCap = 'round'
-          for (const [from, to_, s] of [
-            [a0, d.t - 1, 'rgba(207,227,223,.55)'],
-            [d.t - 1, t, col],
-          ]) {
-            const P = V.filter((v) => v[0] >= from && v[0] <= to_)
-            if (P.length < 2) continue
-            c.strokeStyle = s
-            c.beginPath()
-            P.forEach((v, i) => (i ? c.lineTo(X(v[0]), Y(v[1])) : c.moveTo(X(v[0]), Y(v[1]))))
-            c.stroke()
-          }
-          rr(c, X(d.t - 1) - 1, 1, 2, g.h - 2, 1, INK)
-          if (w >= 1) disc(c, X(t), Y(z), 4.5, col)
-          put_($('b', n), f(z))
-          const by = j < 2 ? Math.abs(Math.round(z) - Math.round(a)) : money(Math.abs(z - a) * grow(id)),
-            e = $('em', n)
-          put_(e, w < 1 ? '' : same ? 'same' : `${z > a ? '▲' : '▼'} ${by}`)
-          e.style.color = col
-        })
+        const result = $('.then', host)
+        put_(result, outcomes(id, d, t, end))
+        const jump = $('button', result)
+        if (jump) jump.onclick = () => {
+          pick = i
+          clock.set(end, true)
+          draw_()
+          app.repin?.()
+          result.tabIndex = -1
+          result.focus({ preventScroll: true })
+        }
       }
       return draw_
     },

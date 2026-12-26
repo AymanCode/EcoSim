@@ -655,11 +655,11 @@ function heading() {
   if (s !== head_) $('#h1').innerHTML = head_ = s
   return h
 }
-// The weeks on the slider in which a rule changed.
+// A decision can also leave the rules alone.
 const mark = () =>
   tb.marks(
     (route.v === 'leaders' || route.v === 'place') && route.a
-      ? decisionsOf(route.a).map((d) => ({ t: d.t, c: 'var(--ink)' }))
+      ? decisionsOf(route.a)
       : [],
   )
 // New weeks of a town on screen: the words and the marks follow, everything else stays where it is.

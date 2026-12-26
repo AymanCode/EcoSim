@@ -1,4 +1,5 @@
 // Every card, opened on a town that is still growing. The island itself is left out: jsdom cannot draw it.
+import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { everyoneOf, setupOf, shop, weeksOf } from '../../live/__tests__/madeUp.js'
 import { createLiveTown } from '../../live/town.js'
@@ -96,6 +97,7 @@ afterEach(() => {
   delete X.Isle.isl.mine
   X.closeLease(lease)
   X.towns.remove('mine')
+  X.towns.remove('quill')
   X.hall.provideRules(null)
   vi.restoreAllMocks()
 })
@@ -348,6 +350,131 @@ describe('cards of a growing town', () => {
     X.towns.remove('mine')
     expect(card().classList.contains('on')).toBe(false)
     X.towns.add(town)
+  })
+})
+
+describe('weekly readings beside a decision', () => {
+  const outcome = () => card().querySelector('.then')
+  const rows = () => [...outcome().querySelectorAll(':scope > div')]
+  const showWeek = (week) => {
+    X.clock.t = week - 1
+    X.kit.upd()
+  }
+  const quill = async (week) => {
+    const { fromFile } = await import('../recorded.js')
+    X.towns.add(fromFile(JSON.parse(readFileSync('public/island/quill.json', 'utf8'))))
+    X.clock.live = 259
+    X.clock.last = 259
+    X.clock.t = week - 1
+    X.kit.dig({ hall: 1, id: 'quill' })
+    tab('leader')
+  }
+  const apply = async (applied, effectiveTick = 16) => {
+    await weeks(24)
+    town.ingest({ type: 'CONFIG_APPLIED', effectiveTick, applied, rejected: {} })
+    X.towns.grew('mine')
+    X.kit.dig({ hall: 1, id: 'mine' })
+    tab('leader')
+    card().querySelector('.flip').click()
+    card().querySelector('button.rul').click()
+  }
+  it('uses the service cap in force in Quillmoor, with tax second and the next decision as the limit', async () => {
+    await quill(157)
+    card().querySelectorAll('button.rul')[4].click()
+    expect(outcome()).toHaveTextContent(/Year 3, week 16.*Year 3, week 42/)
+    expect(outcome()).toHaveTextContent('26 weeks later')
+    expect(rows()[0]).toHaveTextContent(/Service price.*\$47\.29.*\$30\.62.*▼ \$16\.67/)
+    expect(rows()[1]).toHaveTextContent(/Pay tax.*\$7\.90.*\$8\.60/)
+    expect(rows()[2]).toHaveTextContent(/want a job.*42.*34.*▼ 8/)
+    expect(rows()[3]).toHaveTextContent(/mood.*51.*48/)
+    expect(rows()[4]).toHaveTextContent(/hall money.*\$613k.*\$545k/)
+    expect(text()).toContain('Rules now')
+    expect(text()).toContain('Service prices near five times normal')
+    expect(X.clock.t).toBe(156)
+  })
+  it('honors a rewind, offers a deliberate seek and never reads beyond the played week', async () => {
+    await quill(123)
+    X.clock.live = 128.7
+    card().querySelectorAll('button.rul')[4].click()
+    expect(outcome()).toHaveTextContent('3 weeks later')
+    expect(outcome()).not.toHaveTextContent('$30.62')
+    showWeek(119)
+    expect(outcome()).not.toHaveTextContent('$47.29')
+    outcome().querySelector('button').click()
+    expect(X.clock.t).toBe(128)
+    expect(outcome()).toHaveTextContent('9 weeks later')
+    showWeek(120.9)
+    expect(outcome()).toHaveTextContent('$47.29')
+    expect(outcome()).not.toHaveTextContent(/later|▼|▲|same/)
+  })
+  it('keeps only context for a decision that changed nothing', async () => {
+    await quill(260)
+    ;[...card().querySelectorAll('button.rul')].at(-1).click()
+    expect(text()).toContain('No rule changed')
+    expect(rows()).toHaveLength(3)
+    expect(outcome()).toHaveTextContent('10 weeks later')
+    expect(outcome()).not.toHaveTextContent(/Service price|Typical pay|Starts/)
+  })
+  it('keeps the notice board on the original decision when seeking to the next boundary', async () => {
+    await quill(120)
+    X.hall.Hall.to('leader', 'now')
+    outcome().querySelector('button').click()
+    expect(X.clock.t).toBe(145)
+    expect(rows()[0]).toHaveTextContent(/Service price.*\$47\.29.*\$30\.62/)
+    expect(outcome()).toHaveTextContent('26 weeks later')
+    card().querySelector('[aria-label="Later decision"]').click()
+    expect(outcome()).toHaveTextContent('Decision week')
+    expect(outcome()).not.toHaveTextContent('Service price')
+  })
+  it('measures typical weekly pay, independent of the floor and future readings', async () => {
+    await apply({ minimum_wage_policy: 'high' })
+    town.w.pay[15] = 38.2
+    town.w.pay[16] = 51.4
+    town.w.pay[17] = 800
+    showWeek(17.8)
+    expect(text()).toMatch(/Minimum wage.*\$36 a week.*\$50 a week/)
+    expect(rows()[0]).toHaveTextContent(/Typical pay.*\$38\.20.*\$51\.40.*▲ \$13\.20/)
+    expect(outcome()).toHaveTextContent('1 week later')
+  })
+  it('uses housing prices even with arrears, and distinguishes zero from a missing endpoint', async () => {
+    await apply({ rent_stabilization_level: 'strict' })
+    expect(rows()[0]).toHaveTextContent(/Weekly rent.*\$10\.00.*\$10\.00.*same/)
+    town.w.ph[15] = null
+    town.w.ph[19] = 0
+    showWeek(20)
+    expect(rows()[0]).toHaveTextContent(/—.*\$0\.00/)
+    expect(rows()[0]).not.toHaveTextContent(/same|▼|▲/)
+    town.w.ph[15] = 10
+    town.w.ph[20] = Infinity
+    showWeek(21)
+    expect(rows()[0]).toHaveTextContent(/\$10\.00.*—/)
+    expect(rows()[0]).not.toHaveTextContent(/same|▼|▲|\$0\.00/)
+    expect(text()).not.toMatch(bad)
+  })
+  it('shows no reading for a missing service price, even with a real food price', async () => {
+    await apply({ price_stabilization_target: 'services', price_stabilization_level: 'strict' })
+    expect(rows()[0]).toHaveTextContent(/Service price.*—.*—/)
+    expect(rows()[0]).not.toHaveTextContent(/same|▼|▲|\$/)
+  })
+  it('does not join prices across a gap or count an interpolated jobs reading', async () => {
+    await apply({ rent_stabilization_level: 'soft' })
+    town.w.ph[17] = null
+    showWeek(19)
+    expect(rows()[0]).toHaveTextContent(/\$10\.00.*\$10\.00/)
+    expect(rows()[0].querySelector('path').getAttribute('d').match(/M/g)).toHaveLength(2)
+    expect(rows()[1]).toHaveTextContent(/want a job.*0.*—/)
+    showWeek(20)
+    expect(rows()[1]).toHaveTextContent(/want a job.*0.*0.*same/)
+  })
+  it('prioritizes a changed sector over tax and never substitutes a care price', async () => {
+    await apply({ wage_tax_rate: 0.2, price_stabilization_target: 'food', price_stabilization_level: 'strict' })
+    expect(rows()[0]).toHaveTextContent(/Food price.*\$5\.13.*\$5\.13/)
+    town.ingest({ type: 'CONFIG_APPLIED', effectiveTick: 21, applied: { price_stabilization_target: 'healthcare' } })
+    X.towns.grew('mine')
+    X.kit.upd()
+    card().querySelector('[aria-label="Later decision"]').click()
+    expect(outcome()).not.toHaveTextContent(/Food price|Service price|Weekly rent|Pay tax/)
+    expect(rows()).toHaveLength(3)
   })
 })
 

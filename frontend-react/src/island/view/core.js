@@ -344,13 +344,18 @@ export function timebar(host) {
     btn = $('#play', host),
     pill = $('.at', host),
     lv = $('#live', host),
-    pc = (t) => (t / Math.max(1, long)) * 100
+    pc = (t) => (t / Math.max(1, long)) * 100,
+    key = el('div', 'decision-key'),
+    hint = el('div')
+  hint.id = 'decision-weeks'
+  hint.hidden = key.hidden = true
+  trk.before(key, hint)
   let years = $$('.trk span', host),
     long = clock.last, // the length drawn: it eases to a new end, so a year more never makes the bar jump
     turn = clock.turn,
     then = 0,
     all = [],
-    shown = -1,
+    visible = [],
     said = ''
   btn.onclick = () => clock.toggle()
   lv.onclick = () => clock.follow()
@@ -369,7 +374,7 @@ export function timebar(host) {
   trk.addEventListener('pointerup', () => trk.classList.remove('drag'))
   trk.addEventListener('pointercancel', () => trk.classList.remove('drag'))
   trk.addEventListener('keydown', (e) => {
-    const d = { ArrowLeft: -4, ArrowRight: 4, PageDown: -52, PageUp: 52, Home: -Infinity, End: Infinity }[e.key]
+    const d = { ArrowLeft: -4, ArrowRight: 4, ArrowDown: -1, ArrowUp: 1, PageDown: -52, PageUp: 52, Home: -Infinity, End: Infinity }[e.key]
     if (d) {
       e.preventDefault()
       clock.set(clock.t + d, true)
@@ -399,12 +404,25 @@ export function timebar(host) {
       if (clock.last !== long) {
         const d = clock.last - long
         long = RM || turn !== clock.turn || Math.abs(d) < 0.05 ? clock.last : long + d * (1 - Math.exp(-dt * 5))
-        wt = shown = -1
+        wt = -1
       }
       turn = clock.turn
       if (clock.t !== wt || clock.live !== wl) {
         const weekChanged = Math.floor(wt) !== Math.floor(clock.t)
         const endChanged = Math.floor(wl) !== Math.floor(clock.live)
+        const moveMarks = wt === -1 || endChanged
+        if (moveMarks) {
+          visible = all.filter((d) => d.t <= clock.live)
+          const count = visible.length, empty = count === 0
+          if (key.hidden !== empty) {
+            key.hidden = empty
+            key.textContent = empty ? '' : 'Hall decisions'
+            if (!empty) trk.setAttribute('aria-describedby', hint.id)
+            else trk.removeAttribute('aria-describedby')
+          }
+          const description = count ? `${count} town hall decision${count === 1 ? '' : 's'}. Up and down move one week.` : ''
+          if (hint.textContent !== description) hint.textContent = description
+        }
         wt = clock.t
         wl = clock.live
         if (endChanged) trk.setAttribute('aria-valuemax', Math.floor(clock.live) + 1)
@@ -413,7 +431,8 @@ export function timebar(host) {
           const s = `Year ${q.y}, week ${q.w}`
           if (pill.textContent !== s) pill.textContent = s
           trk.setAttribute('aria-valuenow', Math.floor(clock.t) + 1)
-          trk.setAttribute('aria-valuetext', s)
+          const decision = visible.find((d) => d.t === Math.floor(clock.t))
+          trk.setAttribute('aria-valuetext', s + (decision ? ', town hall decision' + (decision.kept ? ', no rule changed' : '') : ''))
         }
         // Read all the label widths before moving anything. Reading after
         // changing the track forced another layout on every animation frame.
@@ -439,7 +458,17 @@ export function timebar(host) {
           n.style.left = `${((i * 52) / (long + 1)) * 100}%`
           n.classList.toggle('off', hidden(i) || (tight && i === every))
         })
-        this.marks()
+        if (moveMarks) {
+          const groups = []
+          for (const { t } of visible) {
+            const last = groups.at(-1)
+            if (last && (pc(t) - pc(last.to)) * w / 100 < 12) last.to = t
+            else groups.push({ from: t, to: t })
+          }
+          $('.mk', host).innerHTML = groups.map(({ from, to }) =>
+            `<i style="left:${pc(from)}%;width:calc(${pc(to) - pc(from)}% + 10px)"></i>`,
+          ).join('')
+        }
       }
       const m = clock.back ? 'back' : clock.done ? 'done' : clock.on ? 'on' : 'wait'
       const word =
@@ -459,15 +488,8 @@ export function timebar(host) {
       }
     },
     marks(list) {
-      if (list) {
-        all = list
-        shown = -1
-      }
-      const L = all.filter((m) => m.t <= clock.live)
-      if (L.length !== shown) {
-        shown = L.length
-        $('.mk', host).innerHTML = L.map((m) => `<i style="left:${pc(m.t)}%;background:${m.c}"></i>`).join('')
-      }
+      all = list
+      wt = -1
     },
   }
 }
