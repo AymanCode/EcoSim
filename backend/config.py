@@ -780,6 +780,11 @@ class FirmBehaviorConfig:
     #   who expects it to pay, with their own money in it, and they run it. An
     #   owner can also close a shop that keeps losing money.
     founders_have_reasons: bool = True
+    founder_experience_years: float = 5.0  # years in Food or Services that count: each one makes opening a shop likelier
+    founder_optimism_range: Tuple[float, float] = (0.6, 1.4)  # a person's guess at sales, against a fair one
+    founder_stake_share: float = 0.10  # the founder's own part of a shop opened with a bank loan
+    owner_lean_weeks_range: Tuple[int, int] = (13, 52)  # weeks in a row under an ordinary wage before closing, by patience
+    owner_closes_after_weeks: int = 52  # nobody gives up in the shop's first year
 
     # Feature 1: Emergency Restructuring (Anti-Zombie Firm)
     survival_mode_runway_weeks: float = 2.0  # Trigger survival mode when cash < run_rate * this

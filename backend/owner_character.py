@@ -57,19 +57,29 @@ def give_character(firm: Any, cfg: Any, seed: int) -> None:
         firm.units_per_worker = between(cfg.owner_food_units_per_worker_range, luck)
 
 
+def left_last_week(firm: Any, cfg: Any) -> float:
+    """What the shop's last week left its owner, after every cost but the manager's pay."""
+    quality = firm.accumulated_rd_investment - firm.quality_spending_seen
+    interest = max(0.0, firm.bank_loan_remaining + firm.government_loan_remaining) * firm.current_loan_rate / 52.0
+    wear = firm.capital_stock * cfg.capital_depreciation_rate * cfg.capital_cost_per_unit
+    return firm.last_profit - quality - interest - wear
+
+
 def review_profit(firm: Any, cfg: Any) -> None:
     """Bring the owner's view of what is left of each dollar sold up to last week.
 
     Counts wages, tax, quality spending, loan interest and wear on equipment.
     Paying back a loan or buying equipment is not a cost: the owner still has it.
+    A week with costs and no sales is as bad as a week gets (``founders_have_reasons``).
     """
-    quality = firm.accumulated_rd_investment - firm.quality_spending_seen
+    left = left_last_week(firm, cfg)
     firm.quality_spending_seen = firm.accumulated_rd_investment
-    if firm.last_revenue <= 1e-6:
+    if firm.last_revenue > 1e-6:
+        margin = max(-1.0, left / firm.last_revenue)
+    elif cfg.founders_have_reasons and firm.last_tick_total_costs > 0.0:
+        margin = -1.0
+    else:
         return
-    interest = max(0.0, firm.bank_loan_remaining + firm.government_loan_remaining) * firm.current_loan_rate / 52.0
-    wear = firm.capital_stock * cfg.capital_depreciation_rate * cfg.capital_cost_per_unit
-    margin = max(-1.0, (firm.last_profit - quality - interest - wear) / firm.last_revenue)
     firm.owner_margin += cfg.owner_profit_memory * (margin - firm.owner_margin)
 
 

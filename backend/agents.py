@@ -2285,6 +2285,7 @@ class FirmAgent(AgentMixin):
     owner: Optional[OwnerCharacter] = None  # The owner's traits (owners_have_character)
     profit_goal: float = 0.0  # Share of sales the owner wants left after every cost
     owner_margin: float = 0.0  # Share of sales left after every cost lately, as the owner sees it
+    owner_lean_weeks: int = 0  # Weeks in a row the shop left its owner less than an ordinary wage (founders_have_reasons)
     quality_spending_seen: float = 0.0  # accumulated_rd_investment at the owner's last look
     recent_staff_targets: List[int] = field(default_factory=list)  # Staff it needed in recent weeks, newest last
     sees_job_changers: bool = False  # Healthy, nobody spare: may take on someone who asks (owner_picks_staff)
