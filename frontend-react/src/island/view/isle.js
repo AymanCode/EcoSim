@@ -28,6 +28,7 @@ import {
   stepOf,
   wk,
 } from './core.js'
+import { comparisonStat, comparisonText, policyLabel } from './policyLabels.js'
 import { City } from './city.js'
 import { Crowd } from './crowd.js'
 import { FID, T } from './towns.js'
@@ -2836,10 +2837,14 @@ export function bootIsle(onReady) {
         const Z = camsFor(s),
           L = v === 'places' ? placesNow() : LEADERS,
           H = v === 'places' ? rowH(s) : h / 2,
+          // The islands shrink on short laptops. Keep the policy readable
+          // within the horizontal space between adjacent island centers.
+          gallery = wide && v === 'places',
+          spacing = (w * 0.64) / (Math.ceil(L.length / 2) - 1),
           out = L.map((l, i) => {
             const z = Z[l.id],
               r = z.s * 11.6,
-              W = wide ? r * 2 : w * 0.47,
+              W = gallery ? Math.min(spacing - 8, Math.max(260, r * 2)) : wide ? r * 2 : w * 0.47,
               top = wide ? z.ay - r * 0.66 - 66 : s.y0 + H * (i >> 1)
             return {
               x: wide ? z.ax - W / 2 : s.x0 + (i % 2 ? w * 0.515 : 14),
@@ -2849,10 +2854,11 @@ export function bootIsle(onReady) {
               cls: 'isl',
               town: l.id,
               hit: v === 'places' ? 'place' : 'leader',
-              css: 'text-align:left;display:flex;flex-direction:column;justify-content:flex-start',
+              css: 'display:flex;flex-direction:column;justify-content:flex-start;' +
+                (gallery ? 'align-items:center;text-align:center' : 'text-align:left'),
               html: `<b${l.own ? ' class="own"' : ''}>${esc(l.name)}</b>` +
                 (v === 'places'
-                  ? `<span data-n="share:${l.id}"><u></u><em></em></span>`
+                  ? `<span class="town-policy" data-n="policy:${l.id}"></span><span data-n="share:${l.id}"><u></u><em></em></span>`
                   : `<span><u data-n="n:${l.id}"></u><em data-n="x:${l.id}"></em></span>`),
               go: () => go(v === 'places' ? l.id : 'leaders-' + l.id.slice(2)),
             }
@@ -2874,7 +2880,7 @@ export function bootIsle(onReady) {
               w: wide ? 320 : 210,
               ...swap(i),
               css: 'text-align:left',
-              html: `<b class="ch" style="font-size:${wide ? 32 : 23}px">${esc(P(id).name)}${ICON.down}</b><span style="color:var(--ink)"><u data-n="n:${id}"></u><em data-n="x:${id}"></em></span>`,
+              html: `<b class="ch" style="font-size:${wide ? 32 : 23}px">${esc(P(id).name)}${ICON.down}</b><span class="town-policy" data-n="policy:${id}"></span><span style="color:var(--ink)"><u data-n="n:${id}"></u><em data-n="x:${id}"></em></span>`,
             })))
       if (split()) {
         const X = s.x0 + w * seam,
@@ -2946,10 +2952,14 @@ export function bootIsle(onReady) {
       const detail = shop ? `Top shop takes ${percent} of ${sector} sales` : label
       node.parentElement.setAttribute('aria-label', `${P(id).name}. ${detail}`)
     },
-    num: (k, id, t_, t = weekOf(id)) =>
-      route.v === 'compare' && 'nx'.includes(k) && !settled(id, t)
-        ? (k === 'x' ? `joins in week ${SETTLED + 1}` : '')
-        : k === 'l'
+    num(k, id) {
+      const t = weekOf(id)
+      if (k === 'policy') return policyLabel(id, t)
+      if (route.v === 'compare' && (k === 'n' || k === 'x')) {
+        if (!settled(id, t)) return k === 'x' ? `joins in week ${SETTLED + 1}` : ''
+        return comparisonStat(k, id, q, t)
+      }
+      return k === 'l'
         ? times(id, onShore(id, t, LOOKING))
         : k === 'o'
           ? times(id, onShore(id, t, UNABLE))
@@ -2968,7 +2978,8 @@ export function bootIsle(onReady) {
                     ? Math.round(avg(id, 'mood', t))
                     : route.v === 'leaders' && q !== 'biz'
                       ? per(id, count(id, t, 'w'))
-                      : '$' + topS(id, t),
+                      : '$' + topS(id, t)
+    },
     say(t) {
       const v = route.v,
         k = stepOf(t)
@@ -2999,24 +3010,9 @@ export function bootIsle(onReady) {
               )
       }
       if (v === 'compare') {
-        const [a, b] = pair,
-          f =
-            q === 'health'
-              ? (x) => poorHealthPercent(x, t)
-              : q === 'mood'
-                ? (x) => Math.round(avg(x, 'mood', t))
-                : (x) => topS(x, t),
-          d = f(a) - f(b),
-          n = P(d > 0 ? a : b).name,
-          late = pair.find((x) => !settled(x, t))
+        const late = pair.find((x) => !settled(x, t))
         if (late) return `${esc(P(late).name)} can be compared from week ${SETTLED + 1}`
-        return !d
-          ? 'The same on both, this week'
-          : q === 'health'
-            ? `<b>${Math.abs(d)}</b>more of 100 in poor health in ${esc(n)}`
-            : q === 'mood'
-              ? `<b>${Math.abs(d)}</b>points warmer in ${esc(n)}`
-              : `<b>$${Math.abs(d)}</b>more of every $100 goes to one shop in ${esc(n)}`
+        return comparisonText(pair[0], pair[1], q, t)
       }
       if (!route.a) {
         if (t < 16) return 'Four copies of one island. Nobody has decided anything yet.'

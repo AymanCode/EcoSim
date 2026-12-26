@@ -3,6 +3,7 @@ import { cv, dig, dock, hits, say, sel, sheet, shows, shut, start, swap } from '
 import { frame, on, watchSize } from '../view/lease.js'
 import { player } from '../view/player.js'
 import { T } from '../view/towns.js'
+import { policyLabel } from '../view/policyLabels.js'
 import { schedule } from './loop.js'
 import { brand, scene } from './scene.js'
 import { healthKey } from '../view/health.js'
@@ -180,7 +181,8 @@ export function bootRush(ready) {
       return boxes(s, ids).flatMap(({ x, y, w, h, id }, i) => {
         const name = esc(P(id).name),
           lead = route.v === 'leaders'
-        const detail = compare ? '<span data-n="jobs:' + id + '"></span>' : '<span>' + esc(ruleNow(id)) + '</span>'
+        const policy = `<span class="town-policy" data-n="policy:${id}"></span>`
+        const detail = compare ? `<span data-n="jobs:${id}"></span>` : lead ? '<span>' + esc(ruleNow(id)) + '</span>' : policy
         const open = {
           x,
           y,
@@ -195,12 +197,17 @@ export function bootRush(ready) {
         return compare
           ? [
               { ...open, y: y + 46, h: h - 46, html: '<strong>' + detail + '</strong>' },
-              { ...swap(i), x, y, w, h: 44, cls: 'switch-town', html: name + ICON.down },
+              { ...swap(i), x, y, w, h: 44, cls: 'switch-town', html: name + ICON.down + policy },
             ]
           : [open]
       })
     },
     num(key, id, t) {
+      if (key === 'policy') {
+        const town = T(id)
+        const week = route.v === 'places' && !town.recorded ? Math.min(town.live, clock.fronts.get(id) ?? town.live) : t
+        return policyLabel(id, week)
+      }
       return number(count(id, t, 'w')) + ' in work · Mood ' + Math.round(wk(id, 'mood', t)) + '/100'
     },
     say(t) {

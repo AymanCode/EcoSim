@@ -605,7 +605,7 @@
   .island #labels .isl .town-policy,
   .island #labels .isl .town-policy + span {
     width: max-content;
-    max-width: 20vw;
+    max-width: 100%;
     line-height: 1.05;
   }
   .island #labels .isl .town-policy {

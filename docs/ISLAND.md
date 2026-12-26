@@ -3,6 +3,9 @@
 The island view draws a town as a small 3D island. A shop's land is its share of sales, everyone in the town
 walks on it, and anything can be tapped to look inside. Both `/` and `/?view=island` open Places. The
 percentage under each name is the largest shop's share of sales in its own trade for that week.
+Places and Compare show the starting rules of recorded towns. A town you run shows its starting
+rules until you make a change, then its latest change in effect at the week on screen. If two
+towns show the same rounded value, the headline names the measure they have in common.
 
 On either map, use the arrows in Places to pick a town by name and see its typical weekly pay.
 The middle button enters that town. Inside, the arrows lead to a resident, a shop if one is open,

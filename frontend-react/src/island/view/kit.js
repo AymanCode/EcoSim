@@ -560,6 +560,11 @@ export function relabel() {
     if (l.town) n.dataset.town = l.town
     if (l.hit) n.dataset.hit = l.hit
     if (l.aria) n.setAttribute('aria-label', l.aria)
+    const policy = n.querySelector('.town-policy')
+    if (policy) {
+      policy.id = 'town-policy-' + labels.childElementCount
+      n.setAttribute('aria-describedby', policy.id)
+    }
     labels.append(n)
   }
   words(true)
