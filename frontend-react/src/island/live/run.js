@@ -51,6 +51,11 @@ export function startRun(plan, {
     setup: setups[i],
     createLandPlan,
   }))
+  // A later run can reuse the seed and every household ID.
+  if (full.mode === 'compare' && towns.length === 2) {
+    const match = Symbol()
+    for (const town of towns) town.matchedRun = match
+  }
   const ticks = towns.map(() => 0)
   let week = 0 // the week on screen
   let holding = false

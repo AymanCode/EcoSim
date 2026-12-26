@@ -25,6 +25,7 @@ import { frame, onClose } from './lease.js'
 import { Folk } from './folk.js'
 import { GONE, LOOKING, NOT_WORKING, UNABLE } from '../codes.js'
 import { browseCard, rememberCardFocus } from './browse.js'
+import { comparison, joblessRule, matchedResident } from './resident.js'
 import { Graph } from './graph.js'
 import {
   HEALTH,
@@ -39,6 +40,7 @@ import {
   hp,
   moodWord,
   page,
+  pair,
   householdValue,
   saved,
   sel,
@@ -52,6 +54,7 @@ import {
   story,
   upd,
   wide,
+  words,
 } from './kit.js'
 import { Hall } from './hall.js'
 import { Isle } from './isle.js'
@@ -62,7 +65,11 @@ const build = () => {
   // an open card follows its town: it is brought up to date when weeks arrive, also while the clock stands still
   onClose(
     towns.on((what, id) => {
-      if (what === 'remove') return sel?.id === id && shut()
+      if (what === 'remove') {
+        if (sel?.id === id) shut()
+        else if (sel?.h && route.v === 'compare' && pair.includes(id)) upd()
+        return
+      }
       if (what === 'grew' && sel) frame(() => sel && T(sel.id) && upd?.())
     }),
   )
@@ -140,10 +147,21 @@ const build = () => {
   }
   const frame_ = (title, body) => show(head(esc(title), '<span class="dn_"></span>') + body)
 
+  function detail(node, text) {
+    if (node.textContent === text) return
+    node.textContent = text
+    node.hidden = !text
+  }
+
   function person() {
+    // The street map can open and close a card between two drawing frames.
+    if (route.v === 'place') words()
     const { h, id } = sel,
-      L_ = split_(id),
-      other = L_ && T('L_fixed').hh[h.i]
+      town = T(id),
+      other = split_(id) && T('L_fixed').hh[h.i],
+      across = route.v === 'compare' && pair.includes(id) ? pair.find((p) => p !== id) : null,
+      match = across && matchedResident(town, h, T(across)),
+      returning = document.activeElement === $('.shead .b', sheet)
     frame_(
       h.name,
       `<div class="life"><div class="who">${Graph.ROWS(short())
@@ -153,26 +171,39 @@ const build = () => {
         )
         .join(
           '',
-        )}</div><canvas class="his" style="height:${Graph.tall(short())}px"></canvas></div><p class="cap"></p><div class="duo">${PLAY}<button class="go in"></button></div>`,
+        )}</div><canvas class="his" style="height:${Graph.tall(short())}px"></canvas></div><p class="cap"></p>
+        <p class="cap benefit" hidden></p><p class="cap counterpart" hidden></p>
+        <div class="duo">${PLAY}<button class="go in"></button></div>`,
     )
     const browse = browseCard(sel, selectCard)
     const B = $$('.who b', sheet),
       S4 = $$('.who span', sheet)[3],
       sub = $('.dn_', sheet),
       cap = $('.cap', sheet),
+      benefit = $('.benefit', sheet),
+      counterpart = $('.counterpart', sheet),
+      employer = el('button', 'employer'),
       cv_ = $('.his', sheet),
       g = fit(cv_),
       tick = reel(),
       bi = $('.in', sheet)
     Graph.hands(cv_, g, `${h.name}, week by week`)
+    const focusEmployer = () => (employer.isConnected ? employer : $('.shead .x', sheet)).focus({ preventScroll: true })
+    employer.onclick = () => {
+      const k = stepOf(clock.t), f = shopOf(h, k)
+      if (!f || !alive(f, k)) return
+      dig({ id, f })
+      sheet.scrollTop = 0
+      $('.shead .b', sheet).focus({ preventScroll: true })
+    }
     let seen_ = '',
       tale = ''
     page.upd = () => {
       const t = clock.t,
         now_ = stepOf(t),
         // somebody who left the town keeps the numbers they left with
-        k = T(id).recorded ? now_ : Math.max(0, lastHere(h, now_)),
-        left = k !== now_,
+        left = h.J[now_] === GONE,
+        k = left ? Math.max(0, lastHere(h, now_)) : now_,
         t_ = left ? weekOf(k) : t,
         m = householdValue(h, 'm', t_),
         v = hp(h, k),
@@ -182,10 +213,18 @@ const build = () => {
       const now2 = stamp(id, now_)
       if (seen_ !== now2) {
         seen_ = now2
-        const f = shopOf(h, k)
-        sub.textContent = left
-          ? `Left town ${dated(k + 1)}`
-          : `${Math.floor(h.age + k / 13)}, ${v && f ? `works at ${f.n}` : doing(h, t)}${h.noHome(k) ? ', no home' : ''}`
+        const f = !left && shopOf(h, k)
+        const held = document.activeElement === employer
+        if (left) sub.textContent = `Left town ${dated(k + 1)}`
+        else {
+          sub.textContent = Math.floor(h.age + k / 13) + ', '
+          if (f && alive(f, k)) {
+            employer.textContent = f.n
+            sub.append('works at ', employer)
+          } else sub.append(doing(h, t))
+          if (h.noHome(k)) sub.append(', no home')
+        }
+        if (held) focusEmployer()
         const owe = h.owe[k] * (T(id).recorded ? 2 : 1)
         tale = left
           ? 'These are the last numbers from before they left.'
@@ -207,12 +246,15 @@ const build = () => {
           f2 = FID.L_fixed[other.j[k]]
         cap.innerHTML = `Under fixed rules: <b>${money(saved(other, t))}</b>, ${w2 ? (f2 ? 'in work' : 'no job') + (w2 === 1 ? ', poorly' : '') : 'too ill to work'}`
       } else if (cap.textContent !== tale) cap.textContent = tale
+      detail(benefit, joblessRule(town, h.J[now_], t))
+      if (match) detail(counterpart, left ? '' : comparison(T(across), match, now_))
       Graph.person(g, h, id, t, short())
       Graph.spoken(cv_, t, `${W[0]} saved, health ${left ? 'last recorded as ' : ''}${HEALTH_LABELS[v]}, mood ${W[2]}, ${paid ? W[3] + ' a week' : 'no job'}`)
       bi.textContent = app.inside ? 'Back outside' : 'See their home'
       bi.disabled = (left || h.noHome(k)) && !app.inside
     }
     upd()
+    if (returning) focusEmployer()
     bi.onclick = () => {
       app.enter(!app.inside)
       upd()
@@ -256,7 +298,7 @@ const build = () => {
         n: f.k === 'Housing' ? 'Rent' : 'Price',
         s: series(id, (k) => val(f, 'pr', k))(),
         unit: cents,
-        others: old?.some((v) => v > 0) ? old : null,
+        others: old && old.some((v) => v > 0) ? old : null,
         big: (k) => cents(val(f, 'pr', k)),
         say: (k) =>
           f.k === 'Housing'

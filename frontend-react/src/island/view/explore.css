@@ -1,3 +1,20 @@
+.island .shead .employer {
+  display: inline;
+  margin: 0;
+  width: auto;
+  height: auto;
+  font-weight: 650;
+  color: var(--acc);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.island #sheet .benefit,
+.island #sheet .counterpart {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
 /* This row is part of the measured dock. The picture and all its hit
    targets end above it, even while the time bar changes size. */
 .island #explore {

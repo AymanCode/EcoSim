@@ -2,10 +2,10 @@
 // its subject from the displayed reading, never from the end of a run.
 import { GONE, NOT_WORKING } from '../codes.js'
 import { Cards } from './cards.js'
-import { $, ICON, avg, clock, decisionsOf, el, go, grow, kOf, money, route, size, wk } from './core.js'
+import { $, ICON, avg, clock, decisionsOf, el, go, grow, kOf, money, root, route, size, wk } from './core.js'
 import { Hall } from './hall.js'
 import { businesses, neighbors } from './browse.js'
-import { alive, dig, dock, labels, openFrom, q, sel, sells, shows } from './kit.js'
+import { alive, dig, dock, giant, labels, openFrom, q, sel, sells, shows } from './kit.js'
 import { isYours } from './readings.js'
 import { T } from './towns.js'
 import './explore.css'
@@ -24,7 +24,7 @@ function enter(id) {
   }
 }
 
-function stops(id) {
+function stops(id, last) {
   const town = T(id)
   const t = Math.floor(clock.t)
   const k = kOf(id, t)
@@ -32,7 +32,8 @@ function stops(id) {
   // Start with someone still here. The street map makes room for a selected
   // person even outside its sample. Keep to the displayed crowd in 3D.
   const limit = size || town.hh.length
-  const h = town.hh.find((person, i) => i < limit && town.folk.J[i * town.steps + k] !== GONE)
+  const here = (person) => person.i < limit && person.J[k] !== GONE
+  const h = last && town.hh[last.i] === last && here(last) ? last : town.hh.find(here)
   if (h) {
     const pay = h.J[k] < NOT_WORKING ? h.pay[k] : 0
     options.push({
@@ -67,6 +68,8 @@ function stops(id) {
 }
 
 export function explore(choice) {
+  const mode = root.classList.contains('rush') ? 'street' : 'island'
+  const residents = choice[mode] ??= new WeakMap()
   const bar = el('div', '', `
     <button>${ICON.back}<span>Previous<b></b></span></button>
     <button id="explore-action" aria-labelledby="explore-title" aria-describedby="explore-result">
@@ -126,7 +129,7 @@ export function explore(choice) {
       return feature({ title: 'No businesses open', result: 'Try another week' })
     }
     if (sel?.id === id && sel.f && sells(sel.f)) business = sel.f
-    if (!business) business = list[0]
+    if (!business) business = giant(id, k) ?? list[0]
     const options = neighbors(list, business, 'id')
     if (direction || options.index < 0) business = direction < 0 ? options.prev : options.next
     const { index, prev, next } = neighbors(list, business, 'id')
@@ -142,10 +145,12 @@ export function explore(choice) {
   // Called by the same week/reading invalidation as the other dock text.
   function update(direction = 0) {
     if (bar.hidden) return
+    const town = !places && T(route.a)
+    if (town && sel?.id === route.a && sel.h) residents.set(town, sel.h)
     if (!places && q === 'biz') return browse(direction)
     controls(places ? 'town' : 'stop')
     if (action.disabled) action.disabled = false
-    const list = places ? ids : stops(route.a)
+    const list = places ? ids : stops(route.a, residents.get(town))
     const index = places ? list.indexOf(choice.id) : list.findIndex((stop) => stop.key === choice.stop)
     const at = (d) => list[(Math.max(0, index) + direction + d + list.length) % list.length]
     const item = at(0)
