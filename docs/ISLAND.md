@@ -3,8 +3,22 @@
 The island view draws a town as a small 3D island. A shop's land is its share of sales, everyone in the town
 walks on it, and anything can be tapped to look inside. Both `/` and `/?view=island` open Places. The
 percentage under each name is the largest shop's share of sales in its own trade for that week.
-**New town** opens the starting rules, size, duration and seed. **Compare** in setup adds a second town.
-Only starting a town asks the server to run it.
+
+On either map, use the arrows in Places to pick a town by name and see its typical weekly pay.
+The middle button enters that town. Inside, the arrows lead to a resident, a shop if one is open,
+town hall and pay. Each button shows a result from the selected week or the latest reading by then.
+Use the left and right arrow keys with the bar in focus. Escape closes the card and returns focus.
+**Town trends** opens Jobs, Pay, Food, Rent, Savings and Mood. Typical pay uses the same four-week
+average as the Pay chart.
+
+**New town** shows the starting rules, household count, duration and seed. Choose **Custom policy**
+to edit the rules directly. The slider goes from 0 to 10,000 households in steps of one. You can also
+type the exact number. Starting a town takes at least 3 households.
+
+**Compare** adds a second town with the same count, duration and seed. Choose **Edit policy** under
+either island to change its rules. The two towns share the 10,000-household limit. If the first town
+is larger than 5,000, setup shows the reduction to 5,000 each. Removing a town restores the original
+count unless you edited it. Only starting the run asks the server to simulate the towns.
 
 The Run screen remains at `/?view=next` and its recording at `/?view=next&demo`. **Classic** opens
 `/?view=classic` in a new tab if you have a town of your own. **Islands** in Classic always opens a new tab,

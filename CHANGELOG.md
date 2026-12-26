@@ -4,6 +4,12 @@ Notable changes and decisions for EcoSim, newest first. The project does not use
 
 ## Unreleased
 
+### 2026-12-25 — Choosing a town's size and exploring both maps
+
+I replaced the household presets with a slider and an exact count. I put the current rules next to **Custom policy** so you can see what you'll start with and change it for either town.
+
+I added arrows to both maps. Pick a town by its weekly pay, meet a resident, visit a shop or see the town's rules. **Town trends** opens all six charts.
+
 ### 2026-12-25 — Faster island startup
 
 I found that Places kept redrawing all five islands while **New town** covered them. I stopped those draws and kept the clock and live connection running. I also sped up reading the recorded towns and cut out the partial pictures behind the loading screen.
