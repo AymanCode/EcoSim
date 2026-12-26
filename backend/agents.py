@@ -42,6 +42,7 @@ from firm_research import PROJECT_MODELS, RESEARCH_CATEGORIES, ResearchBudget, R
 from household_banking import money_in_reach
 from household_liquidity import accessible_liquidity
 from owned_bank import lending_rate, savings_rate
+from owner_character import OwnerCharacter, short_staffed_weeks, space_wait_weeks, staff_hold_weeks
 from policy_schema import (
     LAND_TAX_DEFAULT, ORDERED_LEVERS as POLICY_ORDERED_LEVERS, SIMPLE_ENUM_LEVERS, TAX_LIMITS, VALID_LEVERS,
     normalize_food_credit_budget,
@@ -2280,6 +2281,10 @@ class FirmAgent(AgentMixin):
     property_tax_rate: float = 0.0  # Annual property tax rate based on units
     land_tax_rate: float = 0.0  # Government's land tax this week, dollars per space (land_tax_all_businesses)
     owner_picks_staff: bool = False  # Whether this shop's owner follows firms.owners_choose_staff this week
+    owner: Optional[OwnerCharacter] = None  # The owner's traits (owners_have_character)
+    profit_goal: float = 0.0  # Share of sales the owner wants left after every cost
+    owner_margin: float = 0.0  # Share of sales left after every cost lately, as the owner sees it
+    quality_spending_seen: float = 0.0  # accumulated_rd_investment at the owner's last look
     recent_staff_targets: List[int] = field(default_factory=list)  # Staff it needed in recent weeks, newest last
     sees_job_changers: bool = False  # Healthy, nobody spare: may take on someone who asks (owner_picks_staff)
     staff_weeks: Dict[int, int] = field(default_factory=dict)  # Weeks each current worker has been here (owner_picks_staff)
@@ -2712,6 +2717,10 @@ class FirmAgent(AgentMixin):
             return slots
         return max(0, min(slots, int(self.service_staffing_target)))
 
+    def _full_weeks_before_expanding(self) -> int:
+        """Weeks in a row a Services shop must be full before it asks for space; careful owners want more."""
+        return 5 + (space_wait_weeks(self, self._firm_config()) if self.owner is not None else 0)
+
     def _service_space_expansion_supported(self) -> bool:
         """Common physical/sales evidence; subtype credit checks remain separate."""
         slots = max(0, int(self.production_capacity_units))
@@ -2720,7 +2729,7 @@ class FirmAgent(AgentMixin):
             and slots > 0
             and len(self.employees) >= slots
             and self.last_units_produced > 0.0
-            and self.service_full_utilization_streak >= 5
+            and self.service_full_utilization_streak >= self._full_weeks_before_expanding()
             and sum(value > 1e-9 for value in self.service_unmet_demand_window) >= 2
         )
 
@@ -3650,8 +3659,11 @@ class FirmAgent(AgentMixin):
         down to the most it needed in that time. It hires for a gap that lasts.
         """
         config = self._firm_config()
-        hold = max(1, int(config.replacement_cost_weeks))
-        wait = max(1, int(config.short_staffed_weeks))
+        if self.owner is not None:
+            hold, wait = staff_hold_weeks(self, config), short_staffed_weeks(self, config)
+        else:
+            hold, wait = config.replacement_cost_weeks, config.short_staffed_weeks
+        hold, wait = max(1, int(hold)), max(1, int(wait))
         recent = self.recent_staff_targets
         recent.append(int(target))
         del recent[:-max(hold, wait)]
@@ -4528,6 +4540,21 @@ class FirmAgent(AgentMixin):
             unit_cost = (wages + debt) / capacity
         return (price / unit_cost - 1.0) if unit_cost > 0 else self.markup
 
+    def _price_toward_goal(self) -> float:
+        """Next price of a Food shop whose sales are steady, from how its profit compares with its owner's goal.
+
+        Making more than they want with cash to spare, an owner charges a little
+        less to win customers, but never so little that the goal is out of reach.
+        Making clearly less, they try a little more.
+        """
+        slack = self._firm_config().owner_profit_slack
+        if self.owner_margin < self.profit_goal - slack:
+            return self.price * (1.0 + 0.25 * self.price_adjustment_rate)
+        if self.owner_margin > self.profit_goal + slack and self.spare_cash() > 0.0:
+            enough = self.price * (1.0 - self.owner_margin) / (1.0 - self.profit_goal)  # the price that just makes the goal
+            return max(self.min_price, enough, self.price * (1.0 - 0.5 * self.price_adjustment_rate))
+        return self.price
+
     def plan_pricing(
         self,
         sell_through_rate: float,
@@ -4779,9 +4806,12 @@ class FirmAgent(AgentMixin):
                 severity = min(max(0.0, excess_ratio - 1.0), 2.0)
                 price_next = max(self.min_price, self.price * (1.0 - self.price_adjustment_rate * severity))
             elif sell_through_rate >= 0.95 and inventory_weeks < target_weeks * 0.5:
-                price_next = max(self.min_price, self.price * (1.0 + self.price_adjustment_rate * 0.5))
+                if self.owner is None or self.owner_margin < self.profit_goal:
+                    price_next = max(self.min_price, self.price * (1.0 + self.price_adjustment_rate * 0.5))
             elif self.last_units_produced > 0 and self.last_units_sold < self.last_units_produced:
                 price_next = max(self.min_price, self.price * (1.0 - min(0.5, self.price_adjustment_rate)))
+            elif self.owner is not None:
+                price_next = self._price_toward_goal()
 
             # Split cost floor: variable (labor, always) vs full (+ depreciation, demand-gated).
             if self.last_units_produced > 0.0:
@@ -5706,7 +5736,8 @@ class FirmAgent(AgentMixin):
             else:
                 self.service_unmet_demand_window.clear()
             if qualifying_week:
-                self.service_full_utilization_streak = min(5, self.service_full_utilization_streak + 1)
+                self.service_full_utilization_streak = min(
+                    self._full_weeks_before_expanding(), self.service_full_utilization_streak + 1)
             else:
                 self.service_full_utilization_streak = 0
             history = getattr(self, "service_space_history", None)

@@ -65,6 +65,7 @@ from food_credit import WEEKLY_GRANT, eligible_count, fund_basket, goods_quotes,
 from inflation import ConsumerPriceIndex, WageReview
 from household_banking import everyday_banking, money_in_reach, money_to_bank, savings_held
 from firm_hiring import pick_applicants, weakest_first
+from owner_character import between, give_character, review_profit, yearly_raise
 from household_cushion import comfort_shares, cushion_budgets, cushion_gap, cushion_target, hard_times_worry, own_job_worry, trait_position, worry_level
 from firm_research import PROJECT_MODELS, RESEARCH_CATEGORIES, ResearchState, sample_entry_quality
 from owned_bank import close_bank_week
@@ -1342,6 +1343,11 @@ class Economy:
     def _owner_picks_staff(self, firm: FirmAgent) -> bool:
         """Whether this shop's owner follows ``CONFIG.firms.owners_choose_staff``."""
         return (self.payment_sequence == "income_first" and CONFIG.firms.owners_choose_staff
+                and is_private_payroll_firm(self, firm))
+
+    def _owner_has_character(self, firm: FirmAgent) -> bool:
+        """Whether this shop is run the way its owner is (``CONFIG.firms.owners_have_character``)."""
+        return (self.payment_sequence == "income_first" and CONFIG.firms.owners_have_character
                 and is_private_payroll_firm(self, firm))
 
     def _short_of_savings(self, household: HouseholdAgent) -> bool:
@@ -2666,6 +2672,10 @@ class Economy:
             firm.owner_picks_staff = self._owner_picks_staff(firm)
             if firm.owner_picks_staff:
                 firm.count_staff_weeks()
+            if self._owner_has_character(firm):
+                if firm.owner is None:
+                    give_character(firm, CONFIG.firms, int(CONFIG.random_seed))
+                review_profit(firm, CONFIG.firms)
 
         self.last_regime_events = []
         self.last_health_diagnostics = {}
@@ -5642,6 +5652,8 @@ class Economy:
 
                     # Apply 2-3% increase
                     increase_rate = _rng.uniform(0.02, 0.03)
+                    if firm.owner is not None:
+                        increase_rate = yearly_raise(firm, CONFIG.firms)
                     new_wage = current_wage * (1.0 + increase_rate)
 
                     # Update the wage
@@ -7988,7 +8000,9 @@ class Economy:
         """Return employee slots gained by a Services infrastructure upgrade."""
         slots = max(1, int(firm.production_capacity_units))
         personality = (firm.personality or "").lower()
-        if personality == "aggressive":
+        if firm.owner is not None:
+            growth_rate = between(CONFIG.firms.owner_space_growth_range, firm.owner.ambition)
+        elif personality == "aggressive":
             growth_rate = 0.20
         elif personality == "conservative":
             growth_rate = 0.10

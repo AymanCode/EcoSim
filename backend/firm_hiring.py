@@ -17,8 +17,13 @@ NEUTRAL_SPIRIT = 0.5  # a shop with no staff yet has nobody to judge by
 _MASK = (1 << 64) - 1
 
 
-def value_for_pay(services: bool, skills: Any, years: Any, spirit: float, units_range: Sequence[float]) -> np.ndarray:
-    """What each person looks likely to add, per dollar of their usual pay."""
+def value_for_pay(
+    services: bool, skills: Any, years: Any, spirit: float, units_range: Sequence[float], patience: float = 0.5,
+) -> np.ndarray:
+    """What each person looks likely to add, per dollar of their usual pay.
+
+    A patient owner is less put off by a beginner in Food, a hasty one more.
+    """
     skills = np.clip(np.asarray(skills, dtype=np.float64), 0.0, 1.0)
     if services:
         # Years in the trade are taken to be worth exactly what they cost.
@@ -26,7 +31,7 @@ def value_for_pay(services: bool, skills: Any, years: Any, spirit: float, units_
         return (low + (high - low) * (0.30 * skills + 0.70 * spirit)) / (1.0 + 0.25 * skills)
     # In Food, it is skill that is taken to be worth exactly what it costs.
     years = np.asarray(years, dtype=np.float64)
-    return (1.0 + np.minimum(0.05 * years, 0.50)) / (1.0 + np.minimum(0.03 * years, 0.30)) * np.ones_like(skills)
+    return (1.0 + (1.5 - patience) * np.minimum(0.05 * years, 0.50)) / (1.0 + np.minimum(0.03 * years, 0.30)) * np.ones_like(skills)
 
 
 def misjudgement(seed: int, firm_id: int, household_ids: Any, spread: float) -> np.ndarray:
@@ -54,6 +59,10 @@ def staff_spirit(firm: Any, household_lookup: dict) -> float:
     return min(1.0, max(0.0, total / count)) if count else NEUTRAL_SPIRIT
 
 
+def owner_patience(firm: Any) -> float:
+    return firm.owner.patience if firm.owner is not None else 0.5
+
+
 def pick_applicants(
     firm: Any, household_lookup: dict, cfg: Any, seed: int,
     household_ids: np.ndarray, skills: np.ndarray, years: np.ndarray, vacancies: int,
@@ -61,7 +70,7 @@ def pick_applicants(
     """Positions of the ``vacancies`` applicants the owner likes most, best first."""
     services = firm._is_generic_services_firm()
     spirit = staff_spirit(firm, household_lookup) if services else NEUTRAL_SPIRIT
-    score = value_for_pay(services, skills, years, spirit, cfg.services_units_per_worker_range)
+    score = value_for_pay(services, skills, years, spirit, cfg.services_units_per_worker_range, owner_patience(firm))
     score = score * misjudgement(seed, firm.firm_id, household_ids, cfg.applicant_misjudgement)
     if vacancies < score.size:
         cutoff = np.partition(score, score.size - vacancies)[score.size - vacancies]
@@ -87,7 +96,7 @@ def weakest_first(firm: Any, household_lookup: dict, cfg: Any, household_ids: Se
         [person.skills_level if person is not None else 0.0 for person in people],
         [person.category_experience.get(firm.good_category, 0) / 52.0 if person is not None else 0.0 for person in people],
         staff_spirit(firm, household_lookup) if services else NEUTRAL_SPIRIT,
-        cfg.services_units_per_worker_range,
+        cfg.services_units_per_worker_range, owner_patience(firm),
     )
     years_here = np.array([firm.staff_weeks.get(household_id, 0) / 52.0 for household_id in ids])
     score = score * (1.0 + np.minimum(cfg.loyalty_per_year * years_here, cfg.loyalty_max))

@@ -1,0 +1,193 @@
+"""Every private shop has an owner with a character and a profit goal (``firms.owners_have_character``)."""
+
+import contextlib
+import io
+from dataclasses import replace
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from config import CONFIG, clone_config, use_config
+from firm_hiring import pick_applicants
+from owner_character import TRAITS, OwnerCharacter, draw_character, give_character, review_profit, yearly_raise
+from sim_setup import build_economy_from_setup
+
+MIDDLE = OwnerCharacter(0.5, 0.5, 0.5, 0.5)
+
+
+def _shop(factory, category="Food", firm_id=8, **traits):
+    """A shop run by an owner who is average except for ``traits``."""
+    import owner_character
+    shop = factory.firm(firm_id=firm_id, category=category, is_baseline=False, price=5.0)
+    drawn, owner_character.draw_character = owner_character.draw_character, lambda *_: (replace(MIDDLE, **traits), 0.5)
+    try:
+        give_character(shop, CONFIG.firms, 1)
+    finally:
+        owner_character.draw_character = drawn
+    return shop
+
+
+def test_on_by_default():
+    assert clone_config().firms.owners_have_character is True
+
+
+def test_traits_and_luck_are_drawn_apart_and_change_with_the_town():
+    draws = [draw_character(seed, firm) for seed in range(40) for firm in range(40)]
+    table = np.array([[getattr(owner, trait) for trait in TRAITS] + [luck] for owner, luck in draws])
+    assert abs(table.mean(0) - 0.5).max() < 0.03
+    assert abs(np.corrcoef(table.T) - np.eye(5)).max() < 0.08
+    assert draw_character(1, 5) == draw_character(1, 5) != draw_character(2, 5)
+
+
+def test_average_owner_runs_a_shop_like_the_average_label_did(factory):
+    cfg, shop = CONFIG.firms, _shop(factory)
+    labels = ("aggressive", "moderate", "conservative")
+    usual = lambda name: np.mean([np.mean(getattr(cfg, f"{label}_{name}_range")) for label in labels])
+    assert shop.units_per_worker == pytest.approx(usual("units_per_worker"), rel=0.02)
+    assert shop.risk_tolerance == pytest.approx(usual("risk_tolerance"), rel=0.03)
+    assert shop.price_adjustment_rate == pytest.approx(usual("price_adjustment"), rel=0.08)
+    assert shop.max_hires_per_tick == shop.max_fires_per_tick == 2
+    assert shop._steady_staff_target(3, 5, hire_now=False, cut_now=False) == 5
+    services = _shop(factory, "Services").service_target_markup_after_tax
+    assert min(cfg.markup_range) < services < max(cfg.markup_range)
+
+
+@pytest.mark.parametrize("trait", TRAITS)
+def test_no_trait_makes_staff_more_productive(factory, trait):
+    assert _shop(factory, **{trait: 0.0}).units_per_worker == _shop(factory, **{trait: 1.0}).units_per_worker
+
+
+# --- ambition -----------------------------------------------------------------
+
+def test_an_ambitious_owner_settles_for_less_profit_and_grows_faster(factory):
+    keen, content = (_shop(factory, ambition=a) for a in (1.0, 0.0))
+    assert keen.profit_goal < content.profit_goal and keen.max_hires_per_tick > content.max_hires_per_tick
+    keen, content = (_shop(factory, "Services", ambition=a) for a in (1.0, 0.0))
+    assert keen.service_target_markup_after_tax < content.service_target_markup_after_tax
+    economy = factory.economy(households=[factory.household()], firms=[keen, content], government=factory.government())
+    keen.production_capacity_units = content.production_capacity_units = 40
+    assert economy._service_slot_upgrade_gain(keen) > economy._service_slot_upgrade_gain(content)
+
+
+def _next_price(shop, margin, *, sold, made, stock, sell_through, cash=1e6):
+    shop.owner_margin, shop.cash_balance = margin, cash
+    shop.last_units_sold = shop.expected_sales_units = sold
+    shop.last_units_produced, shop.inventory_units = made, stock
+    shop.pricing_operating_unit_cost, shop.capital_stock = 0.5, 0.0
+    health = SimpleNamespace(inventory_weeks=stock / sold)
+    return shop.plan_pricing(sell_through_rate=sell_through, unemployment_rate=0.1, health_snapshot=health)["price_next"]
+
+
+def test_same_profit_same_customers_different_price(factory):
+    steady = dict(sold=100.0, made=100.0, stock=100.0, sell_through=0.6)
+    keen, content = (_shop(factory, ambition=a) for a in (1.0, 0.0))
+    assert _next_price(keen, 0.15, **steady) < 5.0 < _next_price(content, 0.15, **steady)
+    sold_out = dict(sold=100.0, made=100.0, stock=1.0, sell_through=1.0)
+    assert _next_price(keen, 0.15, **sold_out) == 5.0 < _next_price(content, 0.15, **sold_out)
+
+
+def test_no_owner_cuts_prices_without_cash_to_spare_or_below_the_goal(factory):
+    steady = dict(sold=100.0, made=100.0, stock=100.0, sell_through=0.6)
+    keen = _shop(factory, ambition=1.0, patience=0.0)
+    assert _next_price(keen, 0.40, cash=100.0, **steady) == 5.0
+    margin = keen.profit_goal + 0.031
+    price = _next_price(keen, margin, **steady)
+    left = 1.0 - (1.0 - margin) * 5.0 / price
+    assert price < 5.0 and left >= keen.profit_goal - 1e-9
+
+
+# --- caution ------------------------------------------------------------------
+
+def test_a_careful_owner_keeps_more_cash_and_waits_longer_to_hire_or_expand(factory):
+    careful, bold = (_shop(factory, caution=c) for c in (1.0, 0.0))
+    for shop in (careful, bold):
+        shop.cash_balance, shop.usual_costs = 100_000.0, 1_000.0
+    assert careful.spare_cash() < bold.spare_cash()
+    wanted = [[shop._steady_staff_target(6, 5, hire_now=False, cut_now=False) for _ in range(3)] for shop in (careful, bold)]
+    assert wanted == [[5, 5, 6], [6, 6, 6]]
+    careful, bold = (_shop(factory, "Services", caution=c) for c in (1.0, 0.0))
+    for shop in (careful, bold):
+        shop.production_capacity_units, shop.employees, shop.last_units_produced = 2, [1, 2], 10.0
+        shop.service_full_utilization_streak, shop.service_unmet_demand_window = 5, [1.0] * 5
+    assert bold._service_space_expansion_supported() and not careful._service_space_expansion_supported()
+    careful.service_full_utilization_streak = 9
+    assert careful._service_space_expansion_supported()
+
+
+# --- patience -----------------------------------------------------------------
+
+def test_a_patient_owner_reacts_slowly_and_gives_beginners_a_chance(factory):
+    patient, hasty = (_shop(factory, patience=p) for p in (1.0, 0.0))
+    assert patient.sales_expectation_alpha < hasty.sales_expectation_alpha
+    assert patient.price_adjustment_rate < hasty.price_adjustment_rate
+    ids = np.arange(1, 201)
+    years = np.where(ids <= 100, 0.0, 6.0)
+    beginners = [np.count_nonzero(ids[pick_applicants(shop, {}, CONFIG.firms, 1, ids, np.full(200, 0.5), years, 80)] <= 100)
+                 for shop in (patient, hasty)]
+    assert beginners[0] > beginners[1]
+
+
+# --- care ---------------------------------------------------------------------
+
+def test_an_owner_who_cares_holds_on_to_staff_and_shares_good_years(factory):
+    kind, cold = (_shop(factory, care=c) for c in (1.0, 0.0))
+    kept = [next(week for week in range(1, 30) if shop._steady_staff_target(3, 5, hire_now=False, cut_now=False) < 5)
+            for shop in (kind, cold)]
+    assert kept[0] > kept[1]
+    assert kind.max_fires_per_tick < cold.max_fires_per_tick
+    good = [yearly_raise(shop, CONFIG.firms) for shop in (kind, cold)]
+    kind.owner_margin = kind.profit_goal - 0.1
+    assert good[0] > yearly_raise(kind, CONFIG.firms) > good[1]
+
+
+# --- the owner's view of profit -------------------------------------------------
+
+def test_profit_counts_quality_interest_and_wear_but_not_paying_back_a_loan(factory):
+    cfg = clone_config().firms
+    cfg.owner_profit_memory = 1.0
+    shop = _shop(factory)
+    shop.last_revenue, shop.last_profit = 1000.0, 300.0
+    shop.accumulated_rd_investment += 100.0
+    shop.capital_stock = 10.0
+    shop.bank_loan_remaining, shop.current_loan_rate, shop.bank_loan_payment_per_tick = 5200.0, 0.10, 130.0
+    review_profit(shop, cfg)
+    wear = 10.0 * cfg.capital_depreciation_rate * cfg.capital_cost_per_unit
+    assert shop.owner_margin == pytest.approx((300.0 - 100.0 - 10.0 - wear) / 1000.0)
+    review_profit(shop, cfg)  # the same $100 is not counted again
+    assert shop.owner_margin == pytest.approx((300.0 - 10.0 - wear) / 1000.0)
+    before = shop.owner_margin
+    shop.last_revenue = 0.0
+    review_profit(shop, cfg)
+    assert shop.owner_margin == before
+
+
+# --- a whole town -------------------------------------------------------------
+
+def _town(on, sequence="income_first", weeks=70, seed=5):
+    cfg = clone_config()
+    cfg.firms.owners_have_character = on
+    setup = SimpleNamespace(num_households=150, num_firms=5, enable_llm_government=False, initial_policy={},
+                            disable_stabilizers=False, disabled_agents=[], payment_sequence=sequence)
+    with use_config(cfg), contextlib.redirect_stdout(io.StringIO()):
+        economy, _ = build_economy_from_setup(setup, seed)
+        for _ in range(weeks):
+            economy.step()
+    return economy
+
+
+def test_only_private_food_and_services_shops_get_an_owner_and_keep_them():
+    economy = _town(True)
+    shops = [firm for firm in economy.firms if not firm.is_baseline and firm.good_category in ("Food", "Services")]
+    assert len(shops) > 3
+    for firm in economy.firms:
+        old_enough = firm.age_in_ticks > 0
+        assert (firm.owner is not None) == (firm in shops and old_enough)
+        if firm.owner is not None:
+            assert firm.owner == draw_character(5, firm.firm_id)[0]
+
+
+@pytest.mark.parametrize("sequence", ["income_late", "legacy"])
+def test_other_sequences_are_untouched(sequence):
+    cash = [[round(h.cash_balance, 6) for h in _town(on, sequence, 40).households] for on in (True, False)]
+    assert cash[0] == cash[1]

@@ -737,6 +737,31 @@ class FirmBehaviorConfig:
     replacement_cost_weeks: int = 8  # weekly pay it costs to replace someone (about 16% of a year's pay)
     short_staffed_weeks: int = 2
 
+    # owners_have_character (income_first only; off: the aggressive, moderate or
+    #   conservative label sets how a shop is run and how productive its Food
+    #   staff are). Private Food and Services shops only.
+    #   - Each owner draws ambition, caution, patience and care for staff
+    #     separately, and Food productivity apart from all four. The ranges
+    #     below keep the averages the labels gave.
+    #   - owner_profit_goal_range is the share of sales an owner wants left after
+    #     every cost: the most ambitious first, the most contented last. At the
+    #     goal a Food owner stops raising prices, and cuts them while there is
+    #     food left to sell and cash to spare. Well under it, they try a higher
+    #     price. A Services owner builds the goal into the price.
+    owners_have_character: bool = True
+    owner_risk_tolerance_range: Tuple[float, float] = (0.10, 0.95)  # most cautious, boldest
+    owner_price_step_range: Tuple[float, float] = (0.01, 0.12)  # most patient, most hasty
+    owner_weekly_staff_change_range: Tuple[int, int] = (1, 3)  # hires by ambition, layoffs by how little they care
+    owner_food_units_per_worker_range: Tuple[float, float] = (16.0, 26.4)
+    owner_profit_goal_range: Tuple[float, float] = (0.08, 0.20)
+    owner_profit_slack: float = 0.03  # how far from the goal profit has to be before the price moves
+    owner_profit_memory: float = 0.10  # weight of the newest week in the owner's view of profit
+    owner_staff_hold_weeks_range: Tuple[int, int] = (4, 12)  # by patience and care together
+    owner_hire_wait_weeks_range: Tuple[int, int] = (1, 3)  # by caution
+    owner_space_wait_weeks_range: Tuple[int, int] = (0, 4)  # by caution
+    owner_space_growth_range: Tuple[float, float] = (0.10, 0.20)  # by ambition
+    owner_raise_range: Tuple[float, float] = (0.01, 0.05)  # yearly raise by care
+
     # Feature 1: Emergency Restructuring (Anti-Zombie Firm)
     survival_mode_runway_weeks: float = 2.0  # Trigger survival mode when cash < run_rate * this
     survival_mode_min_layoff_fraction: float = 0.0  # No floor on layoffs in survival mode
