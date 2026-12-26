@@ -14,6 +14,7 @@ def research_world(factory, monkeypatch, sequence, model, *, price=1000.0,
                    worker=False, ceo=False):
     cfg = clone_config()
     cfg.government.land_tax_all_businesses = False  # exact cash is checked without a land tax
+    cfg.firms.owners_have_character = False  # exact cash is checked for a shop of average productivity
     cfg.payment_sequence = sequence
     cfg.firms.quality_research_model = model
     with use_config(cfg):
