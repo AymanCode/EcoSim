@@ -111,3 +111,25 @@ test('comparison shows the new limit and sends the same chosen count to both tow
   }
   expect(setups[0].initial_policy).not.toEqual(setups[1].initial_policy)
 })
+
+test('the picture follows the household count, keeps the flag on the island and never connects', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 })
+  const { dialog, exact, sockets } = await openSetup(page)
+  const island = dialog.locator('.st-isle').first()
+  let narrowest = 0
+  for (const size of [100, 250, 1000, 2500, 5000, 10000]) {
+    await exact.fill(String(size))
+    await expect(island).toHaveAttribute('data-size', String(size))
+    const picture = island.locator('img.on')
+    await expect(picture).toHaveJSProperty('naturalWidth', 1100)
+    await page.waitForTimeout(550) // the scale settles
+    const art = await picture.boundingBox()
+    const mast = await island.locator('.st-mast').boundingBox()
+    expect(art.width).toBeGreaterThanOrEqual(narrowest)
+    narrowest = art.width
+    // the mast stands on the town hall, left of and above the middle of the picture
+    expect(mast.x).toBeGreaterThan(art.x + art.width * 0.4)
+    expect(mast.x).toBeLessThan(art.x + art.width * 0.5)
+  }
+  expect(sockets()).toBe(0)
+})

@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import process from 'node:process'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { DEFAULT_POLICY, LEVER_OPTIONS } from '../../next/catalog.js'
@@ -54,13 +57,13 @@ describe('the plan', () => {
   })
 
   test('the biggest size is what the server holds for one town or two', () => {
-    expect(ART_SIZES).toEqual([100, 1000, 2500, 5000, 10000])
+    expect(ART_SIZES).toEqual([100, 250, 1000, 2500, 5000, 10000])
     const city = run({ type: 'households', value: 10000 }, { type: 'add', random: fixed })
     expect(city.households).toBe(5000)
     expect(setupReducer(city, { type: 'remove', index: 1 }).households).toBe(10000)
   })
 
-  test.each([[3, 100], [100, 100], [1379, 1000], [2331, 2500], [4999, 5000], [5000, 5000], [5001, 5000], [9999, 10000]])(
+  test.each([[3, 100], [100, 100], [174, 100], [176, 250], [250, 250], [624, 250], [626, 1000], [1379, 1000], [2331, 2500], [4999, 5000], [5000, 5000], [5001, 5000], [9999, 10000]])(
     'only the artwork rounds %i households to %i', (value, art) => {
       const single = run({ type: 'households', value })
       expect(nearestArt(value)).toBe(art)
@@ -70,6 +73,17 @@ describe('the plan', () => {
       expect(configs.map(c => c.num_households)).toEqual([Math.min(5000, value), Math.min(5000, value)])
       expect(setupReducer(pair, { type: 'remove', index: 1 }).households).toBe(value)
     })
+
+  test('every picture states its own scale, and a bigger town is never drawn smaller', () => {
+    const css = readFileSync(resolve(process.cwd(), 'src/island/setup/start.css'), 'utf8')
+    const scales = ART_SIZES.map(size => Number(css.match(new RegExp(`\\.st-isle\\[data-size="${size}"\\] \\{ --scale: ([\\d.]+);`))?.[1]))
+    expect(scales.every(scale => scale > 0 && scale <= 1)).toBe(true)
+    expect(scales).toEqual([...scales].sort((a, b) => a - b))
+    // the town hall is drawn smaller in a bigger town, so the mast comes down to meet its dome
+    const feet = ART_SIZES.map(size => Number(css.match(new RegExp(`\\.st-isle\\[data-size="${size}"\\] \\{[^}]*--foot: ([\\d.]+)%;`))?.[1]))
+    expect(feet.every(foot => foot >= 6 && foot <= 9)).toBe(true)
+    expect(feet).toEqual([...feet].sort((a, b) => b - a))
+  })
 
   test('an invalid count cannot make a start plan', () => {
     for (const value of [0, 1, 2, '', '1e3', -1, 3.5, 10001]) expect(planOf(run({ type: 'households', value }))).toBeNull()

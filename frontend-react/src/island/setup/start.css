@@ -132,13 +132,17 @@
   aspect-ratio: 1.251;
   width: min(105cqw, 121cqh);
   --scale: 1;
+  --foot: 9%;
   opacity: 0;
   transition: opacity .2s, filter .3s;
 }
 .island .st-isle[data-size] { opacity: 1; }
-.island .st-isle[data-size="100"] { --scale: .72; }
-.island .st-isle[data-size="1000"] { --scale: .9; }
-.island .st-isle[data-size="2500"] { --scale: .96; }
+.island .st-isle[data-size="100"] { --scale: .72; --foot: 9%; }
+.island .st-isle[data-size="250"] { --scale: .8; --foot: 8.6%; }
+.island .st-isle[data-size="1000"] { --scale: .9; --foot: 6.6%; }
+.island .st-isle[data-size="2500"] { --scale: .96; --foot: 6.2%; }
+.island .st-isle[data-size="5000"] { --scale: 1; --foot: 6.2%; }
+.island .st-isle[data-size="10000"] { --scale: 1; --foot: 6.2%; }
 .island .st-isle img {
   position: absolute;
   inset: 0;
@@ -152,7 +156,7 @@
 .island .t1 .st-isle img { transform: scaleX(-1); }
 .island .st-mast {
   position: absolute;
-  bottom: calc(50% + 9% * var(--scale));
+  bottom: calc(50% + var(--foot) * var(--scale));
   left: calc(50% - 7.5% * var(--scale));
   height: min(34%, 58px);
   width: 3px;
