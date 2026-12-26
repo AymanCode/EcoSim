@@ -62,9 +62,14 @@ A firm is only ever added at the end of the list, because people point at it by 
 | `E`, `M` | Uint8 | Health and mood, 0 to 100 |
 | `C` | Uint32 | Savings in dollars, cash plus bank |
 | `W` | Uint16 | Weekly pay, 0 without a job |
-| `O` | Uint16 | Rent owed, whole dollars rounded up |
+| `O` | Uint16 | Rent owed. Live readings hold whole dollars rounded up. Recordings use units of two dollars |
 | `X` | Uint8 | Home bits from `codes.js` |
-| `ids`, `ages`, `rent` | arrays of `n` | Household number, age, weekly rent |
+| `R` | Uint16 | Weekly rent in whole dollars at each live reading |
+| `ids`, `ages` | arrays of `n` | Household number, age |
+| `rent` | array of `n` | Recorded towns' fixed weekly rent per household |
+
+The home card uses the selected reading for live rent, including after a run is extended.
+Live household values such as savings and mood interpolate from the week 1 reading to the week 4 reading, then between readings four weeks apart.
 
 `w`, from the tick frame (`C` = `curated`, `P` = `metrics.payment`, `N` = households, money rounded to 0.1):
 

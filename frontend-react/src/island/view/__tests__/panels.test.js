@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { everyoneOf, setupOf, shop, weeksOf } from '../../live/__tests__/madeUp.js'
 import { createLiveTown } from '../../live/town.js'
+import { BEHIND_ON_RENT } from '../../codes.js'
 
 vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {} }))
 vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
@@ -35,6 +36,12 @@ const person = (tick) => (i) => ({
   ...(i === 5 ? { work: 2, firm: 0, health: 10 } : {}),
   ...(i === 6 ? { home: 1 } : {}),
   ...(i === 7 && tick >= 12 ? { work: 3, firm: 0 } : {}),
+  ...(i === 4 ? {
+    savings: 100 * tick,
+    rent: ({ 1: 20, 4: 35, 8: 0 })[tick] ?? 45,
+    owes: tick === 4 ? 12 : 0,
+    home: tick === 4 ? BEHIND_ON_RENT : 0,
+  } : {}),
 })
 
 let X, town, lease, week
@@ -61,10 +68,10 @@ beforeEach(async () => {
   Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get: () => 60 })
   const mods = await Promise.all([
     import('../core.js'), import('../kit.js'), import('../towns.js'), import('../lease.js'), import('../graph.js'),
-    import('../record.js'), import('../hall.js'), import('../cards.js'),
+    import('../record.js'), import('../hall.js'), import('../cards.js'), import('../isle.js'),
   ])
-  const [core, kit, towns, leases, graph, record, hall, cards] = mods
-  X = { ...core, ...towns, ...leases, kit, hall, cards }
+  const [core, kit, towns, leases, graph, record, hall, cards, { Isle }] = mods
+  X = { ...core, ...towns, ...leases, kit, hall, cards, Isle }
   town = createLiveTown({ id: 'mine', name: 'My <i>Town</i>', setup: setupOf(N, 52), people: everyoneOf(N) })
   week = 0
   const root = document.createElement('div')
@@ -86,6 +93,7 @@ beforeEach(async () => {
   await look()
 })
 afterEach(() => {
+  delete X.Isle.isl.mine
   X.closeLease(lease)
   X.towns.remove('mine')
   X.hall.provideRules(null)
@@ -93,6 +101,56 @@ afterEach(() => {
 })
 
 describe('cards of a growing town', () => {
+  it('shows rent from the selected reading after later weeks arrive and after extension', async () => {
+    await weeks(8)
+    X.Isle.isl.mine = { n: N, folk: [{ home: 1, i: 4, h: town.hh[4] }] }
+    X.kit.dig({ home: 1, id: 'mine' })
+    const show = (t) => {
+      X.clock.t = t
+      X.kit.upd()
+      return card().querySelector('.dn_').textContent
+    }
+    expect([show(0), show(3), show(7)]).toEqual([
+      'Rent about $20 a week', 'Rent about $35 a week', 'Rent about $0 a week',
+    ])
+    town.ingest({ type: 'EXTENDED', horizonTick: 56 })
+    await weeks(12)
+    expect([show(11), show(7), show(3), show(0)]).toEqual([
+      'Rent about $45 a week', 'Rent about $0 a week', 'Rent about $35 a week', 'Rent about $20 a week',
+    ])
+  })
+  it('shows live arrears in dollars', async () => {
+    await weeks(4)
+    X.kit.dig({ h: town.hh[4], id: 'mine' })
+    expect(card().querySelector('.cap').textContent).toContain('Owes $12 in rent.')
+  })
+  it('starts live savings at the first reading even when later readings have arrived', async () => {
+    await weeks(8)
+    X.kit.dig({ h: town.hh[4], id: 'mine' })
+    const showSavings = (t) => {
+      X.clock.t = t
+      X.kit.upd()
+      return card().querySelector('.who b').textContent
+    }
+    expect([0, 1, 2, 3, 5, 7].map(showSavings)).toEqual(['$100', '$200', '$300', '$400', '$600', '$800'])
+  })
+  it('keeps recorded rent, arrears units and interpolation', async () => {
+    const { Someone } = await import('../everyone.js')
+    await weeks(8)
+    town.recorded = true
+    const h = new Someone({ ...town.folk, rent: Array(N).fill(27) }, 4)
+    X.Isle.isl.mine = { n: N, folk: [{ home: 1, i: 4, h }] }
+    X.kit.dig({ home: 1, id: 'mine' })
+    expect(card().querySelector('.dn_').textContent).toBe('Rent about $27 a week')
+    X.clock.t = 0
+    X.kit.upd()
+    expect(card().querySelector('.dn_').textContent).toBe('Rent about $27 a week')
+    X.kit.dig({ h, id: 'mine' })
+    expect(card().querySelector('.who b').textContent).toBe('$175')
+    X.clock.t = 3
+    X.kit.upd()
+    expect(card().querySelector('.cap').textContent).toContain('Owes $24 in rent.')
+  })
   it('open in the first week and keep up without being built again', async () => {
     const all = [{ hall: 1 }, { beach: 1 }, { care: 1 }, { tents: 1 }, { home: 1 }, { h: town.hh[4] }, { f: town.firms[0] }]
     for (const z of all) {

@@ -13,7 +13,6 @@ import {
   fit,
   folkOf,
   grow,
-  hv,
   money,
   route,
   SETTLED,
@@ -39,6 +38,7 @@ import {
   hp,
   moodWord,
   page,
+  householdValue,
   saved,
   sel,
   sells,
@@ -172,7 +172,7 @@ const build = () => {
         k = T(id).recorded ? now_ : Math.max(0, lastHere(h, now_)),
         left = k !== now_,
         t_ = left ? weekOf(k) : t,
-        m = hv(h, 'm', t_),
+        m = householdValue(h, 'm', t_),
         v = hp(h, k),
         sv = left ? h.c[k] : saved(h, t)
       tick()
@@ -183,7 +183,7 @@ const build = () => {
         sub.textContent = left
           ? `Left town ${dated(k + 1)}`
           : `${Math.floor(h.age + k / 13)}, ${v && f ? `works at ${f.n}` : doing(h, t)}${h.noHome(k) ? ', no home' : ''}`
-        const owe = h.owe[k] * 2
+        const owe = h.owe[k] * (T(id).recorded ? 2 : 1)
         tale = left
           ? 'These are the last numbers from before they left.'
           : story(h, id, t) + (owe ? ` Owes ${money(owe)} in rent.` : '')
@@ -772,7 +772,7 @@ const build = () => {
       next = performance.now() + 500
       const L = all(),
         k = stepOf(clock.t),
-        rent = mid_(L.map((h) => h.rent).sort((a, b) => a - b))
+        rent = mid_(L.map((h) => h.rentAt?.(k) ?? h.rent).sort((a, b) => a - b))
       $('.dn_', sheet).textContent = L.length ? `Rent about ${money(rent)} a week` : 'Empty'
       B.textContent = L.length
       X.textContent = L.length === 1 ? 'household here' : 'households here'

@@ -13,7 +13,7 @@ import { landBanks } from '../land/growing.js'
 import { decodePeople } from './people.js'
 import { countNames, Person } from './person.js'
 
-const FOLK = { J: Uint16Array, E: Uint8Array, M: Uint8Array, C: Uint32Array, W: Uint16Array, O: Uint16Array, X: Uint8Array }
+const FOLK = { J: Uint16Array, E: Uint8Array, M: Uint8Array, C: Uint32Array, W: Uint16Array, O: Uint16Array, X: Uint8Array, R: Uint16Array }
 const WEEKLY = [
   'pay', 'mood', 'food', 'pf', 'ph', 'ps', 'hall', 'sales', 'tax', 'help', 'open', 'weak', 'nohome',
   'wages', 'wtax', 'rent', 'card',
@@ -65,7 +65,7 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
     g: Object.fromEntries(HALL.map(key => [key, []])),
     firms: [], ev: [], loan: [], shock: [], ai: [],
     hh: [],
-    folk: { ids: [], ages: [], rent: [] },
+    folk: { ids: [], ages: [] },
     sites: {},
   }
   town.pt.push([1, { ...town.pol }])
@@ -109,7 +109,6 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
     for (let i = 0; i < town.n; i += 1) {
       folk.ids.push(everyone.ids[i])
       folk.ages.push(everyone.ages[i])
-      folk.rent.push(0)
       town.hh.push(new Person(town, i, seen))
     }
     for (const [key, Type] of Object.entries(FOLK)) folk[key] = new Type(town.n * town.steps)
@@ -255,7 +254,7 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
   // a few people keep a job they are no longer fit for, and only the server can leave them out of the count.
   function addPeople(k, people, jobless) {
     const { folk, n, steps } = town
-    const { J, E, M, C, W, O, X } = folk
+    const { J, E, M, C, W, O, X, R } = folk
     const savings = new Float64Array(n)
     let here = 0
     let working = 0
@@ -279,7 +278,7 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
       C[at] = people.savings[i]
       O[at] = people.owes[i]
       X[at] = people.home[i]
-      folk.rent[i] = people.rent[i]
+      R[at] = people.rent[i]
       if (people.home[i] & BEHIND_ON_RENT) late += 1
       savings[here] = people.savings[i]
       here += 1
