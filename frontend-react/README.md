@@ -3,8 +3,8 @@
 React/Vite frontends for the EcoSim simulation. This package holds three apps:
 
 - **Town Run screen (current).** `src/next/`, opened at `/?view=next`. New UI work goes here.
-- **Island view (new).** `src/island/`, opened at `/?view=island`. A town as a 3D island, recorded or live.
-- **Classic dashboard (legacy, frozen).** `src/App.jsx`, `src/screens/`, `src/shell/`, `src/ui/`, `src/index.css`, opened at `/`. It is still the URL default, but it gets no new features unless the owner asks.
+- **Island view (homepage).** `src/island/`, opened at `/` or `/?view=island`. Open `/?mode=2d` or `/?view=island&mode=2d` for the street map without WebGL.
+- **Classic dashboard (legacy, frozen).** `src/App.jsx`, `src/screens/`, `src/shell/`, `src/ui/`, `src/index.css`, opened at `/?view=classic`.
 
 `src/next/pickView.js` picks the app.
 

@@ -1,17 +1,28 @@
 # The island view
 
 The island view draws a town as a small 3D island. A shop's land is its share of sales, everyone in the town
-walks on it, and anything can be tapped to look inside. It opens at `/?view=island`. The Run screen at
-`/?view=next` and the classic dashboard at `/` stay as they are.
+walks on it, and anything can be tapped to look inside. Both `/` and `/?view=island` open Places. The
+percentage under each name is the largest shop's share of sales in its own trade for that week.
+**New town** opens the starting rules, size, duration and seed. **Compare** in setup adds a second town.
+Only starting a town asks the server to run it.
+
+The Run screen remains at `/?view=next` and its recording at `/?view=next&demo`. **Classic** opens
+`/?view=classic` in a new tab if you have a town of your own. **Islands** in Classic always opens a new tab,
+so the original session stays open.
 
 It plays two kinds of town: recorded ones, which ship as files, and live ones, which come from the server while
 they run. Both are the same object, so nothing that draws needs to know which it has.
 
 ## The 2D street map
 
-Open `/?view=island&mode=2d` or use the island link on the screen shown when 3D is unavailable. The address
-keeps the town, so `/?view=island&mode=2d#halden` opens Halden. Both views share the town registry, controls,
-week slider, rules, cards and recorded decisions. In 2D the map uses Canvas 2D and never starts WebGL.
+Choose **2D** beside the navigation, or open `/?mode=2d` or `/?view=island&mode=2d` directly.
+For example, `/?view=island&mode=2d#halden` opens Halden. Switching between **3D** and **2D** replaces
+the drawing in place. It keeps the town or pair, week, playback state and live connection. A reload still
+ends a live run. If 3D is slow to load or unavailable, choose **Open the island in 2D**.
+The map uses Canvas 2D and never starts WebGL.
+
+Select the work count to see Jobs, Pay, Food, Rent, Savings and Mood for the whole town. Drag the chart
+or use the arrow keys to change the week. Closing the chart leaves the town paused at that week.
 
 Choose a house or a traveller, or use **Follow a commuter**. Opening a card holds the weekly clock. The trip
 can keep playing at that week, with its own pause button. Close the card to go back to the whole town.

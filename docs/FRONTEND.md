@@ -5,10 +5,10 @@ The frontend is a React 19 and Vite package in `frontend-react/`. It holds three
 | App | Status | Opens at | Source |
 |---|---|---|---|
 | Town Run screen | Current | `/?view=next` | `src/next/` |
-| Island view | New | `/?view=island` | `src/island/` |
-| Classic dashboard | Legacy, frozen | `/` | `src/App.jsx`, `src/screens/`, `src/shell/`, `src/ui/`, `src/charts/`, `src/index.css` |
+| Island view | Homepage | `/` or `/?view=island`, add `mode=2d` for the street map | `src/island/` |
+| Classic dashboard | Legacy, frozen | `/?view=classic` | `src/App.jsx`, `src/screens/`, `src/shell/`, `src/ui/`, `src/charts/`, `src/index.css` |
 
-[`src/main.jsx`](../frontend-react/src/main.jsx) asks [`src/next/pickView.js`](../frontend-react/src/next/pickView.js) which app to open and loads only that app's code, styles and fonts. The classic dashboard is still the URL default but receives no new features. The island view has [its own section](#island-view); the rest of this page describes the town Run screen.
+[`src/main.jsx`](../frontend-react/src/main.jsx) asks [`src/next/pickView.js`](../frontend-react/src/next/pickView.js) which app to open and loads only that app's code, styles and fonts. The [island view](#island-view) opens by default. Most of this page describes the town Run screen.
 
 ## Running Locally
 
@@ -100,10 +100,17 @@ You can change a live town's rules while it runs. The server works at most 8 wee
 
 Both kinds become the same town object, so the drawing code does not need to know which it has.
 
+The switch beside Classic changes the drawing without remounting `IslandApp`. It keeps the current town,
+the week, playback and the live session. The [street map](ISLAND.md#the-2d-street-map) at `/?mode=2d`
+works without WebGL. Its work count opens the town charts, and Follow opens a commuter's route.
+The maps illustrate different things. The island shows everyone, while the street map draws a sample
+of homes and trips and uses the whole town for the numbers.
+
 | Path | Owns |
 |---|---|
 | `src/island/codes.js` | Shared codes and week arithmetic |
 | `src/island/view/` | The drawing, the panels and the address |
+| `src/island/rush/` | The Canvas 2D street map and illustrated commutes |
 | `src/island/land/` | Island outlines and the land plan |
 | `src/island/live/` | Turns server messages into a town and runs the simulation just ahead of the screen |
 | `src/island/setup/` | Starting a town and changing its rules |

@@ -4,6 +4,14 @@ Notable changes and decisions for EcoSim, newest first. The project does not use
 
 ## Unreleased
 
+### 2026-12-25 — Islands on the homepage
+
+I made the five recorded islands the first thing you see at `/`. Each name shows how much of the food or services market the biggest shop has. I kept the Run screen at `/?view=next` and put the old dashboard behind **Classic** at `/?view=classic`.
+
+I added a 2D street map for computers that struggle with the 3D islands. Switch drawings without losing your town, week or live connection. Follow a commuter on an illustrated trip or open the work count to see the six charts for the whole town.
+
+I brought the rules, population, years and seed together under **New town**. Use **Compare** there to try different rules with the same people.
+
 ### 2026-12-24: A town you can walk around, as an island
 
 The new island view at `/?view=island` draws a town as a small 3D island. A shop's land is its share of sales, everyone in the town walks on it, and anything can be tapped to look inside.
