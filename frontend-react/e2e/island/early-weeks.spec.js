@@ -86,12 +86,12 @@ for (const mode of ['3d', '2d']) {
     await page.setViewportSize({ width, height })
     const payAt = await ownTown(page, mode === '2d')
     await expect(trk(page)).toHaveAttribute('aria-valuemin', '1')
-    await expect(trk(page)).toHaveAccessibleDescription(/Weeks 1 to 10: the town is setting up\. The co-ops hire almost everyone\./)
+    await expect(trk(page)).toHaveAccessibleDescription(/Weeks 1 to 10: the town is setting up\. Every job is at a town co-op\./)
     for (const week of WEEKS) {
       await clickWeek(page, week)
       await shows(page, week)
       if (week === 3 || week === 5) {
-        await expect(page.locator('.trk .lead-in')).toHaveText('The town is setting up. The co-ops hire almost everyone.')
+        await expect(page.locator('.trk .lead-in')).toHaveText('The town is setting up. Every job is at a town co-op.')
         await noteFits(page)
         await page.screenshot({ path: info.outputPath(`week-${week}-${mode}-${width}x${height}.png`) })
       }
