@@ -70,5 +70,7 @@ export function setupConfigs(plan, { experimentId, owner }) {
     arm_label: town.label,
     arm_count: plan.towns.length,
     experiment_owner: owner,
+    // Only the island asks for everyone in town (docs/ISLAND.md).
+    ...(plan.peopleEvery ? { people_every: plan.peopleEvery } : {}),
   }))
 }

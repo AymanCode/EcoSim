@@ -13,7 +13,7 @@ connection at open with an error and close code 1013, before SESSION.
 
 | Command | Payload | Reply |
 |---|---|---|
-| `SETUP` | `config`: `SetupConfig` fields. New in frame-2: `experiment_id`, `arm_label`, `arm_count` (1..4), `experiment_owner`, `initial_policy` (lever vector, schema names), `frame_profile` (`"legacy"`, the default, or `"lean"`; see [Frame profiles](#frame-profiles)), `horizon_ticks` (1..5200; when omitted, 260 under `lean` and no horizon under `legacy`), `tracked_households` (1..200; when omitted, 40 under `lean` and 12 under `legacy`). Legacy `wage_tax`/`profit_tax` are folded into `initial_policy`. Under either profile, `initial_policy` must pass the per-lever checks and the group rules stated in the `CONFIG` row (sector subsidy, bailout); otherwise SETUP fails with an error naming the rule. | `SETUP_COMPLETE` with `config`, including `experiment` (`id`, `armLabel`, `armCount`, `householdCap`), `applied_policy`, `frame_profile`, and the `horizon_ticks` (an integer or `null`) and `tracked_households` in force; and `trackedProfiles`: `{"<household id>": traits}` for the initial sample, keyed by the id as a string, in both profiles (traits as in the frame's `traits`). A failed SETUP leaves no runnable economy. |
+| `SETUP` | `config`: `SetupConfig` fields. New in frame-2: `experiment_id`, `arm_label`, `arm_count` (1..4), `experiment_owner`, `initial_policy` (lever vector, schema names), `frame_profile` (`"legacy"`, the default, or `"lean"`; see [Frame profiles](#frame-profiles)), `horizon_ticks` (1..5200; when omitted, 260 under `lean` and no horizon under `legacy`), `tracked_households` (1..200; when omitted, 40 under `lean` and 12 under `legacy`), `people_every` (0..52, a whole number of ticks; omitted or 0 means off; see [Everyone](#everyone)). Legacy `wage_tax`/`profit_tax` are folded into `initial_policy`. Under either profile, `initial_policy` must pass the per-lever checks and the group rules stated in the `CONFIG` row (sector subsidy, bailout); otherwise SETUP fails with an error naming the rule. | `SETUP_COMPLETE` with `config`, including `experiment` (`id`, `armLabel`, `armCount`, `householdCap`), `applied_policy`, `frame_profile`, and the `horizon_ticks` (an integer or `null`) and `tracked_households` in force; and `trackedProfiles`: `{"<household id>": traits}` for the initial sample, keyed by the id as a string, in both profiles (traits as in the frame's `traits`). With `people_every` on, also `people`. A failed SETUP leaves no runnable economy. |
 | `START` | none | `STARTED`, then one tick frame per tick. Without a prior SETUP it builds a default economy under the `legacy` profile (no horizon, 12 tracked households). After a `FINISH` before the horizon, `START` reopens the finished warehouse run first, or replies with an error (`START failed: ...`) if it cannot. At the horizon it reopens nothing (the finished run stays finished) and the loop answers with `HORIZON_REACHED` again. |
 | `STOP` | none | Waits for the loop to stop, or replies with an error (`STOP failed: ...`) if it will not. Then applies queued CONFIG actions in order, sending each `CONFIG_APPLIED`, and sends `STOPPED`. |
 | `CONFIG` | `config`: camelCase aliases or canonical lever names. | Paused: `CONFIG_APPLIED`. Running: `CONFIG_QUEUED` now, `CONFIG_APPLIED` at the next tick boundary with the same `actionId`. Receipt keys: `actionId`, `requested`, `applied`, `rejected` (lever name to reason), `effectiveTick`. Replay resends `applied` unchanged. Canonical lever names are validated exactly as SETUP's `initial_policy` (no snapping, no bool conversion) and apply SETUP's canonical value; the camelCase aliases keep the old dashboard's coercion (integer levers snap to the nearest option, a bool `publicWorks` becomes `on`/`off`) before the same per-lever check. A bad value rejects only its own lever. Group rules (a sector subsidy level above 0 needs a target; bailout policy `off` needs target `none` and budget 0, `sector` needs a target of `food`, `housing`, `services` or `healthcare` and a budget above 0, and `all` needs target `none` and a budget above 0, checking the target before the budget) apply only under the `lean` profile, to the merged policy, and reject only the requested levers of the failing group, with the rule as the reason; `legacy` applies levers one by one. While the run is finished (after `FINISH`, with or without a warehouse, until `SETUP`, `RESET`, `EXTEND`, or a `START` before the horizon; a `START` at the horizon only repeats `HORIZON_REACHED`) CONFIG changes nothing and replies `{"error": "CONFIG failed: the run is finished; send EXTEND to continue, or START if it finished before its horizon"}`. |
@@ -53,6 +53,32 @@ the session's random streams.
   - `metrics.trackedFirms` and the top-level `firm_stats` are absent (not `null`).
   - Traits travel out of band instead: `SETUP_COMPLETE.trackedProfiles` for the initial sample and
     `TRACKED.profiles` for households added later. Traits do not change during a run.
+
+## Everyone
+
+Tick frames describe at most 200 tracked households. With `people_every` set at SETUP, in either profile, the
+server also sends a few facts about every household. When it is omitted or 0, no message and no key is added.
+
+- `SETUP_COMPLETE.people`: `{"every", "ids", "ages"}`. `ids` fixes the order of every column for the whole run.
+- `PEOPLE`: `{"type": "PEOPLE", "tick", "count", "columns"}`, right after the tick frame of tick 1 and of every
+  tick divisible by `people_every`. It describes the same moment as that frame. At a horizon the order is tick
+  frame, `PEOPLE`, `HORIZON_REACHED`; a horizon that `people_every` does not divide adds no extra message.
+
+Each column is a base64 string of a little-endian array with one entry per household:
+
+| Column | Type | Value |
+|---|---|---|
+| `work` | uint8 | 0 has an employer, 1 able to work without one, 2 unable to work, 3 no longer in the economy (every other column is 0) |
+| `firm` | uint32 | Employer id, 0 without one |
+| `savings` | uint32 | As `trackedSubjects[].savings`, never below 0 |
+| `pay` | uint16 | Weekly wage, 0 without an employer |
+| `owes` | uint16 | Rent owed: `ceil(max(0, rentArrears - 0.01))` |
+| `rent` | uint16 | Weekly rent of the current lease |
+| `mood`, `health` | uint8 | 0 to 100 |
+| `home` | uint8 | Bits: 1 no secure home (the opposite of `housingSecurity`), 2 owns it and has no landlord, 4 owes at least a dollar of rent |
+
+Apart from `owes`, values are rounded to the nearest whole number. Values too large for a column are sent as the
+largest it can hold. The message takes about 24 bytes per household: 24 kB for 1,000 and 240 kB for 10,000.
 
 ## Tick frame
 

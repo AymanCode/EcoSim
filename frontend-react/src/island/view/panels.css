@@ -1,0 +1,42 @@
+/* The town hall of a town you run: its controls fill the card, and the way to what changed sits beside the title. */
+.island .shead .flip {
+  display: block;
+  width: auto;
+  padding: 0 10px;
+  font-size: 17px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--acc);
+  text-decoration: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 5px;
+}
+.island .shead .flip + .x {
+  margin-left: 0;
+}
+.island .shead .flip[hidden] {
+  display: none;
+}
+.island .shead .flip[hidden] + .x {
+  margin-left: auto;
+}
+.island #sheet[data-list] .levers {
+  flex: 1;
+  min-height: 0;
+  margin: 0 calc(var(--pad) * -1);
+}
+.island .st .of {
+  display: block;
+  font-weight: 600;
+}
+.island .cmp.named div {
+  grid-template-columns: minmax(98px, 34%) 1fr 58px;
+}
+.island .cmp span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.island .cmp .wait {
+  visibility: hidden;
+}

@@ -10,7 +10,8 @@ Active documentation for the current EcoSim codebase. Code and runtime configura
 | [SIMULATION.md](SIMULATION.md) | Current model behavior, tick lifecycle, agents, markets, policy, banking, LLM government, and diagnostics |
 | [TECHNICAL.md](TECHNICAL.md) | Stack, entry points, API surfaces, config, warehouse, LLM setup, performance notes, and validation commands |
 | [WEBSOCKET_PROTOCOL.md](WEBSOCKET_PROTOCOL.md) | WebSocket commands, replies, error strings, and tick-frame fields |
-| [FRONTEND.md](FRONTEND.md) | Town Run screen: screens, live data flow, source layout, town drawings and checks; classic dashboard status |
+| [FRONTEND.md](FRONTEND.md) | Town Run screen and island view: screens, live data flow, source layout, drawings and checks; classic dashboard status |
+| [ISLAND.md](ISLAND.md) | The island view: town data, live towns and the land plan |
 | [DATA_STORAGE_ARCHITECTURE.md](DATA_STORAGE_ARCHITECTURE.md) | Warehouse design, implemented table families, write cadence, read paths, and reliability guarantees |
 | [DESIGN_DECISIONS.md](DESIGN_DECISIONS.md) | Deliberate engineering choices and the tradeoffs behind them |
 

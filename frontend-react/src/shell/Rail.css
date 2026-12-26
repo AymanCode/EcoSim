@@ -1,0 +1,24 @@
+/* The classic rail stays narrow even when the dashboard needs more width. */
+.app .rail {
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.rail .islands-link {
+  flex: none;
+  margin-bottom: 6px;
+  border: 1px solid var(--line2);
+  background: var(--panel2);
+  color: var(--ink);
+  font-size: 12px;
+  text-decoration: none;
+}
+
+.rail .islands-link svg:first-child { color: var(--acc); }
+.rail .islands-link svg:last-child { position: absolute; top: 4px; right: 4px; width: 13px; height: 13px; }
+.rail .islands-link:is(:hover, :active) { background: var(--panel3); }
+.rail .islands-link:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
+
+@media (max-height: 640px) {
+  .rail .online { margin-bottom: 8px; }
+}

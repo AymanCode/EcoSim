@@ -10,7 +10,7 @@ export default defineConfig({
   reporter: [['list']],
   use: { ...devices['Desktop Chrome'], baseURL: 'http://localhost:4179' },
   webServer: {
-    command: 'npx --yes node@22 node_modules/.bin/vite --port 4179 --strictPort',
+    command: 'npx --yes node@22 node_modules/vite/bin/vite.js --port 4179 --strictPort',
     url: 'http://localhost:4179',
     reuseExistingServer: false,
     timeout: 120_000,
