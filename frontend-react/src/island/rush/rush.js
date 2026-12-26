@@ -1,6 +1,6 @@
-import { $, clock, count, esc, go, ICON, kOf, P, root, route, ruleNow, wk } from '../view/core.js'
-import { cv, dig, dock, hits, sel, sheet, shows, start, swap } from '../view/kit.js'
-import { on, watchSize } from '../view/lease.js'
+import { $, clock, count, el, esc, go, ICON, kOf, P, root, route, ruleNow, wk } from '../view/core.js'
+import { cv, dig, dock, hits, say, sel, sheet, shows, shut, start, swap } from '../view/kit.js'
+import { frame, on, watchSize } from '../view/lease.js'
 import { player } from '../view/player.js'
 import { T } from '../view/towns.js'
 import { schedule } from './loop.js'
@@ -98,7 +98,28 @@ export function bootRush(ready) {
   watchSize(dock, () => player.dock(dock.offsetHeight))
   watchSize($('header'), () => wake())
 
+  // Keep the button itself in place while the count changes under a finger or keyboard focus.
+  const report = el(
+    'button',
+    'town-summary',
+    `<span id="work-count"></span>
+     <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M3 20h18M6 15V9m6 6V4m6 11v-4"/></svg>`,
+  )
+  report.type = 'button'
+  report.title = 'How the town is doing'
+  report.setAttribute('aria-label', report.title)
+  report.setAttribute('aria-describedby', 'work-count')
+  report.setAttribute('aria-controls', 'sheet')
+  say.append(report)
+  report.onclick = () => {
+    if (sel?.town) return shut()
+    dig({ town: 1, id: route.a })
+    sheet.scrollTop = 0
+    $('.tabs [aria-selected="true"]', sheet)?.focus({ preventScroll: true })
+  }
   function select() {
+    report.setAttribute('aria-expanded', !!sel?.town)
+    if (sel?.town) clock.on = false
     inside = paused = false
     wake()
   }
@@ -111,6 +132,7 @@ export function bootRush(ready) {
   }
 
   start(null, {
+    summaryText: $('#work-count', report),
     brand,
     after,
     pic,
@@ -180,7 +202,7 @@ export function bootRush(ready) {
     },
     say(t) {
       if (route.v !== 'place') return ''
-      return '<b>' + number(count(route.a, t, 'w')) + '</b>in work out of ' + number(T(route.a).hh.length)
+      return '<b>' + number(count(route.a, t, 'w')) + '</b> in work out of ' + number(T(route.a).hh.length)
     },
     beat() {
       return [focus()?.people.length, !!sel, focus()?.shops.length].join()
@@ -204,7 +226,14 @@ export function bootRush(ready) {
     },
     at: pick,
     select,
-    unselect: select,
+    unselect() {
+      if (report.getAttribute('aria-expanded') === 'true') {
+        // Keep the week just inspected, even if playback was running before opening the card.
+        clock.on = false
+        if (sheet.contains(document.activeElement)) frame(() => report.focus({ preventScroll: true }))
+      }
+      select()
+    },
     get inside() {
       return inside
     },

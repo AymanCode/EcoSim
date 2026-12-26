@@ -557,9 +557,10 @@ export function words(force) {
     const [k, id] = n.dataset.n.split(':')
     n.textContent = app.num(k, id, t)
   })
-  const s = one(app.say(t))
+  const s = one(app.say(t)),
+    text = app.summaryText ?? say
   $('#say').style.display = s ? '' : 'none'
-  if (s && say.innerHTML !== s) say.innerHTML = s
+  if (s && text.innerHTML !== s) text.innerHTML = s
   app.corner && ($('#corner').innerHTML = app.corner(t) || '')
   const K = app.key?.() || '',
     kb = $('#key')
@@ -571,8 +572,9 @@ export function words(force) {
   if (mo) {
     M.setAttribute('aria-label', mo[0])
     M.onclick = mo[1]
-    say.onclick = mo[1]
-  } else say.onclick = null
+  }
+  // A summary with its own button keeps its action separate from More.
+  if (!app.summaryText) say.onclick = mo?.[1] ?? null
 }
 export const swap = (i) => ({
   go: () =>
