@@ -750,7 +750,7 @@ class FirmBehaviorConfig:
     #     price. A Services owner builds the goal into the price.
     owners_have_character: bool = True
     owner_risk_tolerance_range: Tuple[float, float] = (0.10, 0.95)  # most cautious, boldest
-    owner_price_step_range: Tuple[float, float] = (0.01, 0.12)  # most patient, most hasty
+    owner_price_step_range: Tuple[float, float] = (0.01, 0.11)  # most patient, most hasty
     owner_weekly_staff_change_range: Tuple[int, int] = (1, 3)  # hires by ambition, layoffs by how little they care
     owner_food_units_per_worker_range: Tuple[float, float] = (16.0, 26.4)
     owner_profit_goal_range: Tuple[float, float] = (0.08, 0.20)

@@ -25,6 +25,7 @@ def _shop(factory, category="Food", firm_id=8, **traits):
         give_character(shop, CONFIG.firms, 1)
     finally:
         owner_character.draw_character = drawn
+    shop.min_price = 0.5  # each shop draws its own price floor, which could hide the owner's choice
     return shop
 
 
