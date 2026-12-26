@@ -2288,6 +2288,7 @@ class FirmAgent(AgentMixin):
     owner_margin: float = 0.0  # Share of sales left after every cost lately, as the owner sees it
     people_hired: int = 0  # Hires since warm-up (owners_learn_people)
     experience_worth: float = 1.0  # How much of the usual gain from years in the trade the owner believes in
+    owner_lean_weeks: int = 0  # Weeks in a row the shop left its owner less than an ordinary wage (founders_have_reasons)
     quality_spending_seen: float = 0.0  # accumulated_rd_investment at the owner's last look
     # What the owner learned about the trade (owners_learn_trade)
     owner_setback: float = 0.0  # 1 in a week of nearly running out of money, then fading

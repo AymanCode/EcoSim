@@ -1,5 +1,7 @@
 from types import SimpleNamespace
 
+import pytest
+
 from frame_events import ARCHIVE_WINDOW_TICKS, DETAIL_CAP, TickEventCollector
 
 
@@ -25,16 +27,17 @@ def _collect(collector, economy, tick, tracked=frozenset(), changes=()):
     return collector.collect(economy=economy, tick=tick, tracked_household_ids=set(tracked), policy_changes=list(changes))
 
 
-def test_closure_is_reported_once_and_opening_comes_from_the_directory():
+@pytest.mark.parametrize("event_type,reason", [("firm_bankrupt", "cash_threshold"), ("firm_closed", "closed_by_owner")])
+def test_closure_is_reported_once_and_opening_comes_from_the_directory(event_type, reason):
     collector = TickEventCollector()
     collector.reset(_economy([_firm(1, "Corner Bakery")]))
     clinic = _firm(2, "Riverside Clinic", "Healthcare")
-    regime = [{"tick": 5, "event_type": "firm_bankrupt", "entity_type": "firm", "entity_id": 1, "sector": "Food",
-               "reason_code": "cash_threshold"}]
+    regime = [{"tick": 5, "event_type": event_type, "entity_type": "firm", "entity_id": 1, "sector": "Food",
+               "reason_code": reason}]
     events, counts = _collect(collector, _economy([clinic], regime=regime), 5)
     assert {(e["type"], e["firmId"]) for e in events} == {("firm_closed", 1), ("firm_opened", 2)}
     closed = next(e for e in events if e["type"] == "firm_closed")
-    assert closed["firmName"] == "Corner Bakery" and closed["text"] == "cash_threshold"
+    assert closed["firmName"] == "Corner Bakery" and closed["text"] == reason
     assert counts["firmsClosed"] == 1 and counts["firmsOpened"] == 1
     assert collector.closed_archive(5) == [{"id": 1, "name": "Corner Bakery", "sector": "Food", "closedTick": 5, "lastStaff": 3}]
     # next tick: nothing new, no repeat

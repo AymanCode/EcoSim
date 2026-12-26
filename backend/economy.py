@@ -68,6 +68,7 @@ from firm_hiring import pick_applicants, weakest_first
 from owner_character import between, give_character, review_profit, yearly_raise
 from owner_lessons import count_hires, learn_experience_worth
 from owner_trade_lessons import learn_from_last_week
+from founders import TRADES, fund_opening, owners_closing, plan_opening
 from household_cushion import comfort_shares, cushion_budgets, cushion_gap, cushion_target, hard_times_worry, own_job_worry, trait_position, worry_level
 from firm_research import PROJECT_MODELS, RESEARCH_CATEGORIES, ResearchState, sample_entry_quality
 from owned_bank import close_bank_week
@@ -1351,6 +1352,10 @@ class Economy:
         """Whether this shop is run the way its owner is (``CONFIG.firms.owners_have_character``)."""
         return (self.payment_sequence == "income_first" and CONFIG.firms.owners_have_character
                 and is_private_payroll_firm(self, firm))
+
+    def _founders_have_reasons(self) -> bool:
+        """Whether this town follows ``CONFIG.firms.founders_have_reasons``."""
+        return self.payment_sequence == "income_first" and CONFIG.firms.founders_have_reasons
 
     def _short_of_savings(self, household: HouseholdAgent) -> bool:
         """Whether a household has less saved than it wanted at its last weekly shop."""
@@ -6880,12 +6885,14 @@ class Economy:
 
     def _handle_firm_exits(self) -> int:
         """
-        Remove bankrupt firms from the economy.
+        Remove bankrupt firms, and shops whose owner closes them, from the economy.
 
         Firms with negative cash below a threshold are removed.
         Their employees are laid off. On legacy, an exiting firm's negative
         cash is paid first (``_settle_legacy_exit_deficit``) unless
-        ``CONFIG.market.settle_legacy_exit_deficit`` is off.
+        ``CONFIG.market.settle_legacy_exit_deficit`` is off. A shop closed by its
+        owner leaves the same way, with the money to pay everyone in full.
+        Returns the number of bankruptcies, without those.
 
         Mutates state.
         """
@@ -6902,9 +6909,12 @@ class Economy:
             for (fid, hid), amount in self.payment_state["wage_claims"].items():
                 workers_by_firm.setdefault(fid, {})[hid] = amount
 
+        closing = owners_closing(self) if self._founders_have_reasons() else set()
+        closed_by_owner = 0
         firms_to_remove = []
         for firm in self.firms:
-            if firm.cash_balance < bankruptcy_threshold or firm.zero_cash_streak >= zero_cash_max_streak:
+            broke = firm.cash_balance < bankruptcy_threshold or firm.zero_cash_streak >= zero_cash_max_streak
+            if broke or firm.firm_id in closing:
                 # Protect government baseline firms at all times
                 if self.government.is_baseline_firm(firm.firm_id):
                     continue
@@ -6926,7 +6936,7 @@ class Economy:
                     self.payment_book.exit_worker_writeoff = getattr(self.payment_book, "exit_worker_writeoff", 0.0) + max(0.0, sum(due.values()) - sum(recovered.values()))
                     self._payment_settle_exit_creditors(firm, registered_by_firm.get(firm.firm_id, []))
 
-                # Firm is bankrupt - lay off all employees
+                # The firm is gone - lay off all employees
                 for employee_id in firm.employees:
                     # Find household and unemploy them (O(1) lookup via cache)
                     household = self.household_lookup.get(employee_id)
@@ -6935,6 +6945,14 @@ class Economy:
                         household.wage = 0.0
 
                 firms_to_remove.append(firm)
+                if not broke:
+                    closed_by_owner += 1
+                    self._append_regime_event(
+                        event_type="firm_closed", entity_type="firm", entity_id=firm.firm_id,
+                        sector=firm.good_category, reason_code="closed_by_owner",
+                        metric_value=float(firm.owner_lean_weeks),
+                    )
+                    continue
                 self._append_regime_event(
                     event_type="firm_bankrupt",
                     entity_type="firm",
@@ -7015,7 +7033,7 @@ class Economy:
                                       if not (loan.get("borrower_type") == "firm"
                                               and loan.get("borrower_id") in exited_ids)]
 
-        return len(firms_to_remove)
+        return len(firms_to_remove) - closed_by_owner
 
     def _sector_demand_signal(self, category: str) -> float:
         """Return a [0, 1] demand signal for a sector.
@@ -7183,7 +7201,9 @@ class Economy:
         # High unemployment → more govt-backed (tier 3)
         # High sector demand → more bank-backed (tier 2)
         govt_threshold = 0.05 + min(0.10, unemployment_rate * 0.3)  # 5-15%
-        bank_threshold = govt_threshold + 0.15 + min(0.15, demand_signal * 0.2)  # +15-30%
+        def bank_odds(signal: float) -> float:
+            return govt_threshold + 0.15 + min(0.15, signal * 0.2)  # +15-30%
+        bank_threshold = bank_odds(demand_signal)
         # Remainder is bootstrapped
 
         seed_cash = 0.0
@@ -7198,6 +7218,7 @@ class Economy:
         startup_requested = 0.0
         founder = None
         founder_amount = 0.0
+        opening = None
 
         if self.payment_sequence != "legacy":
             # Entry has no settled operating cashflow, so the bank's static
@@ -7221,7 +7242,17 @@ class Economy:
                     # A bank short of cash cannot pay out the whole deposit.
                     money = min(money, household.cash_balance + max(0.0, self.bank.cash_reserves))
                 eligible.append((household, money - reserve))
-            if self._bank_startup_enabled():
+            if self._founders_have_reasons():
+                sizes = {}
+                for trade in TRADES:
+                    asks_bank = tier_roll < bank_odds(self._sector_demand_signal(trade))
+                    sizes[trade] = (30_000.0 if tier_roll < govt_threshold else 20_000.0 if asks_bank else 5_000.0, asks_bank)
+                opening = plan_opening(self, eligible, sizes)
+                if opening is None:
+                    return
+                chosen_category, ceo_id = opening.trade, opening.founder.household_id
+                median_quality = np.median([f.quality_level for f in self.firms if f.good_category == chosen_category] or [5.0])
+            elif self._bank_startup_enabled():
                 if tier_roll < bank_threshold:
                     startup_requested = requested
                 funders = [(household, surplus) for household, surplus in eligible
@@ -7351,7 +7382,12 @@ class Economy:
             capital_cost_per_unit=CONFIG.firms.capital_cost_per_unit,
         )
         new_firm.set_personality(personality)
-        if self._bank_startup_enabled():
+        if opening is not None:
+            if not fund_opening(self, new_firm, opening, seed_term_ticks):
+                return
+            founder_id = opening.founder.household_id
+            self._next_private_firm_id = new_firm_id + 1
+        elif self._bank_startup_enabled():
             funded = bool(startup_requested and self._fund_private_startup(
                 new_firm, startup_requested, seed_term_ticks))
             if not funded:

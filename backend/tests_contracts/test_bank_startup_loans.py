@@ -17,6 +17,7 @@ def world(factory, request):
     cfg = clone_config()
     cfg.payment_sequence = request.param
     cfg.payment_bank_startup_loans_enabled = True
+    cfg.firms.founders_have_reasons = False  # these loans have no founder; test_founders.py covers those that do
     with use_config(cfg):
         hh = factory.household(household_id=1, cash_balance=0.0)
         firm = factory.firm(firm_id=91, category="Food", is_baseline=False, cash_balance=10_000.0)
