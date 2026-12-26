@@ -10,15 +10,19 @@ for (const reducedMotion of ['reduce', 'no-preference']) {
     const sheet = page.locator('#sheet')
     const reduced = reducedMotion === 'reduce'
     for (const subject of ['resident', 'shop']) {
-      await page.evaluate((subject) => {
-        const { T, eco, clock, stepOf, sells, alive } = window.__island
+      const name = await page.evaluate((subject) => {
+        const { T, eco, clock, kOf, sells, alive } = window.__island
         const id = 'halden'
         const town = T(id)
-        const f = town.firms.find((shop) => sells(shop) && alive(shop, stepOf(clock.t)))
+        const k = kOf(id, clock.t)
+        const f = town.firms.find((shop) => sells(shop) && alive(shop, k))
         eco.dig(subject === 'resident' ? { id, h: town.hh[5] } : { id, f })
+        return subject === 'resident' ? town.hh[5].name : f?.n
       }, subject)
       // Read the style before Playwright can wait out a slide on the way to a click.
       const open = await sheet.evaluate((node) => getComputedStyle(node).transitionDuration)
+      expect(name, subject).toBeTruthy()
+      await expect(sheet.locator('.shead h2')).toContainText(name)
       expect.soft(open, subject + ' opening').toBe(reduced ? '0s' : '0.42s')
       await expect(sheet.locator('.shead .x')).toBeInViewport({ ratio: 1 })
       await page.keyboard.press('Escape')
