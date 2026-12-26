@@ -1342,20 +1342,26 @@ precision highp float;void main(){}`,
         else D.clear()
         if (was && I.shops.some((o) => o.live && under(o, s.bx, s.by - rh * 0.4, cw * 0.42))) D.clear()
       }
-      for (const k of D) if (!s.bays.has(k)) s.bays.set(k, snap ? 1 : 0)
+      for (const k of D) if (!s.bays.has(k)) {
+        s.bays.set(k, snap ? 1 : 0)
+        if (I.spare) s.fence = null
+      }
       let x0 = 9e9,
         x1 = -9e9,
         y0 = 9e9,
         y1 = -9e9,
         q = 0
+      s.settled = true
       for (const [k, v] of s.bays) {
         const on = D.has(k) ? 1 : 0,
           next = snap ? on : clamp(v + Math.sign(on - v) * dt * (on ? 1.5 : 2.2), 0, 1)
         if (next !== v) busy = true
         if (!on && next <= 0) {
           s.bays.delete(k)
+          if (I.spare) s.fence = null
           continue
         }
+        if (next < 1) s.settled = false
         s.bays.set(k, next)
         const [c, r] = k.split(',').map(Number),
           x = s.bx + c * cw,
@@ -1385,13 +1391,14 @@ precision highp float;void main(){}`,
     return busy
   }
   // is this spot under one of a shop's halls
-  const under = (s, x, y, g = 0) => {
+  const under = (s, x, y, g = 0, whole = false) => {
     if (s.deps && City.inYard(s, x, y, g)) return true
-    if (!s.bays.size || Math.abs(x - s.box[0]) > s.box[2] + g || Math.abs(y - s.box[1]) > s.box[3] + g) return false
+    if (!s.bays.size) return false
+    if (!whole && (Math.abs(x - s.box[0]) > s.box[2] + g || Math.abs(y - s.box[1]) > s.box[3] + g)) return false
     const cw = (1.2 * s.m) / U,
       rh = (1.56 * s.m) / U
     for (const [k, v] of s.bays) {
-      if (v < 0.15) continue
+      if (!whole && v < 0.15) continue
       const i = k.indexOf(','),
         c = +k.slice(0, i),
         r = +k.slice(i + 1)
@@ -1573,7 +1580,10 @@ precision highp float;void main(){}`,
         ...(I.board ? [{ x: I.board[0], y: I.board[1], r: 3.4 }] : []),
         ...(I.span ? [{ x: I.span[0], y: I.span[1], r: 3 }] : []),
       ],
-      B = I.shops.filter((s) => s.bays.size)
+      B = I.shops.filter((s) => s.bays.size),
+      // A growing or retiring bay still occupies its whole floor in Solid.
+      // Leave the walkway open until that floor is actually gone.
+      atShop = (s, x, y) => under(s, x, y, 0.4, I.spare && !s.settled)
     I.rails = []
     I.railMap = null
     const turns = turnsOf(I)
@@ -1636,9 +1646,9 @@ precision highp float;void main(){}`,
               if (
                 near_.some(
                   (o) =>
-                    under(o, x, y, 0.4) ||
-                    under(o, x - sx * l * 0.45, y - sy * l * 0.45, 0.4) ||
-                    under(o, x + sx * l * 0.45, y + sy * l * 0.45, 0.4),
+                    atShop(o, x, y) ||
+                    atShop(o, x - sx * l * 0.45, y - sy * l * 0.45) ||
+                    atShop(o, x + sx * l * 0.45, y + sy * l * 0.45),
                 ) ||
                 marks.some((m) => Math.hypot(m.x - x, m.y - y) < m.r)
               )
@@ -1698,8 +1708,14 @@ precision highp float;void main(){}`,
         }
         return L_
       }
-      if (o.moved && s.fence?.key === key && (n_ + I.fenceV) % turns) I.stale = true
-      else s.fence = { key, L: lay() }
+      // A fast border or a shop approaching its own fence cannot wait for the
+      // next scheduled rebuild: someone may be walking in the gap.
+      const was = s.fence
+      if (o.moved && was?.key === key && (n_ + I.fenceV) % turns &&
+          Math.abs(was.x - s.bx) + Math.abs(was.y - s.by) < 0.12 &&
+          IN.length === was.edge.length && IN.every(([x, y], j) =>
+            Math.abs(x - was.edge[j][0]) + Math.abs(y - was.edge[j][1]) < 0.16)) I.stale = true
+      else s.fence = { key, L: lay(), edge: IN, x: s.bx, y: s.by }
       for (const [x, y, sx, sy, l, j] of s.fence.L) {
         const ha = Math.max(0, hgt(x - (sx * l) / 2, y - (sy * l) / 2)),
           hb = Math.max(0, hgt(x + (sx * l) / 2, y + (sy * l) / 2)),

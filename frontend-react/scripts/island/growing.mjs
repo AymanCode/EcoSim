@@ -18,6 +18,7 @@ await server.listen()
 const url = `http://localhost:${server.httpServer.address().port}/?view=island`
 const { browser, card, real } = await launch()
 const errors = []
+let motionFailure = false
 const enough = setTimeout(() => {
   console.error('Three minutes are over')
   process.exit(1)
@@ -57,6 +58,7 @@ async function look(n, w, h) {
   await cdp.send('Profiler.enable')
   await cdp.send('Profiler.start')
   const out = await page.evaluate(async (id) => {
+    const { sweepGuard } = await import('/scripts/island/sweeps.mjs')
     const { isl, clock, T, Solid } = window.__chk
     const I = isl[id]
     const run = window.__run
@@ -66,6 +68,9 @@ async function look(n, w, h) {
     let walls = 0
     const inside = {}
     const leaps = {}
+    const guard = sweepGuard()
+    let probeMs = 0
+    let vanPersonFrames = 0
     let seen = 0
     let last = performance.now()
     const was = I.folk.map((p) => [p.x, p.y, p.size])
@@ -77,6 +82,7 @@ async function look(n, w, h) {
       into.push(t - last)
       last = t
       I.folk.forEach((p, i) => {
+        if (p.on && p.vs > 0.5) vanPersonFrames++
         if (p.size > 0.3 && was[i][2] > 0.3 && Math.hypot(p.x - was[i][0], p.y - was[i][1]) > 2.5) {
           jumps++
           const how = `${doing[i]} to ${p.st}, size ${p.size.toFixed(1)}, reading ${I.k}`
@@ -95,6 +101,9 @@ async function look(n, w, h) {
         was[i][1] = p.y
         was[i][2] = p.size
       })
+      const probeStart = performance.now()
+      guard.frame(I)
+      probeMs += performance.now() - probeStart
     }
     for (let i = 0; i < 90; i++) await frame(F)
     // the clock plays as on the page, and the next reading comes when it has nearly reached the last one
@@ -115,11 +124,23 @@ async function look(n, w, h) {
     }
     const c = {}
     for (const p of I.folk) c[p.st] = (c[p.st] || 0) + 1
-    return { quiet: sum(F), landing: sum(landed), jumps, leaps, walls, inside, seen, people: I.folk.length, doing: c, sand: I.sand.length, beds: I.beds.length, readings: k, todo: I.todo, tall: +I.tall.toFixed(1) }
+    const sweeps = { ...guard.result(), vanPersonFrames, probeMeanMs: +(probeMs / (F.length + landed.length)).toFixed(3) }
+    return { quiet: sum(F), landing: sum(landed), jumps, leaps, walls, inside, seen, sweeps, people: I.folk.length, doing: c, sand: I.sand.length, beds: I.beds.length, readings: k, todo: I.todo, tall: +I.tall.toFixed(1) }
   }, id)
   const { profile } = await cdp.send('Profiler.stop')
   if (folder) await page.screenshot({ path: path.join(folder, `${n}-${w}-later.png`) })
   console.log(`${n} people, ${w}x${h}`, JSON.stringify(out, null, 1))
+  // Only growing towns assign identities to moving walls. Never accept a
+  // zero-crossing report from an empty or unidentified set of observations.
+  if (n) {
+    const { coverage, crossings, jumps } = out.sweeps
+    if (!coverage.personFrames || !coverage.continuousPieceFrames || coverage.untrackedPieceFrames) {
+      console.error('Incomplete walker or wall coverage', coverage)
+      motionFailure = true
+    }
+    motionFailure ||= out.jumps > 0 || jumps > 0 ||
+      Object.values(crossings).some(({ moving, static: stationary }) => moving || stationary)
+  }
   console.log(busiest(profile, 840))
   await got.close()
 }
@@ -132,4 +153,4 @@ try {
 }
 if (errors.flat().length) console.error(errors.flat().join('\n'))
 clearTimeout(enough)
-process.exitCode = errors.flat().length ? 1 : 0
+process.exitCode = errors.flat().length || motionFailure ? 1 : 0

@@ -259,7 +259,10 @@ const build = () => {
     for (const s of I.shops) {
       if (s.box && s.bays.size) {
         const m = s.m / U
-        if (s.shut > 0.3) L.push(box(s.bx, s.by - 0.6 * m, 0.62 * m, 0.64 * m, 0, 'shop', s.slot))
+        if (s.shut > 0.3) {
+          L.push(box(s.bx, s.by - 0.6 * m, 0.62 * m, 0.64 * m, 0, 'shop', s.slot))
+          if (I.spare) L.at(-1).id = `shop:${s.f.id}:shut`
+        }
         for (const [k, v] of s.bays) {
           const i = k.indexOf(','),
             c = +k.slice(0, i),
@@ -278,6 +281,7 @@ const build = () => {
               s.slot,
             ),
           )
+          if (I.spare) L.at(-1).id = `shop:${s.f.id}:${k}`
         }
       }
       if (s.deps)
@@ -288,6 +292,37 @@ const build = () => {
     for (const [x, y, sx, sy, l, o, w] of I.rails || [])
       L.push(box(x, y, w || 0.1, l * 0.515, Math.atan2(sx, sy), 'fence', o))
     return L
+  }
+  // A bay keeps its address. Fence panels are cut afresh when the edge changes length.
+  // Only follow a nearby panel of the same firm, facing the same way, once.
+  function moving(z, L, berths) {
+    const bays = new Map()
+    for (const b of L) {
+      let old
+      if (b.k === 'shop') {
+        old = z.bays?.get(b.id)
+        bays.set(b.id, b)
+      } else if (b.k === 'fence') {
+        b.firm = berths[b.o]?.f.id
+        let best = 1
+        const near = z.B[cell(b.x, b.y)]
+        if (near) for (const a of near) {
+          if (a.k !== 'fence' || a.used || a.o !== b.o || a.firm !== b.firm || a.c * b.c + a.s * b.s < 0.96) continue
+          const d = (a.x - b.x) ** 2 + (a.y - b.y) ** 2
+          if (d < best) {
+            best = d
+            old = a
+          }
+        }
+        if (old) old.used = true
+        b.id = old?.id ?? 'fence:' + (z.serial = (z.serial || 0) + 1)
+      }
+      if (old) {
+        old.from = null // retain one picture, never a chain of them
+        b.from = old
+      }
+    }
+    z.bays = bays
   }
   const beds = (I) => {
     const w = (I.p / U) * (I.bedK || 1),
@@ -355,9 +390,12 @@ const build = () => {
       z.A = grid(still(I))
       z.v++
     }
-    if (z.fkey !== I.farmV) {
+    z.moved = z.fkey !== I.farmV
+    if (z.moved) {
       z.fkey = I.farmV
-      z.B = grid(trade(I))
+      const L = trade(I)
+      if (I.spare) moving(z, L, I.berths)
+      z.B = grid(L)
       z.v++
     }
     if (z.ckey !== I.ckey) {
@@ -446,6 +484,121 @@ const build = () => {
       return true
     })
     return k
+  }
+
+  // Clip one visible step in the moving wall's coordinates. The last face entered
+  // is the one that stopped us, even when the whole fence passed in one frame.
+  function slide(I, p, x, y, dt) {
+    const z = I.solid, body = I.p / U, r = body * (0.11 + p.side * 0.06)
+    const q = cell(p.x, p.y)
+    let candidates = z.B[q]
+    if (!candidates) return
+    const startX = p.x, startY = p.y
+    let lastX = 0, lastY = 0
+    for (let pass = 0; pass < 3; pass++) {
+      let nx = 0, ny = 0, push = 0, along = 0
+      for (const b of candidates) {
+        if (b.d < 0 || (p.ghost && b.k === 'shop' && p.sill?.s.slot === b.o)) continue
+        const a = (z.moved && b.from) || b
+        const u = (x - a.x) * a.c - (y - a.y) * a.s, v = (x - a.x) * a.s + (y - a.y) * a.c
+        const h = (p.x - b.x) * b.c - (p.y - b.y) * b.s, k = (p.x - b.x) * b.s + (p.y - b.y) * b.c
+        const w = b.w + r, d = b.d + r
+        if ((h >= w && u >= a.w) || (h <= -w && u <= -a.w) ||
+            (k >= d && v >= a.d) || (k <= -d && v <= -a.d)) continue
+        const du = Math.abs(u) - a.w, dv = Math.abs(v) - a.d
+        if (du < 0 && dv < 0 && (Math.abs(h) >= w || Math.abs(k) >= d)) continue
+        // Time of arrival at each face. A corner which has already passed is clear.
+        const tx = du < 0 ? -1 : du / (du + (w - Math.sign(u) * h) * a.w / b.w)
+        const ty = dv < 0 ? -1 : dv / (dv + (d - Math.sign(v) * k) * a.d / b.d)
+        const across = tx === ty ? du > dv : tx > ty
+        const sign = Math.sign(across ? u : v) || 1
+        const depth = across ? w - sign * h : d - sign * k
+        if (depth <= push + 1e-6) continue
+        const t = Math.max(tx, ty, 0)
+        if (across ? Math.abs(lerp(v / a.d, k / b.d, t)) > 1 + r / b.d :
+          Math.abs(lerp(u / a.w, h / b.w, t)) > 1 + r / b.w) continue
+        nx = sign * (across ? b.c : b.s)
+        ny = sign * (across ? -b.s : b.c)
+        // A newly built wall may surround a worker. Walk out instead of snapping out.
+        push = tx < 0 && ty < 0 ? Math.min(depth, dt * body * 5) : depth
+        // Make progress toward the nearer end instead of piling up on a moving face.
+        const offset = sign * (across ? k : -h)
+        along = pass ? 0 : Math.sign(offset || p.side) * Math.min(push, dt * body * 1.8)
+      }
+      if (!push) return
+      if (pass > 0 && (pass >= 2 || nx * lastX + ny * lastY < -0.95)) {
+        corner(z, p, x, y, startX, startY, r)
+        return
+      }
+      // At a corner, slide along the first face to clear the second. Simply
+      // pushing away from alternating faces can put us through the first one.
+      const dot = nx * lastX + ny * lastY
+      if (dot < 0 && dot > -0.995) {
+        const toward = nx * lastY - ny * lastX
+        along = clamp(-push * dot / toward, -0.55, 0.55)
+      }
+      const X = p.x + nx * push - ny * along, Y = p.y + ny * push + nx * along
+      if ((X - x) ** 2 + (Y - y) ** 2 > 0.55 ** 2) {
+        corner(z, p, x, y, startX, startY, r)
+        return
+      }
+      p.x = X
+      p.y = Y
+      lastX = nx
+      lastY = ny
+      candidates = z.B[cell(X, Y)]
+      if (!candidates) return
+    }
+  }
+  // Two faces may close the space between them, especially where an edge
+  // has just split. Find a short step round the corner, checking the whole
+  // step against both panels in their moving coordinate systems.
+  function corner(z, p, x, y, X, Y, r) {
+    const near = z.B[cell(x, y)]
+    if (!near) return
+    const angle = Math.atan2(p.y - Y, p.x - X)
+    for (let radius = 0.04; radius < 0.9; radius *= 1.55) {
+      for (let j = 0; j < 24; j++) {
+        const a = angle + Math.PI / 12 * (j % 2 ? (j + 1) / 2 : -j / 2)
+        const u = radius > 0.6 ? x + 0.59 * Math.cos(a) : X + radius * Math.cos(a)
+        const v = radius > 0.6 ? y + 0.59 * Math.sin(a) : Y + radius * Math.sin(a)
+        if ((u - x) ** 2 + (v - y) ** 2 > 0.6 ** 2) continue
+        if (!clearStep(near, z.moved, p, x, y, u, v, r)) continue
+        const end = z.B[cell(u, v)]
+        if (end && end !== near && !clearStep(end, z.moved, p, x, y, u, v, r)) continue
+        p.x = u
+        p.y = v
+        return
+      }
+    }
+    // If the gap is closing faster than we can leave, follow the tangent of
+    // the first wall instead of letting the other one force us through it.
+    const dx = p.x - x, dy = p.y - y, d = Math.hypot(dx, dy)
+    if (d < 1e-6) return
+    const free = Math.sqrt(Math.max(0, 0.55 ** 2 - d * d))
+    for (const k of [1, -1]) {
+      const u = p.x - k * dy / d * free, v = p.y + k * dx / d * free
+      if (!clearStep(near, z.moved, p, x, y, u, v, 0)) continue
+      p.x = u
+      p.y = v
+      return
+    }
+  }
+  function clearStep(list, moved, p, x, y, X, Y, r) {
+    for (const b of list) {
+      if (b.d < 0 || (p.ghost && b.k === 'shop' && p.sill?.s.slot === b.o)) continue
+      const a = (moved && b.from) || b
+      const u = ((x - a.x) * a.c - (y - a.y) * a.s) / a.w
+      const v = ((x - a.x) * a.s + (y - a.y) * a.c) / a.d
+      const h = ((X - b.x) * b.c - (Y - b.y) * b.s) / b.w
+      const k = ((X - b.x) * b.s + (Y - b.y) * b.c) / b.d
+      if (Math.abs(h) < 1 + r / b.w && Math.abs(k) < 1 + r / b.d) return false
+      if ((h >= 1 && u >= 1) || (h <= -1 && u <= -1) || (k >= 1 && v >= 1) || (k <= -1 && v <= -1)) continue
+      if (Math.abs(u) < 1 && Math.abs(v) < 1) continue
+      // Separating axis perpendicular to the step.
+      if (Math.abs(u * k - v * h) < Math.abs(h - u) + Math.abs(k - v)) return false
+    }
+    return true
   }
   // the nearest spot where a body of this size stands clear of everything
   function push(I, x, y, r, me = -1) {
@@ -716,5 +869,5 @@ const build = () => {
       j = Math.floor((y + E) / S) - R.j0
     return i >= 0 && j >= 0 && i < R.w && j < R.h && R.a[j * R.w + i] === 1
   }
-  return { sync, hit, what, push, clear, path, land, door, thing, canReach, shown, S, N }
+  return { sync, hit, what, push, clear, path, land, door, thing, canReach, shown, S, N, slide }
 }

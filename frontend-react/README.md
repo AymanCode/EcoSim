@@ -88,9 +88,15 @@ Run these from `frontend-react/`:
 ```bash
 node scripts/island/check.mjs all --url "http://localhost:5173/?view=island"   # walls, doors, taps and speed of a running app; add --against with an older version to compare pictures
 node scripts/island/proof/start.mjs --plan one   # starts the app and the backend, then checks a live town
+node scripts/island/growing.mjs 1000 test-results/island 10000   # two made-up towns, phone then desktop
 node scripts/island/made-up-server.mjs           # stands in for the backend, with made-up towns
 npx playwright test e2e/island           # browser specs
 ```
+
+The growing-town check follows walkers on every frame, including the tiny ones. A crossing means a walker entered
+one side of a shop or fence and came out the opposite side. The report separates contacts, rides and trips through
+the walker's own doorway. It also reports gaps where a wall changed too much to follow. The check fails on a
+crossing, a jump, missing wall identities or missing observations. Its timings include the cost of watching the paths.
 
 ## The Run Screen's Towns
 

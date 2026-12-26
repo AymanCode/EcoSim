@@ -1238,11 +1238,15 @@ const build = () => {
     p.room = null
     if ((from === 'in' || from === 'home') && room && !I.calm) {
       const D = Solid.door(I, room)
-      if (D) {
-        const q = D[D.length - 1]
-        p.x = q[0]
-        p.y = q[1]
-        p.up = q[2]
+      // On a job change the old shop can already have moved away from the
+      // worker. Only someone fully indoors starts again at the new threshold.
+      const q = D?.at(-1), visible = I.moves && p.size > 0.01
+      if (q && (!visible || Math.hypot(p.x - q[0], p.y - q[1]) < I.hs / U)) {
+        if (!visible) {
+          p.x = q[0]
+          p.y = q[1]
+          p.up = q[2]
+        }
         p.path = D.slice(0, -1).reverse()
         p.ghost = p.path.length
         hold(I, p, room)
@@ -2269,7 +2273,9 @@ const build = () => {
     const many = S.length > 2500 && !I.close,
       z = many ? 3 : 1
     for (let i = many ? I.frame % z : 0; i < Math.min(lim, S.length); i += z) {
-      live(I, S[i], dt * z)
+      const p = S[i], x = p.x, y = p.y
+      live(I, p, dt * z)
+      if (full && !snap && I.moves) sidestep(I, p, x, y, dt)
     }
   }
   // the parts that never change: where the bridges are and how steep the island is
@@ -2303,14 +2309,56 @@ const build = () => {
       if (p.fade === 2 && performance.now() > full) continue
       const t = (p.dl = (p.dl || 0) + dt),
         z = p.on || p.fade ? near_ : 8
-      if ((i + f) % z) {
-        glideOn(p)
-        continue
+      const x = p.x, y = p.y
+      if ((i + f) % z) glideOn(p)
+      else {
+        p.dl = 0
+        span = Math.min(t, 0.3)
+        inTurn(p, z, turn)
       }
-      p.dl = 0
-      span = Math.min(t, 0.3)
-      inTurn(p, z, turn)
+      if (I.moves) sidestep(I, p, x, y, dt)
     }
+  }
+  // The path finder plans a stride. The building can move before the stride is over.
+  // Keep the visible step and its remaining destination together when a wall deflects it.
+  function sidestep(I, p, x, y, dt) {
+    if (p.st === 'in' || p.st === 'home' || p.st === 'lie' || p.size <= 0.01) return
+    const a = p.x, b = p.y
+    // Distant walkers don't do the detailed steering in round_. When a fence
+    // gathers them up, share out a shoulder's width before clipping the step.
+    if (I.n > 1200 && I.tall < 6 && !p.ghost && p.ride !== 2 && I.hood) {
+      const z = I.hood, q = spotOf(z, a, b), gap = 0.23 * I.p / U
+      let dx = 0, dy = 0
+      for (let i = z.h[q]; i >= 0; i = z.n[i]) {
+        if (i === p.i) continue
+        const other = I.folk[i], u = a - other.x, v = b - other.y, l = u * u + v * v
+        if (l >= gap * gap) continue
+        if (l > 1e-8) {
+          const k = (gap / Math.sqrt(l) - 1) * 0.45
+          dx += u * k
+          dy += v * k
+        } else {
+          dx += Math.cos(p.i * 2.4) * gap
+          dy += Math.sin(p.i * 2.4) * gap
+        }
+      }
+      if (dx || dy) {
+        const k = Math.min(1, dt * I.p / U * 1.7 / Math.hypot(dx, dy))
+        p.x += dx * k
+        p.y += dy * k
+      }
+    }
+    Solid.slide(I, p, x, y, dt)
+    if (a === p.x && b === p.y) return
+    const g = p.glide
+    if (g && g.left > 0) {
+      g.x = p.x
+      g.y = p.y
+      g.toX += p.x - a
+      g.toY += p.y - b
+    }
+    p.z = groundAt(I, p.x, p.y) + (p.up || 0)
+    p.off = null
   }
   // hand the visible ones to the painter
   const put = (I, D, q, p, x, z, y, yaw, size, keep) => {
