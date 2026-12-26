@@ -122,6 +122,9 @@ export const doing = (h, t) => {
 // What each leader did, in order. Only ever added to.
 const DEC = {}
 export const decisionsOf = (id) => DEC[id] || []
+// The player may have changed the rules a town started with.
+export const ruleNow = (id) =>
+  P(id).rule + (!T(id)?.recorded && decisionsOf(id).some((d) => d.t <= clock.live) ? ', changed since' : '')
 
 // Week clock
 // `live` is the newest week the page has reached. Everything before it is kept, so looking back is instant. Nothing on the page may read past it.
@@ -1000,7 +1003,7 @@ export function choosePlace(host, cur, other, done) {
   host.innerHTML = [...towns.list().filter((t) => !t.recorded), ...PLACES]
     .map(
       (p) =>
-        `<button data-p="${esc(p.id)}" class="${p.id === cur ? 'cur' : ''}" ${p.id === other ? 'disabled' : ''}>${esc(p.name)}<small>${esc(p.rule)}</small></button>`,
+        `<button data-p="${esc(p.id)}" class="${p.id === cur ? 'cur' : ''}" ${p.id === other ? 'disabled' : ''}>${esc(p.name)}<small>${esc(ruleNow(p.id))}</small></button>`,
     )
     .join('')
   host.classList.add('on')

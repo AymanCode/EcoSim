@@ -20,6 +20,7 @@ import {
   money,
   ramp,
   route,
+  ruleNow,
   setSize,
   size,
   settled,
@@ -2436,8 +2437,6 @@ export function bootIsle(onReady) {
         : put(c, 'o', 'too ill to work', () => dig({ care: 1, id: I.id })),
     ]
   }
-  // the player may have changed the rules a town started with
-  const ruleNow = (id) => P(id).rule + (!T(id)?.recorded && decisionsOf(id).some((d) => d.t <= clock.live) ? ', changed since' : '')
   const shopsAt = (id, k) => T(id).firms.filter((f) => sells(f) && alive(f, k) && f.sh[k] > 0.002).length,
     topS = (id, t) => Math.round((giant(id, stepOf(t))?.sh[stepOf(t)] || 0) * 100),
     sick = (id, t) => sickN(id, t).reduce((a, b) => a + b)
