@@ -1,0 +1,34 @@
+/* A link to an expired run can also open on a browser without 3D. */
+:has(> .island > .no-gl) + .play-host {
+  display: none;
+}
+/* The start screen lies over the island, and lets it through once it has left. */
+.island.start-host {
+  z-index: 20;
+  background: none;
+}
+/* While the start screen is open it says how the run is doing. Only the question about the running town comes over it. */
+.play-host.asking .play-status {
+  z-index: 30;
+  bottom: 0;
+}
+.play-host.asking .play-status:not(:has([data-ask])) {
+  visibility: hidden;
+}
+/* An open card comes first. On a phone it takes the bottom of the screen, so the message about the run waits until it closes.
+   On a wide screen the card stands at the right, and the message keeps to the room beside it. */
+@media (max-width: 899px) {
+  :has(#sheet.on) + .play-host .play-status:not(:has([data-ask])) .band {
+    pointer-events: none;
+    visibility: hidden;
+    transform: translateY(100%);
+    transition:
+      transform 0.24s cubic-bezier(0.4, 0, 1, 1),
+      visibility 0s 0.24s;
+  }
+}
+@media (min-width: 900px) {
+  :has(#sheet.on) + .play-host .play-status {
+    right: 420px;
+  }
+}

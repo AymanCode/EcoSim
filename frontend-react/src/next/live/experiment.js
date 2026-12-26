@@ -12,13 +12,17 @@
 //   liveTick: the lowest latest tick over the towns (0 before any frame)
 //   towns: [{ label, status, lastTick, notice }], status one of 'connecting', 'ready',
 //          'running', 'held' (stopped to let the others catch up), 'stopped' (paused),
-//          'horizon', 'finished', 'lost'. `notice` is the server's text when it
+//          'finishing' (asked to end early), 'horizon', 'finished', 'lost'. `notice` is the server's text when it
 //          could not do a command (a known command reply), cleared by the
 //          town's next week; the Run screen shows it only behind "Details:".
 //   error: null | { kind, town, message }. Before the run starts: 'full',
 //          'unreachable' (no town reached the server), 'dropped' (the server
 //          answered, then a socket closed) or 'setup'. After: 'lost' (a socket
 //          closed) or 'crashed' (the server stopped a town with an error).
+//
+// The island (src/island/live/run.js) also uses `onMessage(index, message)`, which
+// sees every server message before it is handled, `hold(on)`, which stops the
+// towns without counting as the player's pause, and `finish()`.
 import { addPendingConfig, createArm, failPendingConfig, ingest, isFrame } from '../data/session.js'
 import { setupConfigs } from './plan.js'
 
@@ -43,7 +47,7 @@ const isCommandReply = text => COMMAND_REPLIES.some(pattern => pattern.test(text
 
 const isNumber = value => typeof value === 'number' && Number.isFinite(value)
 
-export function createExperiment({ plan, url, experimentId, owner, WebSocketImpl, onChange }) {
+export function createExperiment({ plan, url, experimentId, owner, WebSocketImpl, onChange, onMessage: onServerMessage }) {
   const configs = setupConfigs(plan, { experimentId, owner })
   // Until SETUP_COMPLETE confirms it, a town's setup is the config we send.
   const arms = plan.towns.map((town, i) => createArm({ label: town.label, color: town.color, setup: configs[i] }))
@@ -57,6 +61,7 @@ export function createExperiment({ plan, url, experimentId, owner, WebSocketImpl
   let connected = false
   let started = false // START has gone to every town
   let userPaused = false
+  let holding = false // the island asked the towns to wait for the screen
   let failed = false
   let closed = false
   let error = null
@@ -159,7 +164,7 @@ export function createExperiment({ plan, url, experimentId, owner, WebSocketImpl
     const moving = towns.filter(town => town.status === 'running' || town.status === 'held')
     if (!moving.length) return
     const slowest = Math.min(...moving.map(town => town.lastTick))
-    const mayRun = !userPaused && !anyLost()
+    const mayRun = !userPaused && !holding && !anyLost()
     towns.forEach((town, i) => {
       if (town.status === 'running' && town.lastTick - slowest >= LEAD_PAUSE) {
         send(i, { command: 'STOP' })
@@ -225,6 +230,10 @@ export function createExperiment({ plan, url, experimentId, owner, WebSocketImpl
         town.status = 'running'
         finishSent[index] = false
         userPaused = false
+        if (holding) {
+          send(index, { command: 'STOP' })
+          town.status = 'held'
+        }
         break
       default:
         if (isFrame(message)) {
@@ -244,6 +253,9 @@ export function createExperiment({ plan, url, experimentId, owner, WebSocketImpl
       return
     }
     if (!message || typeof message !== 'object') return
+    onServerMessage?.(index, message)
+    // The listener may have closed the run.
+    if (!current(index, socket)) return
     ingest(arms[index], message)
     if (message.error != null && !message.type) handleError(index, String(message.error))
     else handleMessage(index, message)
@@ -308,11 +320,43 @@ export function createExperiment({ plan, url, experimentId, owner, WebSocketImpl
         userPaused = false
         towns.forEach((town, i) => {
           if (town.status !== 'stopped') return
+          if (holding) {
+            town.status = 'held'
+            return
+          }
           send(i, { command: 'START' })
           town.status = 'running'
         })
         align()
       }
+      publish()
+    },
+
+    // Stop every town, or let them go again, whatever the player's pause says.
+    hold(on) {
+      if (!usable() || holding === on) return
+      holding = on
+      if (holding) {
+        towns.forEach((town, i) => {
+          if (town.status !== 'running') return
+          send(i, { command: 'STOP' })
+          town.status = 'held'
+        })
+      } else {
+        align()
+      }
+      publish()
+    },
+
+    // End the run here, before its last week.
+    finish() {
+      if (!usable() || !started || anyLost()) return
+      towns.forEach((town, i) => {
+        if (town.status === 'finished' || finishSent[i]) return
+        if (!send(i, { command: 'FINISH' })) return
+        finishSent[i] = true
+        if (town.status !== 'horizon') town.status = 'finishing'
+      })
       publish()
     },
 

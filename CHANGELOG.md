@@ -4,6 +4,29 @@ Notable changes and decisions for EcoSim, newest first. The project does not use
 
 ## Unreleased
 
+### 2026-12-24: A town you can walk around, as an island
+
+The new island view at `/?view=island` draws a town as a small 3D island. A shop's land is its share of sales, everyone in the town walks on it, and anything can be tapped to look inside.
+
+- Recorded towns ship as files in `frontend-react/public/island/` and play without a backend.
+- You can start one or two towns of your own, with up to 10,000 people shared between them, for 1, 2, 5 or 10 years.
+- Rules can change while a town runs. The server stays at most 8 weeks ahead of the screen, so a change lands within those few weeks and joins the town's list of decisions.
+- Leaders are recorded for now. A live town has only the rules you give it.
+- `SETUP` takes `people_every`, which makes the server send a `PEOPLE` message with everyone in the town every so many weeks. It is off by default and does not change the economy or its random numbers.
+- The Run screen at `/?view=next` and the classic dashboard at `/` stay as they are.
+
+See [The island view](docs/ISLAND.md).
+
+### 2026-12-24: The server can send every household
+
+`people_every` on `SETUP` (0 to 52 weeks, off by default). Before this, a client only got details for the households it followed, at most 200, so a view of the whole town had nothing to draw the rest from.
+
+- With it on, `SETUP_COMPLETE` lists every household and its age, and a `PEOPLE` message follows the frame of week 1 and of every week that divides by `people_every`.
+- It carries work, employer, savings, pay, rent, rent owed, mood, health and housing for everyone, about 24 bytes per household.
+- It only reads the town. The same seed gives the same frames with it on or off, and with it off no message changes.
+
+See [the WebSocket protocol](docs/WEBSOCKET_PROTOCOL.md#everyone).
+
 ### 2026-12-24: Staff leave a business that does not pay them
 
 `households.quit_when_unpaid` (default on, `income_first` only). The starter public Food shop ends warm-up with about 900 staff and little to sell. It stopped paying most of them, and they kept working for years.

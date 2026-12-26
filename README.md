@@ -33,6 +33,7 @@ EcoSim started in Fall 2025 as a UC Berkeley club project that I led as project 
 | LLM government | LangGraph, with OpenRouter, Groq, LM Studio, or Ollama |
 | Storage | SQLite, PostgreSQL, TimescaleDB |
 | Town view | React 19, Vite, CSS, SVG charts and town drawings |
+| Island view | JavaScript, 3D drawing in the browser |
 | Forecasting | pandas, scikit-learn (see `policy_forecasting/`) |
 | Packaging and CI | Docker Compose, Nginx, GitHub Actions |
 | Cloud batch runs | AWS EC2, S3, and IAM through the AWS CLI (see `ops/aws-runner/`) |
@@ -93,8 +94,6 @@ The town view disables the **Test an AI mayor** card and labels it **No AI model
 
 **Watch the example** opens a recorded two-town run without a backend. Open http://localhost:5173/?view=next&demo and press **Play** to watch it directly.
 
-The classic analyst dashboard remains at http://localhost:5173/, with LLM policy controls in its Government view. With a connected provider, you can hand the government to an LLM and compare it against a rule-based baseline on the same seed. See [Configuration](#configuration).
-
 <details>
 <summary>More town views</summary>
 
@@ -104,11 +103,26 @@ The classic analyst dashboard remains at http://localhost:5173/, with LLM policy
 
 </details>
 
+## Using the island view
+
+Open http://localhost:5173/?view=island to see a town as a small 3D island. A shop's land is its share of sales, everyone in the town walks on it, and you can tap anything to look inside.
+
+- **Recorded towns** ship with the app and play without a backend.
+- **Your own town** runs on the backend. Start one or two towns, with up to 10,000 people shared between them, for 1, 2, 5 or 10 years.
+- **Change rules** while your town runs. A change lands within a few weeks and joins the town's list of decisions.
+- **Leaders** are recorded for now. You can see what a leader decided in a recorded town, but you cannot put one in charge of your own.
+
+The town view at `/?view=next` and the classic dashboard at `/` stay as they are.
+
+## Classic dashboard
+
+The classic analyst dashboard remains at http://localhost:5173/, with LLM policy controls in its Government view. With a connected provider, you can hand the government to an LLM and compare it against a rule-based baseline on the same seed. See [Configuration](#configuration).
+
 ## Architecture
 
 ```mermaid
 flowchart TD
-  UI["React town view"] -->|WebSocket commands and tick frames| API["FastAPI server"]
+  UI["Town view and island view"] -->|WebSocket commands and tick frames| API["FastAPI server"]
   API --> SM["Per-session simulation manager"]
   SM --> ECO["Economy tick loop"]
   ECO --> AG["Households, firms, bank, government"]
@@ -118,7 +132,7 @@ flowchart TD
   PF["Policy forecasting package"] -.->|uses the engine as a library| ECO
 ```
 
-Each WebSocket connection gets its own simulation and random number generator, up to `ECOSIM_MAX_SESSIONS` (default 8). The town view uses one connection per town. One schema in `backend/policy_schema.py` defines every policy lever, and the frontend, runtime updates, and the LLM government all go through it. Policy changes apply at the next tick boundary. LLM calls run outside the tick loop. EcoSim rejects invalid proposals before they reach the simulation. It records each decision with its evidence, accepted and rejected changes, latency, and provider.
+Each WebSocket connection gets its own simulation and random number generator, up to `ECOSIM_MAX_SESSIONS` (default 8). The town view and the island view use one connection per town. One schema in `backend/policy_schema.py` defines every policy lever, and the frontend, runtime updates, and the LLM government all go through it. Policy changes apply at the next tick boundary. LLM calls run outside the tick loop. EcoSim rejects invalid proposals before they reach the simulation. It records each decision with its evidence, accepted and rejected changes, latency, and provider.
 
 | Part | Where |
 |---|---|
@@ -129,6 +143,7 @@ Each WebSocket connection gets its own simulation and random number generator, u
 | Storage and migrations | `backend/data/` |
 | LLM government | `backend/tools/llm/` |
 | Town view | `frontend-react/src/next/` |
+| Island view | `frontend-react/src/island/` |
 | Forecasting | `policy_forecasting/` |
 | AWS batch runner | `ops/aws-runner/` |
 
@@ -183,7 +198,8 @@ Forecasting tests use their own pins: `pip install -r policy_forecasting/require
 - [docs/SIMULATION.md](docs/SIMULATION.md): tick lifecycle, agents, markets, banking, LLM government
 - [docs/TECHNICAL.md](docs/TECHNICAL.md): entry points, APIs, storage, file layout
 - [docs/WEBSOCKET_PROTOCOL.md](docs/WEBSOCKET_PROTOCOL.md): commands, replies, and tick frames
-- [docs/FRONTEND.md](docs/FRONTEND.md): town Run screen structure, data flow and checks
+- [docs/FRONTEND.md](docs/FRONTEND.md): town Run screen and island view structure, data flow and checks
+- [docs/ISLAND.md](docs/ISLAND.md): the island view's town data, live towns and land plan
 - [docs/DATA_STORAGE_ARCHITECTURE.md](docs/DATA_STORAGE_ARCHITECTURE.md): warehouse tables and write cadence
 - [docs/DESIGN_DECISIONS.md](docs/DESIGN_DECISIONS.md): tradeoffs
 - [docs/MODEL_SCOPE.md](docs/MODEL_SCOPE.md): what the model can and cannot support

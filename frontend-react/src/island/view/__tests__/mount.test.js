@@ -1,0 +1,148 @@
+import { readFileSync } from 'node:fs'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+
+// A painter that takes everything and draws nothing, so the whole view can run without a screen.
+const lost = vi.fn()
+const answers = {
+  getExtension: () => ({ loseContext: lost }),
+  getProgramParameter: () => 1,
+  getShaderParameter: () => 1,
+  getActiveUniform: () => ({ name: 'uVP', type: 0, size: 1 }),
+  checkFramebufferStatus: () => 'FRAMEBUFFER_COMPLETE',
+  getShaderInfoLog: () => '',
+  getProgramInfoLog: () => '',
+  measureText: (s) => ({ width: String(s).length * 8 }),
+  getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+}
+const painter = (canvas) =>
+  new Proxy(
+    { canvas },
+    {
+      get: (o, k) =>
+        k in o
+          ? o[k]
+          : (answers[k] ?? (typeof k === 'string' && /^[A-Z0-9_]+$/.test(k) ? k : () => ({ addColorStop() {} }))),
+      set: (o, k, v) => ((o[k] = v), true),
+    },
+  )
+
+let frames, listeners, observers, now
+const step = async (n) => {
+  for (let i = 0; i < n; i++) {
+    now += 16
+    const L = [...frames.values()]
+    frames.clear()
+    L.forEach((fn) => fn(now))
+    await new Promise((r) => setTimeout(r, 0))
+  }
+}
+// Draws until the water has lifted.
+const settled = (host) =>
+  vi.waitFor(
+    async () => {
+      await step(5)
+      expect(host.querySelector('.island.waiting')).toBeNull()
+    },
+    { timeout: 40_000, interval: 5 },
+  )
+
+beforeEach(() => {
+  let id = 0
+  frames = new Map()
+  listeners = 0
+  observers = 0
+  now = 1000
+  vi.stubGlobal('matchMedia', () => ({ matches: true }))
+  vi.stubGlobal('requestAnimationFrame', (fn) => (frames.set(++id, fn), id))
+  vi.stubGlobal('cancelAnimationFrame', (i) => frames.delete(i))
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {
+        observers++
+      }
+      disconnect() {
+        observers--
+      }
+    },
+  )
+  vi.stubGlobal(
+    'Path2D',
+    class {
+      moveTo() {}
+      lineTo() {}
+      rect() {}
+      closePath() {}
+      bezierCurveTo() {}
+    },
+  )
+  vi.stubGlobal('fetch', async (url) => ({
+    ok: true,
+    json: async () => JSON.parse(readFileSync(`public${url}`, 'utf8')),
+  }))
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function () {
+    return (this.painter_ ||= painter(this))
+  })
+  const add = window.addEventListener
+  vi.spyOn(window, 'addEventListener').mockImplementation(function (type, fn, o) {
+    listeners++
+    o?.signal?.addEventListener('abort', () => listeners--)
+    return add.call(window, type, fn, o)
+  })
+  lost.mockClear()
+})
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  location.hash = ''
+  document.body.innerHTML = ''
+})
+
+describe('mountIsland', () => {
+  test('opens a place, looks into it, and leaves nothing running when it closes', async () => {
+    const { mountIsland } = await import('../mount.js'),
+      { eco } = await import('../kit.js'),
+      host = document.body.appendChild(document.createElement('div')),
+      onReady = vi.fn()
+    location.hash = '#salt'
+    const m = mountIsland(host, { onReady })
+    expect(host.querySelector('.water')).not.toBeNull()
+    await settled(host)
+    expect(onReady).toHaveBeenCalledTimes(1)
+    expect(host.querySelector('#h1').textContent).toContain('Saltmere')
+
+    const id = 'salt',
+      t = m.towns.get(id),
+      shop = t.firms.find((f) => f.k === 'Food' && !f.z.includes('x') && f.from_ === 0)
+    for (const z of [{ town: 1 }, { f: shop }, { h: t.hh[3] }, { home: 2 }, { hall: 1 }, { beach: 1 }, { care: 1 }]) {
+      eco.dig({ ...z, id })
+      await step(3)
+      expect(host.querySelector('#sheet').classList.contains('on')).toBe(true)
+      host.querySelector('.shead .x').click()
+    }
+
+    // more people, chosen with the button in the corner
+    host.querySelector('#many').click()
+    const more = [...host.querySelectorAll('#sizes button')].find((b) => +b.dataset.n > t.hh.length)
+    expect(() => more.onclick()).not.toThrow()
+    expect(host.querySelector('#many b').textContent).toBe((+more.dataset.n).toLocaleString('en-US'))
+
+    m.dispose()
+    expect(host.children).toHaveLength(0)
+    expect(lost).toHaveBeenCalledTimes(1)
+    expect([frames.size, listeners, observers]).toEqual([0, 0, 0])
+  }, 60_000)
+
+  test('survives being opened twice in a row, as React does while developing', async () => {
+    const { mountIsland } = await import('../mount.js'),
+      host = document.body.appendChild(document.createElement('div'))
+    location.hash = '#salt'
+    mountIsland(host).dispose()
+    const m = mountIsland(host)
+    await settled(host)
+    expect(host.querySelectorAll('.island')).toHaveLength(1)
+    expect(host.querySelector('#h1').textContent).toContain('Saltmere')
+    m.dispose()
+    expect([frames.size, listeners, observers]).toEqual([0, 0, 0])
+  }, 60_000)
+})
