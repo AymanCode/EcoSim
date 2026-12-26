@@ -4,6 +4,12 @@ Notable changes and decisions for EcoSim, newest first. The project does not use
 
 ## Unreleased
 
+### 2026-12-26 - Why a resident's savings changed
+
+I put the reason next to the number on a resident's card: how much their savings changed, over which weeks and the main
+source or cost. Tap it for every kind of money that came in and went out, from the savings before to the savings after.
+If one shop of theirs paid them, you can open it and come back.
+
 ### 2026-12-26 - Following a household's money and the town crew
 
 I added where each household's money came from and went to the `PEOPLE` message, for the weeks since the last one. I

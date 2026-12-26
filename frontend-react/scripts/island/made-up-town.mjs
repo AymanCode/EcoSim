@@ -32,6 +32,8 @@ const PINNED_MAX = 8
 const NOWHERE = -1
 
 const COUNTS = ['hired', 'laidOff', 'careDenied', 'careCompleted', 'firmsOpened', 'firmsClosed', 'loanDefaults', 'policyChanges', 'shocks', 'regime', 'detailed', 'dropped']
+// Where a household's money comes from and goes, as in PEOPLE.flows.
+const MONEY = ['paid', 'hall', 'share', 'own', 'pool', 'once', 'shop', 'rent', 'care', 'bank']
 const HISTORIES = ['gdp', 'unemployment', 'wage', 'medianWage', 'happiness', 'health', 'govProfit', 'govDebt', 'firmCount', 'netWorth', 'gini', 'top10Share', 'bottom50Share']
 
 // SETUP's payment fields, with the server's defaults.
@@ -290,6 +292,7 @@ export class MadeUpTown {
   // ---- one week
 
   step() {
+    if (!this.tick || this.peopleDue()) this.countMoney()
     this.tick += 1
     this.counts = Object.fromEntries(COUNTS.map(name => [name, 0]))
     this.news = []
@@ -500,7 +503,9 @@ export class MadeUpTown {
     const surplus = r.surplus_distribution === 'on' && this.townHall > 60 * n ? 4 : 0
     const foodPrice = this.priceCap.Food
     for (let i = 0; i < n; i += 1) {
+      const moved = this.moved
       let money = this.savings[i] + this.gift
+      moved.once[i] += this.gift
       let net = 0
       if (this.firm[i]) {
         const tax = this.pay[i] * r.wage_tax_rate
@@ -512,11 +517,14 @@ export class MadeUpTown {
       const support = (this.firm[i] ? 0 : (this.able[i] ? 0 : 9) + BENEFIT[r.benefit_level]) + welcome + surplus
       flow.support += support
       money += net + support
+      moved.paid[i] += net
+      moved.hall[i] += support
 
       const card = cards > 0 && this.savings[i] <= this.poorLine ? (cards -= 1, grant) : 0
       const plate = (9.5 + 0.11 * net + 5 * Math.min(1, money / 700)) * (0.85 + 0.3 * this.rnd(40, i)) * this.index * (0.5 + 0.5 * foodPrice)
       const fromPocket = Math.min(Math.max(0, plate - 0.4 * card), Math.max(0, money * 0.6))
       money -= fromPocket
+      moved.shop[i] -= fromPocket
       this.food[i] = fromPocket + card
       flow.food += this.food[i]
 
@@ -529,6 +537,7 @@ export class MadeUpTown {
         money -= paid
         const back = Math.min(this.owes[i], Math.max(0, money - 25) * 0.5)
         money -= back
+        moved.rent[i] -= paid + back
         this.owes[i] += due - paid - back
         flow.rent += paid
         flow.back += back
@@ -550,10 +559,12 @@ export class MadeUpTown {
 
       const fun = Math.min(money * 0.5, (0.12 * net * Math.min(1, money / 250) + 0.014 * money) * (0.7 + 0.6 * this.rnd(44, i)))
       money -= fun
+      moved.shop[i] -= fun
       flow.services += fun
       this.savings[i] = money
 
       money = this.careFor(i, money, carePrice, flow)
+      moved.care[i] += money - this.savings[i]
       this.savings[i] = money
       const homeless = !this.owns[i] && this.landlord[i] < 0
       const goal = 0.3 + (this.firm[i] ? 0.2 : this.able[i] ? -0.08 : 0.1) + 0.045 * Math.log10(1 + money) + 0.25 * (this.health[i] - 0.5)
@@ -894,7 +905,19 @@ export class MadeUpTown {
       health: whole(each(i => 100 * this.health[i]), Uint8Array, 100),
       home: Uint8Array.from(each(i => (this.owns[i] ? 2 : this.landlord[i] > 0 ? 0 : 1) + (owes[i] ? 4 : 0))),
     }
-    return { type: 'PEOPLE', tick: this.tick, count: n, columns: Object.fromEntries(Object.entries(columns).map(([name, values]) => [name, toBase64(values)])) }
+    const pack = all => Object.fromEntries(Object.entries(all).map(([name, values]) => [name, toBase64(values)]))
+    // Help that reaches every fifth household counts as payouts from the oldest shop that is not the town's.
+    const shop = this.firms.find(firm => !firm.baseline && (firm.sector === 'Food' || firm.sector === 'Services'))
+    const money = Object.fromEntries(MONEY.map(name => [name, Int32Array.from(this.moved[name], Math.round)]))
+    if (shop) for (let i = 2; i < n; i += 5) (money.share[i] = money.hall[i]), (money.hall[i] = 0)
+    const flows = { from: this.movedFrom, columns: pack({ ...money, firm: Uint32Array.from(money.share, paid => (paid ? shop.id : 0)) }) }
+    return { type: 'PEOPLE', tick: this.tick, count: n, columns: pack(columns), flows }
+  }
+
+  // Starts adding up everyone's money again, from next week.
+  countMoney() {
+    this.moved = Object.fromEntries(MONEY.map(name => [name, new Float64Array(this.n)]))
+    this.movedFrom = this.tick + 1
   }
 }
 
