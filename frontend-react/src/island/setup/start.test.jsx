@@ -5,7 +5,8 @@ import { setupConfigs } from '../../next/live/plan.js'
 import { policyProblems } from '../../next/policyRules.js'
 import StartButton from './StartButton.jsx'
 import StartTown from './StartTown.jsx'
-import { IDEAS, NAMES, NAME_MAX, initSetup, pickName, planOf, policyOf, ruleOf, sameRules, setupReducer, sizesFor, tagOf, troubleOf } from './town.js'
+import { ART_SIZES, nearestArt } from './art.js'
+import { IDEAS, NAMES, NAME_MAX, initSetup, pickName, planOf, policyOf, ruleOf, sameRules, setupReducer, tagOf, troubleOf } from './town.js'
 
 const fixed = () => 0
 const run = (...actions) => actions.reduce(setupReducer, initSetup(fixed))
@@ -53,11 +54,26 @@ describe('the plan', () => {
   })
 
   test('the biggest size is what the server holds for one town or two', () => {
-    expect(sizesFor(1).map(size => size.n)).toEqual([100, 1000, 2500, 10000])
-    expect(sizesFor(2).map(size => size.n)).toEqual([100, 1000, 2500, 5000])
+    expect(ART_SIZES).toEqual([100, 1000, 2500, 5000, 10000])
     const city = run({ type: 'households', value: 10000 }, { type: 'add', random: fixed })
     expect(city.households).toBe(5000)
     expect(setupReducer(city, { type: 'remove', index: 1 }).households).toBe(10000)
+  })
+
+  test.each([[3, 100], [100, 100], [1379, 1000], [2331, 2500], [4999, 5000], [5000, 5000], [5001, 5000], [9999, 10000]])(
+    'only the artwork rounds %i households to %i', (value, art) => {
+      const single = run({ type: 'households', value })
+      expect(nearestArt(value)).toBe(art)
+      expect(planOf(single).households).toBe(value)
+      const pair = setupReducer(single, { type: 'add', random: fixed })
+      const configs = setupConfigs(planOf(pair), {})
+      expect(configs.map(c => c.num_households)).toEqual([Math.min(5000, value), Math.min(5000, value)])
+      expect(setupReducer(pair, { type: 'remove', index: 1 }).households).toBe(value)
+    })
+
+  test('an invalid count cannot make a start plan', () => {
+    for (const value of [0, 1, 2, '', '1e3', -1, 3.5, 10001]) expect(planOf(run({ type: 'households', value }))).toBeNull()
+    expect(planOf(run({ type: 'add' }, { type: 'households', value: 5001 }))).toBeNull()
   })
 
   test('removing the first town keeps the second as it was', () => {
@@ -110,6 +126,9 @@ test('every problem says what happened and what to do, in the words of the run t
 
 describe('the screen', () => {
   const press = name => fireEvent.click(screen.getByRole('button', { name }))
+  const exact = () => screen.getByRole('textbox', { name: 'Exact households' })
+  const slider = () => screen.getByRole('slider', { name: 'Households' })
+  const edit = (field, value) => fireEvent.change(field, { target: { value: String(value) } })
   beforeEach(() => vi.useFakeTimers())
   afterEach(() => vi.useRealTimers())
 
@@ -117,7 +136,7 @@ describe('the screen', () => {
     const onStart = vi.fn()
     render(<StartTown onStart={onStart} random={fixed} />)
     press('No taxes')
-    press(/2,500/)
+    edit(slider(), 2500)
     press('10 years')
     fireEvent.change(screen.getByLabelText('Name of town 1'), { target: { value: 'Oak' } })
     press('Start Oak')
@@ -147,8 +166,8 @@ describe('the screen', () => {
     fireEvent.blur(field)
     press(/second town/)
     expect(screen.getByLabelText('Shared seed').value).toBe('0')
-    press('People')
-    press(/100 Village/)
+    press('Households')
+    edit(exact(), 100)
     press('Years')
     press('2 years')
     press('Start both towns')
@@ -157,6 +176,98 @@ describe('the screen', () => {
     for (const config of configs) {
       expect(config).toMatchObject({ num_households: 100, seed: 0, horizon_ticks: 104, payment_sequence: 'income_first', enable_llm_government: false })
     }
+  })
+
+  test('the slider and exact edit share every integer down to zero, but a town needs three', () => {
+    const onStart = vi.fn()
+    render(<StartTown onStart={onStart} random={fixed} />)
+    expect(slider()).toMatchObject({ min: '0', max: '10000', step: '1', value: '1000' })
+    expect(exact().inputMode).toBe('numeric')
+    for (const value of ['0', '1', '2']) {
+      edit(slider(), value)
+      expect(exact().value).toBe(value)
+      expect(screen.getByText(/at least 3 households/)).toBeTruthy()
+      expect(screen.getByRole('button', { name: 'Start Brightwater' }).disabled).toBe(true)
+      fireEvent.keyDown(exact(), { key: 'Enter' })
+      press('Start Brightwater')
+    }
+    for (const value of ['', '-1', '3.5', '1e3', '10001']) {
+      edit(exact(), value)
+      fireEvent.blur(exact())
+      expect(exact().value).toBe(value)
+      expect(exact().getAttribute('aria-invalid')).toBe('true')
+      press('Start Brightwater')
+    }
+    expect(onStart).not.toHaveBeenCalled()
+    edit(exact(), 3)
+    expect(slider().value).toBe('3')
+    press('Start Brightwater')
+    expect(onStart.mock.calls[0][0].households).toBe(3)
+  })
+
+  test('comparison explains a reduced size and preserves an intentional edit through removal', () => {
+    const onStart = vi.fn()
+    render(<StartTown onStart={onStart} random={fixed} />)
+    edit(exact(), 8391)
+    press('Years')
+    press(/second town/)
+    expect(slider()).toMatchObject({ max: '5000', value: '5000' })
+    expect(screen.getByText(/Reduced from 8,391 to 5,000 each/)).toBeTruthy()
+    press('Remove Brightwater')
+    expect(exact().value).toBe('8391')
+    expect(screen.getByText(/Restored your original 8,391/)).toBeTruthy()
+    press(/second town/)
+    edit(exact(), 5001)
+    expect(screen.getByRole('button', { name: 'Start both towns' }).disabled).toBe(true)
+    edit(exact(), 1379)
+    expect(slider().value).toBe('1379')
+    press('Start both towns')
+    expect(setupConfigs(onStart.mock.calls[0][0], {}).map(config => config.num_households)).toEqual([1379, 1379])
+    fireEvent.click(screen.getAllByRole('button', { name: /^Remove / })[0])
+    expect(slider()).toMatchObject({ max: '10000', value: '1379' })
+  })
+
+  test('editing directly from either island targets that town and returns focus to its own control', () => {
+    const onStart = vi.fn()
+    render(<StartTown onStart={onStart} random={fixed} />)
+    press(/second town/)
+    const controls = screen.getAllByRole('button', { name: /^Edit policy for / })
+    expect(controls).toHaveLength(2)
+    controls.forEach((button, i) => {
+      fireEvent.click(button)
+      edit(screen.getByLabelText('Tax on paychecks'), i + 1)
+      press('Done')
+      expect(document.activeElement).toBe(button)
+    })
+    press('Start both towns')
+    expect(setupConfigs(onStart.mock.calls[0][0], {}).map(c => c.initial_policy.wage_tax_rate)).toEqual([0.05, 0.1])
+  })
+
+  test('the policy summary follows the selected town, its custom edits and reset', () => {
+    const onStart = vi.fn()
+    const { container } = render(<StartTown onStart={onStart} random={fixed} />)
+    const summary = () => container.querySelector('.st-policy dl').textContent
+    expect(summary()).toBe('Minimum wage$36 a weekTax on pay15%Jobless pay$30 a week')
+    press('Custom policy')
+    edit(screen.getByLabelText('Tax on paychecks'), 5)
+    press('Done')
+    expect(summary()).toContain('Tax on pay25%')
+    press(/second town/)
+    expect(summary()).toContain('Tax on pay15%')
+    press('Minimum wage $50')
+    press('Custom policy')
+    edit(screen.getByLabelText('Tax on paychecks'), 0)
+    press('Done')
+    expect(summary()).toContain('Minimum wage$50 a week')
+    expect(summary()).toContain('Tax on pay0%')
+    press('Set the rules of Brightwater')
+    expect(summary()).toContain('Tax on pay25%')
+    press('Usual rules')
+    expect(summary()).toContain('Tax on pay15%')
+    press('Start both towns')
+    expect(setupConfigs(onStart.mock.calls[0][0], {}).map(config => config.initial_policy)).toEqual([
+      {}, { wage_tax_rate: 0, minimum_wage_policy: 'high' },
+    ])
   })
 
   test('a mistyped seed cannot silently launch a different town', () => {
@@ -204,13 +315,13 @@ describe('the screen', () => {
   test('picking the rules by hand opens the rules, and Escape comes back', () => {
     const onClose = vi.fn()
     const { container } = render(<StartTown onStart={() => {}} onClose={onClose} random={fixed} />)
-    press('Pick them yourself')
+    press('Custom policy')
     expect(container.querySelector('.start-town.board')).toBeTruthy()
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Done' }))
     expect(within(container.querySelector('.st-board')).getAllByRole('tab')).toHaveLength(4)
     fireEvent.keyDown(container.querySelector('.start-town'), { key: 'Escape' })
     expect(container.querySelector('.start-town.board')).toBeNull()
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Pick them yourself' }))
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Custom policy' }))
     expect(onClose).not.toHaveBeenCalled()
   })
 

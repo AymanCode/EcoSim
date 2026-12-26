@@ -1,0 +1,161 @@
+/* This row is part of the measured dock. The picture and all its hit
+   targets end above it, even while the time bar changes size. */
+.island #explore {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) 48px;
+  gap: 3px;
+  max-width: 456px;
+  margin: 0 auto 6px;
+  line-height: 1.15;
+}
+.island:has(#sheet.on) #explore {
+  display: none;
+}
+.island #explore button {
+  display: grid;
+  place-content: center;
+  min-height: 52px;
+  border-radius: 4px;
+  background: var(--fill);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 1px #84bdbc;
+  transition: scale .14s var(--ease), background-color .14s;
+}
+.island #explore button:disabled {
+  opacity: .6;
+  cursor: default;
+}
+.island #explore button:first-child {
+  border-radius: 12px 4px 4px 12px;
+}
+.island #explore button:last-child {
+  border-radius: 4px 12px 12px 4px;
+}
+.island #explore button:last-child svg {
+  rotate: 180deg;
+}
+.island #explore button:not(#explore-action) span {
+  display: none;
+}
+.island #labels [data-featured] b:not(.own) {
+  color: #93ecce;
+}
+.island.rush #labels [data-featured].map-link:not(:focus-visible) {
+  outline: 2px solid #93ecce;
+  outline-offset: 1px;
+}
+.island #say .trends {
+  display: none;
+}
+@media (min-width: 720px) {
+  .island #say .trends {
+    display: inline;
+    font: 650 17px/1.12 var(--f), sans-serif;
+    white-space: nowrap;
+  }
+  .island:not(.rush) #say #more {
+    display: flex;
+    gap: 4px;
+    width: auto;
+    margin: 0 0 0 auto;
+    padding: 0 10px 0 14px;
+    background: var(--fill);
+    color: var(--ink);
+    border-radius: var(--r);
+    box-shadow: inset 0 0 0 1px #84bdbc;
+  }
+  .island:not(.rush) #say p { padding-right: 12px; }
+  .island #say .trends + svg { color: var(--acc); }
+}
+.island #explore #explore-action {
+  padding: 4px 6px;
+  color: #072e33;
+  background: #93ecce;
+  box-shadow: inset 0 -2px #55bca7;
+  outline-color: #072e33;
+}
+.island #explore-title,
+.island #explore-result {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.island #explore-title {
+  font: 680 19px/1.12 var(--tf), sans-serif;
+  letter-spacing: -.015em;
+}
+.island #explore-result {
+  font-size: 15px;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+}
+@media (hover: hover) {
+  .island #explore button:hover {
+    background: #276577;
+  }
+  .island #explore #explore-action:hover {
+    background: #b0f7dc;
+  }
+}
+@media (max-width: 374px), (max-height: 660px) {
+  .island #explore {
+    grid-template-columns: 44px minmax(0, 1fr) 44px;
+    margin-bottom: 3px;
+  }
+  .island #explore button { min-height: 46px; }
+  .island #explore-title { font-size: 17px; }
+  .island #explore-result { font-size: 14px; }
+}
+@media (min-width: 720px) {
+  .island #explore {
+    grid-template-columns: minmax(148px, 1fr) minmax(0, 2fr) minmax(148px, 1fr);
+    gap: 5px;
+    max-width: 844px;
+  }
+  .island #explore button {
+    min-height: 66px;
+  }
+  .island #explore button:not(#explore-action) {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 6px 10px;
+  }
+  .island #explore button:not(#explore-action) span {
+    display: block;
+    min-width: 0;
+    text-align: left;
+    color: var(--soft);
+  }
+  .island #explore button:last-child span {
+    text-align: right;
+  }
+  .island #explore button b {
+    display: block;
+    color: var(--ink);
+    font: 600 19px/1.2 var(--tf), sans-serif;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+  }
+  .island #explore svg { flex: none; }
+  .island #explore-title { font-size: 24px; }
+  .island #explore-result { font-size: 18px; }
+}
+@media (min-width: 1180px) {
+  .island[data-v='place'] #dock:not(.side):has(#explore:not([hidden])) {
+    display: grid;
+    grid-template-columns: minmax(600px, 52%) 1fr;
+    column-gap: 24px;
+  }
+  .island[data-v='place'] #explore {
+    margin: 0 0 6px;
+  }
+  .island[data-v='place'] #dock > :is(#key, #ask, #tb, nav) {
+    grid-column: 1 / -1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .island #explore button { transition: none; }
+}

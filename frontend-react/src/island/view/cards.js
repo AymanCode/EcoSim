@@ -5,7 +5,6 @@ import {
   P,
   RM,
   avg,
-  busiest,
   clock,
   doing,
   el,
@@ -15,20 +14,22 @@ import {
   grow,
   money,
   route,
-  SETTLED,
   stepF,
   stepOf,
   when,
   yearWeek,
 } from './core.js'
 import { FID, T, towns } from './towns.js'
-import { hasNoHome, howMany, isGone, lasted, lastHere, lively, series, version, who, worksIn } from './readings.js'
+import { hasNoHome, howMany, isGone, lasted, lastHere, series, version, who, worksIn } from './readings.js'
 import { frame, onClose } from './lease.js'
 import { Folk } from './folk.js'
 import { GONE, LOOKING, NOT_WORKING, UNABLE } from '../codes.js'
+import { browseCard, rememberCardFocus } from './browse.js'
 import { Graph } from './graph.js'
 import {
   HEALTH,
+  HEALTH_COLORS,
+  HEALTH_LABELS,
   SICK,
   TRADES,
   alive,
@@ -41,6 +42,7 @@ import {
   householdValue,
   saved,
   sel,
+  selectCard,
   sells,
   sheet,
   show,
@@ -53,7 +55,6 @@ import {
 } from './kit.js'
 import { Hall } from './hall.js'
 import { Isle } from './isle.js'
-import { PLACES, need } from './recorded.js'
 
 export let Cards = null
 export const bootCards = () => (Cards = build())
@@ -152,8 +153,9 @@ const build = () => {
         )
         .join(
           '',
-        )}</div><canvas class="his" style="height:${Graph.tall(short())}px"></canvas></div><p class="cap"></p><div class="duo">${PLAY}<button class="go in"></button><button class="go nx">Someone else</button></div>`,
+        )}</div><canvas class="his" style="height:${Graph.tall(short())}px"></canvas></div><p class="cap"></p><div class="duo">${PLAY}<button class="go in"></button></div>`,
     )
+    const browse = browseCard(sel, selectCard)
     const B = $$('.who b', sheet),
       S4 = $$('.who span', sheet)[3],
       sub = $('.dn_', sheet),
@@ -176,6 +178,7 @@ const build = () => {
         v = hp(h, k),
         sv = left ? h.c[k] : saved(h, t)
       tick()
+      browse()
       const now2 = stamp(id, now_)
       if (seen_ !== now2) {
         seen_ = now2
@@ -189,7 +192,12 @@ const build = () => {
           : story(h, id, t) + (owe ? ` Owes ${money(owe)} in rent.` : '')
       }
       const paid = h.J[k] < NOT_WORKING,
-        W = [money(sv), v ? HEALTH[v] : 'Too ill', moodWord(m), paid ? money(h.pay[k]) : 'No job']
+        W = [money(sv), left ? 'Left' : v ? HEALTH[v] : 'Too ill', moodWord(m), paid ? money(h.pay[k]) : 'No job']
+      if (B[1].dataset.health !== String(left ? -1 : v)) {
+        B[1].dataset.health = left ? -1 : v
+        B[1].style.color = left ? '' : HEALTH_COLORS[v]
+        B[1].title = left ? 'Left town' : HEALTH_LABELS[v]
+      }
       if (S4.hidden === paid) S4.hidden = !paid
       W.forEach((w, i) => {
         if (B[i].textContent !== w) B[i].textContent = w
@@ -200,7 +208,7 @@ const build = () => {
         cap.innerHTML = `Under fixed rules: <b>${money(saved(other, t))}</b>, ${w2 ? (f2 ? 'in work' : 'no job') + (w2 === 1 ? ', poorly' : '') : 'too ill to work'}`
       } else if (cap.textContent !== tale) cap.textContent = tale
       Graph.person(g, h, id, t, short())
-      Graph.spoken(cv_, t, `${W[0]} saved, health ${W[1]}, mood ${W[2]}, ${paid ? W[3] + ' a week' : 'no job'}`)
+      Graph.spoken(cv_, t, `${W[0]} saved, health ${left ? 'last recorded as ' : ''}${HEALTH_LABELS[v]}, mood ${W[2]}, ${paid ? W[3] + ' a week' : 'no job'}`)
       bi.textContent = app.inside ? 'Back outside' : 'See their home'
       bi.disabled = (left || h.noHome(k)) && !app.inside
     }
@@ -208,13 +216,6 @@ const build = () => {
     bi.onclick = () => {
       app.enter(!app.inside)
       upd()
-    }
-    $('.nx', sheet).onclick = () => {
-      const L = T(id).recorded ? busiest(id) : lively(id),
-        i = L.indexOf(h.i)
-      page.sel = { h: T(id).hh[L[(i + 1) % L.length]], id }
-      app.select?.()
-      person()
     }
   }
   const split_ = (id) => id.startsWith('L_') && id !== 'L_fixed' && route.v === 'leaders'
@@ -398,12 +399,13 @@ const build = () => {
       // it opened or closed while its card was open: the same card, at the same place, with what there is to say now
       const again = state !== null,
         down = sheet.scrollTop,
-        held = again && $('.pl', sheet) === document.activeElement
+        restoreFocus = again && rememberCardFocus()
       state = open
       frame_(
         f.n,
         `${open ? tabs_(V, pick_()) : ''}<p class="cut"><b></b><span></span>${PLAY}</p>${plot()}${S ? '<div class="flow"><p></p><div><canvas></canvas><div></div><time></time></div></div>' : ''}${open ? '' : '<div class="fate"></div>'}<p class="cap"></p><div class="crew"></div>`,
       )
+      const browse = browseCard(sel, selectCard)
       switch_(null, (v) => (view_ = v))
       const sub = $('.dn_', sheet),
         B = $('.cut b', sheet),
@@ -452,6 +454,7 @@ const build = () => {
           end = lastDay(f)
         }
         if (on !== state) return build(on)
+        browse()
         tick()
         const key = on ? pick_() : S ? 'sales' : 'staff',
           v = V[key]
@@ -531,13 +534,13 @@ const build = () => {
       upd()
       if (!again) return
       sheet.scrollTop = down
-      if (held) $('.pl', sheet).focus()
+      restoreFocus?.()
       if (!RM) $('.fate', sheet)?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260 })
     }
     build(alive(f, stepOf(clock.t)))
   }
 
-  // the whole town, one thing at a time, with the same week in the other places under it
+  // The selected town, one measure at a time.
   let town_ = 'jobs'
   const month = (id, key) => series(id, (k) => avg(id, key, weekOf(k)))
   const TOWN = {
@@ -580,30 +583,17 @@ const build = () => {
   }
   function town() {
     const { id } = sel,
-      mine = PLACES.some((p) => p.id === id) ? [] : [{ id, name: P(id).name }],
-      ROWS = [...mine, ...PLACES],
-      name = (p) => (T(id).recorded ? p.name : esc(p.name)),
       S = {}
     frame_(
       `How ${P(id).name} is doing`,
-      `${tabs_(TOWN, town_)}<p class="cut"><b></b><span></span>${PLAY}</p>${plot()}<p class="cap"></p><div class="cmp${mine.length ? ' named' : ''}">${ROWS.map((p) => `<div class="${p.id === id ? 'me' : ''}"><span>${name(p)}</span><i><s></s></i><b></b></div>`).join('')}</div>`,
+      `${tabs_(TOWN, town_)}<p class="cut"><b></b><span></span>${PLAY}</p><canvas class="his town-history"></canvas>`,
     )
-    // the other places come with their files; each fills its row as it arrives
-    for (const p of PLACES)
-      if (!T(p.id))
-        need(p.id).then(
-          () => sel?.town && sel.id === id && upd?.(),
-          () => {},
-        )
     switch_(null, (v) => (town_ = v))
     const B = $('.cut b', sheet),
       X = $('.cut span', sheet),
       cv_ = $('.his', sheet),
       g = fit(cv_),
-      tick = reel(),
-      cap = $('.cap', sheet),
-      list = $('.cmp', sheet),
-      rows = [...list.children]
+      tick = reel()
     g.canPeek = true
     Graph.hands(cv_, g, `${P(id).name}, week by week`)
     page.upd = () => {
@@ -612,35 +602,13 @@ const build = () => {
         s = (S[o.w] ||= month(id, o.w))(),
         v = avg(id, o.w, t)
       tick()
-      Graph.line(g, s, t, { ...o, key: town_, id, of: (z) => month(z, o.w)() })
+      Graph.line(g, s, t, { ...o, key: town_ })
       Graph.spoken(cv_, t, o.unit(v))
       B.style.color = o.col
       const a = '' + o.big(v),
         b = o.say(id, t)
       if (B.textContent !== a) B.textContent = a
       if (X.textContent !== b) X.textContent = b
-      // a recorded place has five years; a longer run is set beside the last week it has
-      const end = Math.min(...PLACES.map((p) => T(p.id)?.live ?? Infinity)),
-        early = mine.length > 0 && t < SETTLED,
-        c_ = early
-          ? `Other places join in week ${SETTLED + 1}`
-          : t > end + 1
-            ? `Other places, end of year ${yearWeek(end).y}`
-            : 'Other places, same week'
-      if (cap.textContent !== c_) cap.textContent = c_
-      list.hidden = early
-      if (early) return
-      const L = ROWS.map((p) => (T(p.id) ? avg(p.id, o.w, Math.min(t, T(p.id).live)) : null)),
-        m = Math.max(...L, 1e-6)
-      rows.forEach((n, i) => {
-        const [, bar, val_] = n.children
-        n.classList.toggle('wait', L[i] == null)
-        if (L[i] == null) return
-        const s = o.w === 'mood' || o.w === 'out' ? '' + Math.round(L[i]) : o.unit(L[i])
-        bar.firstChild.style.width = (L[i] / m) * 100 + '%'
-        bar.firstChild.style.background = ROWS[i].id === id ? o.col : ''
-        if (val_.textContent !== s) val_.textContent = s
-      })
     }
     upd()
   }
@@ -788,6 +756,10 @@ const build = () => {
     upd()
   }
   return {
+    pay(id) {
+      town_ = 'pay'
+      dig({ id, town: 1 })
+    },
     open: (z) =>
       z.town
         ? town()

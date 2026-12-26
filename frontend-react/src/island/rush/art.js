@@ -1,7 +1,8 @@
 // Overhead street art. Paint fields, lanes, trees and masonry only when
 // the map or scale changes. Traffic and lights have their own clock.
 import { clamp, ease, lerp, ramp } from '../view/core.js'
-import { disc, mixh, rnd, rr, SICK } from '../view/kit.js'
+import { disc, mixh, rnd, rr } from '../view/kit.js'
+import { HEALTH_COLORS } from '../view/health.js'
 import { mini } from '../view/folk.js'
 
 const C3 = {
@@ -557,14 +558,14 @@ export function paint(p, density, m, w, snow) {
   c.fillRect(-m, -m, p.w + m * 2, p.h + m * 2)
   return o
 }
-const GLOW = ['255,206,120', '255,140,186'].map((col) => {
+const GLOW = ['#ffce78', ...HEALTH_COLORS].map((col) => {
     const o = document.createElement('canvas')
     o.width = o.height = 64
     const c = o.getContext('2d'),
       g = c.createRadialGradient(32, 32, 0, 32, 32, 32)
-    g.addColorStop(0, `rgba(${col},.85)`)
-    g.addColorStop(0.35, `rgba(${col},.34)`)
-    g.addColorStop(1, `rgba(${col},0)`)
+    g.addColorStop(0, col + 'd9')
+    g.addColorStop(0.35, col + '57')
+    g.addColorStop(1, col + '00')
     c.fillStyle = g
     c.fillRect(0, 0, 64, 64)
     return o
@@ -647,11 +648,11 @@ export function shop(c, lot, a, f, col, snow, night) {
   c.globalAlpha = 1
 }
 
-export function traveller(c, a, h, k, z, poor) {
+export function traveller(c, a, h, k, z, health) {
   const x = a.x,
     y = a.y,
     step = a.way ? a.d * 0.42 : 0,
-    coat = poor ? SICK : COATS_[h.id % COATS_.length]
+    coat = health < 2 ? HEALTH_COLORS[health] : COATS_[h.id % COATS_.length]
   if (a.way && a.mode === 2) {
     const l = z * 1.05,
       w = z * 0.58
@@ -710,12 +711,11 @@ export function lights(c, pl, p, lit, S, M) {
         glow(c, l[0], l[1], 27, 0, 0.62 * night)
         disc(c, l[0], l[1], 1.6, `rgba(255,232,180,${0.9 * night})`)
       }
-    for (const { home: hm, h, poor } of lit) {
-      if (!poor && p > 0.94 + rnd(h.i * 9) * 0.1) continue
-      const col = poor ? SICK : '#ffdd92'
+    for (const { home: hm, h, health } of lit) {
+      if (health === 2 && p > 0.94 + rnd(h.i * 9) * 0.1) continue
       c.globalAlpha = night
-      glow(c, hm.x, hm.y + 7, 17, poor ? 1 : 0, 0.6 * night)
-      c.fillStyle = col
+      glow(c, hm.x, hm.y + 7, 17, health + 1, 0.6 * night)
+      c.fillStyle = HEALTH_COLORS[health]
       for (const [a, b] of wins(hm)) c.fillRect(a - 0.4, b - 0.3, 3.4, 2.8)
       c.globalAlpha = 1
     }

@@ -1,9 +1,9 @@
 // The graphs that open with a card. All of them read the same way: years along the bottom, a white line for the moment you are looking at with its date on it, solid before it, faint from there to the newest week, which is the right-hand edge. The big number on the card is the value at the white line, so there is no scale to read.
 import { FIRST, RM, clamp, clock, easeOut, lerp, money, ramp, route, stepF, stepOf, when, yearWeek } from './core.js'
-import { LOOKING, NOT_WORKING, UNABLE } from '../codes.js'
+import { GONE, LOOKING, NOT_WORKING, UNABLE } from '../codes.js'
 import { Planet } from './planet.js'
 import { endOf, lastOf, niceTop, readAt, snug as snug_ } from './scale.js'
-import { SICK, TEMP, app, disc, hp, mixh, moodWord, pair, rr, upd, wide } from './kit.js'
+import { HEALTH_COLORS, SICK, TEMP, app, disc, hp, mixh, moodWord, pair, rr, upd, wide } from './kit.js'
 import { T } from './towns.js'
 
 export let Graph = null
@@ -502,25 +502,25 @@ const build = () => {
       }
       y = y1 + GAP
     }
-    // health: green when well, pink when not
+    // A departure ends the colored trace. The job code, not the score, determines inability to work.
     {
       const y0 = y,
         y1 = y + R[1],
-        well = Array.from({ length: K + 1 }, (_, i) => hp({ J, he }, i) === 2)
+        health = Array.from({ length: K + 1 }, (_, i) => J[i] === GONE ? -1 : hp({ J, he }, i))
       area(he, 100, y0, y1, (L, F, so) => {
-        for (const ok of [true, false]) {
+        for (const [state, color] of HEALTH_COLORS.entries()) {
           c.save()
           const cl = new Path2D()
           for (let i = 0; i <= K; i++)
-            if (well[i] === ok)
+            if (health[i] === state)
               cl.rect(xOf(g, weekAt(i)) - 0.3, y0 - 3, xOf(g, weekAt(i + 1)) - xOf(g, weekAt(i)) + 0.6, y1 - y0 + 4)
           c.clip(cl)
-          shape(g, L, F, ok ? '#8fdcab' : SICK, so, y0, y1)
+          shape(g, L, F, color, so, y0, y1)
           c.restore()
         }
       })
       foot(y1)
-      notes.push(() => say_(he, y0, y1, (i) => ['too ill', 'poorly', 'well'][hp({ J, he }, i)]))
+      notes.push(() => say_(he, y0, y1, (i) => ['too ill', 'poorly', 'well'][health[i]] ?? 'left'))
       y = y1 + GAP
     }
     // mood: cold blue when low, gold when high, the same colours as the weather outside

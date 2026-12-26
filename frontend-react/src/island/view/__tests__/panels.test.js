@@ -101,6 +101,30 @@ afterEach(() => {
 })
 
 describe('cards of a growing town', () => {
+  it('follows the resident to a shop only while it trades at the displayed reading', async () => {
+    await weeks(20)
+    const action = document.querySelector('#explore-action')
+    const lookAt = (t) => {
+      X.clock.t = t
+      X.kit.words(true)
+    }
+    lookAt(7)
+    expect(action).toHaveAccessibleDescription('$36 weekly pay')
+    document.querySelector('[aria-label="Next stop"]').click()
+    expect(action).toHaveAccessibleName('Visit ' + town.firms[1].n)
+    expect(action).toHaveAccessibleDescription('$90 in sales')
+    for (const t of [6, 19]) {
+      lookAt(t)
+      expect(action).toHaveAccessibleName('Visit ' + town.firms[0].n)
+      expect(action).toHaveAccessibleDescription('$200 in sales')
+      lookAt(7)
+      expect(action).toHaveAccessibleName('Visit ' + town.firms[1].n)
+    }
+    action.click()
+    expect(X.kit.sel.f).toBe(town.firms[1])
+    expect(text()).toContain(town.firms[1].n)
+  })
+
   it('shows rent from the selected reading after later weeks arrive and after extension', async () => {
     await weeks(8)
     X.Isle.isl.mine = { n: N, folk: [{ home: 1, i: 4, h: town.hh[4] }] }
@@ -178,14 +202,31 @@ describe('cards of a growing town', () => {
     expect(notesOf(mine, 5)).toEqual({ minimum_wage_policy: 'Starts in week 8' })
     expect(notesOf(mine, 7)).toEqual({ minimum_wage_policy: 'Since week 8' })
   })
-  it('leaves the other places out until they have a true number', async () => {
-    X.kit.dig({ town: 1, id: 'mine' })
+  it('keeps pay and the other five trends local before and after week 14', async () => {
+    const request = vi.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise(() => {}))
+    const action = document.querySelector('#explore-action')
+    document.querySelector('[aria-label="Previous stop"]').click()
     await weeks(12)
-    expect(text()).toContain('Other places join in week 14')
-    expect(card().querySelector('.cmp').hidden).toBe(true)
-    await weeks(16)
-    expect(text()).toContain('Other places, same week')
-    expect(card().querySelector('.cmp').hidden).toBe(false)
+    X.kit.words(true)
+    expect(action).toHaveAccessibleName('Explore pay')
+    action.click()
+    const graph = card().querySelector('.his')
+    expect(card().querySelector('[aria-selected="true"]')).toHaveTextContent('Pay')
+    expect(card().querySelector('.cut b')).toHaveTextContent('$36')
+    for (const to of [12, 16, 14]) {
+      if (to > week) await weeks(to)
+      X.clock.set(to - 1, true)
+      X.kit.words(true)
+      expect(action).toHaveAccessibleName('Explore pay')
+      for (const key of ['jobs', 'pay', 'food', 'rent', 'saved', 'mood']) {
+        tab(key)
+        expect(card().querySelector('.his')).toBe(graph)
+        expect(graph).toHaveAttribute('aria-valuenow', String(to - 1))
+        expect(text()).not.toMatch(/other places|week 14|Halden|Verity/i)
+        expect(card().querySelector('.cmp')).toBeNull()
+      }
+    }
+    expect(request).not.toHaveBeenCalled()
   })
   it('answers every question of the town hall from the first week on', async () => {
     X.kit.dig({ hall: 1, id: 'mine' })
@@ -210,10 +251,89 @@ describe('cards of a growing town', () => {
     expect(text()).toContain('Closed year 1, week 20')
     expect(card().querySelector('.fate').textContent).toContain('4 out of work')
   })
+  it('keeps the same arrow focused when playback closes a shop and rewind opens it again', async () => {
+    await weeks(16)
+    X.kit.dig({ f: town.firms[1], id: 'mine' })
+    const previous = () => card().querySelector('[aria-label="Previous business"]')
+    card().querySelector('.pl').click()
+    card().querySelector('[aria-label="Next business"]').click()
+    previous().click()
+    expect(previous()).toHaveFocus()
+    await weeks(20)
+    expect(card().querySelector('.fate')).toBeTruthy()
+    expect(previous()).toHaveFocus()
+    X.clock.set(15, false)
+    X.kit.upd()
+    expect(card().querySelector('.fate')).toBeNull()
+    expect(previous()).toHaveFocus()
+  })
+  it('focuses Close if playback leaves only the current shop open', async () => {
+    await weeks(16)
+    X.kit.dig({ f: town.firms[0], id: 'mine' })
+    card().querySelector('[aria-label="Next business"]').focus()
+    await weeks(20)
+    expect(card().querySelector('.browse')).not.toBeVisible()
+    expect(card().querySelector('.shead .x')).toHaveFocus()
+  })
+  it('counts only current residents in Health, including on rewind', async () => {
+    await weeks(16)
+    X.kit.page.q = 'health'
+    expect(X.kit.lensSay('mine', 15)).toContain('<b>1</b>of 19 in poor health')
+    expect(X.kit.lensSay('mine', 7)).toContain('<b>1</b>of 20 in poor health')
+  })
+  it('moves away from a closed shop without adding a card and restores choices on rewind', async () => {
+    await weeks(20)
+    X.kit.dig({ f: town.firms[1], id: 'mine' })
+    const next = () => card().querySelector('[aria-label="Next business"]')
+    next().click()
+    expect(X.kit.sel.f).toBe(town.firms[0])
+    expect(card().querySelector('.browse').hidden).toBe(true)
+    expect(card().querySelector('.shead .x')).toHaveFocus()
+    expect(X.kit.eco.trail).toHaveLength(0)
+    X.clock.set(15, false)
+    X.kit.upd()
+    expect(card().querySelector('.browse')).toHaveTextContent('1 of 2')
+    next().click()
+    expect(X.kit.sel.f).toBe(town.firms[1])
+    expect(X.clock.t).toBe(15)
+  })
+  it('skips departed people while preserving a real back destination', async () => {
+    await weeks(12)
+    X.kit.dig({ f: town.firms[0], id: 'mine' })
+    X.kit.dig({ h: town.hh[6], id: 'mine' })
+    card().querySelector('[aria-label="Next resident"]').click()
+    expect(X.kit.sel.h).toBe(town.hh[8])
+    expect(X.kit.eco.trail).toHaveLength(1)
+    card().querySelector('[aria-label="Previous resident"]').click()
+    expect(X.kit.sel.h).toBe(town.hh[6])
+    card().querySelector('.shead .b').click()
+    expect(X.kit.sel.f).toBe(town.firms[0])
+    expect(X.kit.eco.trail).toHaveLength(0)
+  })
+  it('matches the resident health label and chart to the work status, including on rewind', async () => {
+    await weeks(16)
+    const h = town.hh[8]
+    h.he[3] = 49
+    h.he[4] = 50
+    X.kit.dig({ id: 'mine', h })
+    const status = (state) => {
+      const v = card().querySelector('.who [data-health]')
+      expect(v).toHaveAttribute('title', X.kit.HEALTH_LABELS[state])
+      expect(v).toHaveStyle({ color: X.kit.HEALTH_COLORS[state] })
+      expect(card().querySelector('.his').getAttribute('aria-valuetext')).toContain(X.kit.HEALTH_LABELS[state])
+    }
+    status(2)
+    X.clock.set(12, false)
+    X.kit.upd()
+    status(1)
+    X.kit.dig({ id: 'mine', h: town.hh[5] })
+    status(0)
+  })
   it('keeps the numbers of a person who left', async () => {
     await weeks(12)
     X.kit.dig({ h: town.hh[7], id: 'mine' })
     expect(text()).toContain('Left town year 1, week 12')
+    expect(card().querySelector('.who [data-health]')).toHaveAttribute('data-health', '-1')
     expect(text()).toContain('$800')
   })
   it('writes the name of a town as text', () => {

@@ -10,6 +10,7 @@ import {
   count,
   decisionsOf,
   easeOut,
+  el,
   esc,
   folkOf,
   go,
@@ -41,12 +42,14 @@ import {
   dig,
   disc,
   drawAsk,
+  featuredBusiness,
   giant,
   grab,
   headline,
   householdValue,
   hp,
   labels,
+  openFrom,
   lensSay,
   low,
   mHi,
@@ -66,7 +69,7 @@ import {
   sells,
   shows,
   shut,
-  sickN,
+  healthCounts,
   spent,
   stage,
   start,
@@ -78,7 +81,8 @@ import { GX } from './gl.js'
 import { Geo } from '../land/geo.js'
 import { Hall } from './hall.js'
 import { LEADERS, PLACES } from './recorded.js'
-import { LOOKING, NOT_WORKING, UNABLE } from '../codes.js'
+import { GONE, LOOKING, NOT_WORKING, UNABLE } from '../codes.js'
+import { HEALTH_COLORS, healthKey, healthMark, healthSigns, pickHealth } from './health.js'
 import { Land } from './land.js'
 import { People } from './people.js'
 import { Planet } from './planet.js'
@@ -359,11 +363,7 @@ export function bootIsle(onReady) {
           ? s === S
             ? 2
             : 0.82
-          : lens === 'biz'
-            ? s === I.boss
-              ? 1
-              : 0.4
-            : 1
+          : lens === 'biz' && !s.live ? 0.4 : 1
     const pk = [lens, me?.f?.id || '', touched?.id === I.id ? touched.f?.id || '' : ''].join(),
       draw_ = moved || busy || I.pk !== pk
     if (draw_) {
@@ -1096,7 +1096,7 @@ export function bootIsle(onReady) {
     let n = 0,
       s = 0
     for (const p of I.folk)
-      if (p.st === 'lie' && p.size > 0.02) {
+      if (p.st === 'lie' && I.now.J[p.n] === UNABLE && p.size > 0.02) {
         n++
         s += p.i * 7 + (p.size < 1 ? now : 0)
       }
@@ -1106,17 +1106,18 @@ export function bootIsle(onReady) {
     I.shk++
     const B = I.cots.clear(),
       k = { keep: lens === 'health' ? 1 : 0 },
+      quilt = { ...k, e: k.keep ? 1.85 : 0 },
       z = I.p
     for (const p of I.folk)
-      if (p.st === 'lie' && p.size > 0.02) {
+      if (p.st === 'lie' && I.now.J[p.n] === UNABLE && p.size > 0.02) {
         const F = at3([p.x * U, Math.max(0, lands[I.st].height(p.x, p.y)), p.y * U]),
           u = p.size,
           w = z * I.bedK * u
         B.put('box', F, 0, 0.02 * z, 0, 0.5 * w, 0.14 * z * u, 1.14 * w, '#fbf6ec', 0, k)
         B.put('box', F, 0, 0, -0.55 * w, 0.52 * w, 0.34 * z * u, 0.05 * w, '#c9a77a', 0, k)
         B.put('box', F, 0, 0.16 * z, -0.42 * w, 0.34 * w, 0.06 * z * u, 0.2 * w, '#ffffff', 0, k)
-        B.put('box', F, 0, 0.13 * z, 0.2 * w, 0.52 * w, 0.2 * z * u, 0.74 * w, SICK, 0, k)
-        B.put('ball', F, 0, 0.3 * z * u, 0.12 * w, 0.4 * w, 0.17 * z * u, 0.62 * w, SICK, 0, k)
+        B.put('box', F, 0, 0.13 * z, 0.2 * w, 0.52 * w, 0.2 * z * u, 0.74 * w, SICK, 0, quilt)
+        B.put('ball', F, 0, 0.3 * z * u, 0.12 * w, 0.4 * w, 0.17 * z * u, 0.62 * w, SICK, 0, quilt)
         B.put('box', F, 0, 0.3 * z * u, -0.14 * w, 0.5 * w, 0.06 * z * u, 0.1 * w, '#fff3f6', 0, k)
       }
     B.send()
@@ -1338,9 +1339,10 @@ export function bootIsle(onReady) {
     P('box', -0.56, 0.17, -0.22, 0.43, 0.09, 0.77, '#fbf6ec')
     P('box', -0.56, 0.03, -0.6, 0.48, 0.42, 0.05, '#8d6343')
     P('box', -0.56, 0.25, -0.5, 0.3, 0.06, 0.16, '#ffffff')
-    P('box', -0.56, 0.24, 0, 0.45, 0.05, 0.36, v === 2 ? K.tree[0] : SICK)
+    const blanket = h.J[k] === GONE || (v === 2 && !I.health) ? K.tree[0] : HEALTH_COLORS[v]
+    P('box', -0.56, 0.24, 0, 0.45, 0.05, 0.36, blanket)
     P('box', -0.24, 0.03, -0.5, 0.16, 0.24, 0.16, '#a9794f')
-    if (v < 2) {
+    if (v < 2 && h.J[k] !== GONE) {
       P('cyl', -0.26, 0.27, -0.5, 0.05, 0.12, 0.05, '#c94f6d')
       P('cyl', -0.21, 0.27, -0.47, 0.04, 0.08, 0.04, '#f4efe4')
     } else P('box', -0.24, 0.27, -0.5, 0.1, 0.03, 0.12, '#5f7fae', 0.4)
@@ -1526,6 +1528,9 @@ export function bootIsle(onReady) {
     }
     if (z.f) {
       const s = I.by[z.f.id]
+      // A business can move from its old field to a market stall.
+      const stall = !s?.live && Land.stallSpot(I, z.f)
+      if (stall) return box(stall.x, stall.y, 3.2 * h, 0.3 * h, 0.6)
       if (s && (s.live || s.shut)) {
         const w = Math.max(2.5 * h, s.box[2] * 2 * U * 1.5),
           d = s.box[3] * 2 * U
@@ -1540,8 +1545,6 @@ export function bootIsle(onReady) {
           ),
         }
       }
-      const stall = Land.stallSpot(I, z.f)
-      if (stall) return box(stall.x, stall.y, 3.2 * h, 0.3 * h, 0.6)
       if (z.f.k === 'Healthcare') return aim(I, { care: 1 })
       return aim(I, { hall: 1 })
     }
@@ -1794,12 +1797,11 @@ export function bootIsle(onReady) {
     let p
     return () =>
       (p ||= (() => {
-        const g = GX.picture(384, 128),
+        const g = GX.picture(640, 128),
           c = g.c
         ;[
           ['255,214,120', '255,180,70'],
           ['120,176,255', '70,120,230'],
-          ['255,170,205', '240,110,160'],
         ].forEach(([a, b], i) => {
           const x = 64 + i * 128,
             G_ = c.createRadialGradient(x, 64, 0, x, 64, 62)
@@ -1809,11 +1811,13 @@ export function bootIsle(onReady) {
           c.fillStyle = G_
           c.fillRect(i * 128, 0, 128, 128)
         })
+        for (const i of [0, 1, 2]) healthMark(c, i, 64 + (i + 2) * 128, 64, 46)
         g.send()
         return g
       })())
   })()
-  const UVS = [0, 1, 2].map((i) => [(i * 128 + 2) / 384, 2 / 128, (i * 128 + 126) / 384, 126 / 128])
+  const UVS = [0, 1, 2, 3, 4].map((i) => [(i * 128 + 2) / 640, 2 / 128, (i * 128 + 126) / 640, 126 / 128])
+  const healthUV = UVS.slice(2)
   function draw(I, a, k, dt, full) {
     const c = I.c,
       cam = GX.camera(c),
@@ -1882,21 +1886,12 @@ export function bootIsle(onReady) {
           sy = (1 - (V[1] * X + V[5] * Y + V[9] * Z + V[13]) / w) * 0.5 * G.h
         return w > 0 && sx > cl[0] - mx && sx < cl[2] + mx && sy > cl[1] - mx && sy < cl[3] + mx + ph
       }
-    const top = I.boss,
-      keep = !lens
+    I.health = lens === 'health'
+    const keep = !lens || I.health
         ? null
-        : (p) =>
-            lens === 'health'
-              ? hp(p.h, k) < 2
-                ? 1
-                : 0
-              : lens === 'biz'
-                ? top && p.key === 'S' + top.f.id
-                  ? 1
-                  : 0
-                : Math.abs(p.h.m[k] - 50) > 10
-                  ? 1
-                  : 0,
+        : lens === 'biz'
+          ? (p) => Number(p.key?.[0] === 'S')
+          : (p) => Number(Math.abs(p.h.m[k] - 50) > 10),
       star = me?.h ? idx(me.h) : -1
     Crowd.show(I, see, k, { keep, hide: star, lim, hush: 1 - I.hush, cut: I.cutS, u: I.cutU })
     I.crowd.send()
@@ -1936,19 +1931,20 @@ export function bootIsle(onReady) {
     }
     cots(I, lens)
     const M = I.marks.clear()
-    if (lens === 'mood' || lens === 'health')
+    if (I.health && lensA > 0) healthSigns(I, U, healthUV, Math.min(1, lensA * 1.6))
+    else if (I.healthHits) I.healthHits.length = 0
+    if (lens === 'mood')
       for (const p of I.folk) {
         if (p.i >= lim || p.size < 0.05 || p.st === 'in') continue
         const m = p.h.m[k],
-          v = hp(p.h, k),
-          g = lens === 'mood' ? (m >= 60 ? 0 : m < 40 ? 1 : -1) : v < 2 ? 2 : -1
+          g = m >= 60 ? 0 : m < 40 ? 1 : -1
         if (g < 0 || !see(p.x, p.y)) continue
         const gz = I.p * 2.3 * big
         M.put('wall', flat3([p.x * U, p.z + 0.035, p.y * U]), 0, -gz / 2, 0, gz, gz, 1, '', 0, {
           uv: UVS[g],
           e: 1,
           keep: 1,
-          a: Math.min(1, lensA * 1.6) * (lens === 'mood' ? 0.9 : 0.75),
+          a: Math.min(1, lensA * 1.6) * 0.9,
         })
       }
     const ringed =
@@ -1976,7 +1972,7 @@ export function bootIsle(onReady) {
     const U_ = {
         ...P_.paint(L.K, I.mood),
         uWinB: I.winB || [0, 0, 0, 0],
-        uGK: lens === 'biz' && I.boss ? I.boss.slot + 1 : 0,
+        uBusiness: lens === 'biz' ? 1 : 0,
         uFine: 1 + 1.3 * (I.city || 0),
         uTown: I.city ? 1 : 0,
       },
@@ -1986,6 +1982,7 @@ export function bootIsle(onReady) {
         a: a > 0.985 ? 1 : a,
         ground: Land.ground.g,
         lens: lensA,
+        health: I.health,
         clip: c.clip,
         map: I.plan,
         win: I.winB ? I.win : null,
@@ -2121,8 +2118,13 @@ export function bootIsle(onReady) {
       else {
         I.signs ||= createSigns()
         I.signs.begin()
-        const b = I.boss
-        if (b && b.bays.size && (q === 'all' || q === 'biz')) {
+        const featured = q === 'biz' && v === 'place' ? featuredBusiness() : null
+        const b = featured ? I.by[featured.id] : I.boss
+        const stall = featured && !b?.live && Land.stallSpot(I, featured)
+        if (stall) {
+          const [x, y] = cam.px([stall.x * U, stall.h, stall.y * U])
+          name_ = () => plate(c, x, y - 20, featured.n, '#ffd778', '#33240a', show_)
+        } else if (b && b.bays.size && (q === 'all' || q === 'biz')) {
           const p = cam.px(roofTop(I, b))
           if (p[0] > x0 && p[0] < x1) {
             const lo = v === 'compare' ? Math.max(y0, s.y0) + 80 : s.y0 + 52
@@ -2253,7 +2255,7 @@ export function bootIsle(onReady) {
           if (w !== 's' && w !== 'g') continue
           const p = cam.px(roofTop(I, s_)),
             up = w === 'g',
-            y = p[1] + (s_ === I.boss ? 14 : -4),
+            y = p[1] + (s_.f === featuredBusiness() || (v === 'compare' && s_ === I.boss) ? 14 : -4),
             x = p[0],
             z = one_ ? 9 : 7
           c.globalAlpha = show_
@@ -2279,7 +2281,8 @@ export function bootIsle(onReady) {
         if (me.h && inside_) {
           const H = I.homes[I.folk[idx(me.h)].home]
           p = cam.px([H.x * U, Land.height(I, H.x, H.y) + I.p * 1.9, H.y * U])
-          n = hp(me.h, k) ? '' : `${me.h.name} is in the care garden`
+          if (me.h.J[k] === UNABLE)
+            n = I.folk[idx(me.h)].st === 'lie' ? `${me.h.name} is in the care garden` : `${me.h.name} is too ill to work`
         } else if (me.h) {
           const f = I.folk[idx(me.h)]
           if (f.st !== 'in' || f.px) {
@@ -2440,7 +2443,10 @@ export function bootIsle(onReady) {
   }
   const shopsAt = (id, k) => T(id).firms.filter((f) => sells(f) && alive(f, k) && f.sh[k] > 0.002).length,
     topS = (id, t) => Math.round((giant(id, stepOf(t))?.sh[stepOf(t)] || 0) * 100),
-    sick = (id, t) => sickN(id, t).reduce((a, b) => a + b)
+    poorHealthPercent = (id, t) => {
+      const { unable, poorly, here } = healthCounts(id, t)
+      return here ? Math.round((unable + poorly) * 100 / here) : 0
+    }
 
   // ---- what is under a finger: the first thing the eye would meet there, never something hidden behind it
   function shoot(cam, x, y) {
@@ -2571,6 +2577,10 @@ export function bootIsle(onReady) {
           id: split() && z.h ? route.a : I.id,
           ...(split() && z.h ? { h: T(route.a).hh[z.h.i] } : {}),
         })
+      if (q === 'health' && I.healthHits && lensA > 0.15) {
+        const h = pickHealth(I.healthHits, x, y)
+        if (h && h.J[k] !== GONE) return tag({ h, kind: 'person' })
+      }
       let bt = 1e9,
         bz = null
       for (const [lo, hi, z] of solids(I, cam)) {
@@ -2686,6 +2696,8 @@ export function bootIsle(onReady) {
   // Keep building one town at a time. The opaque loading screen already
   // fades away, so only draw the first picture once the whole set is ready.
   let opening = true
+  cv.setAttribute('aria-label', 'Island map. Choose a person, business or town hall.')
+  cv.setAttribute('aria-describedby', 'key')
   start(null, {
     loose: 1,
     tells: 1,
@@ -2835,6 +2847,7 @@ export function bootIsle(onReady) {
               w: W,
               h: wide ? r * 1.62 + 66 : H - 4,
               cls: 'isl',
+              town: l.id,
               hit: v === 'places' ? 'place' : 'leader',
               css: 'text-align:left;display:flex;flex-direction:column;justify-content:flex-start',
               html: `<b${l.own ? ' class="own"' : ''}>${esc(l.name)}</b>` +
@@ -2950,7 +2963,7 @@ export function bootIsle(onReady) {
                     ? 'of 100 have work'
                     : 'of $100 to one shop')
                 : q === 'health'
-                  ? per(id, sick(id, t))
+                  ? poorHealthPercent(id, t)
                   : q === 'mood'
                     ? Math.round(avg(id, 'mood', t))
                     : route.v === 'leaders' && q !== 'biz'
@@ -2989,7 +3002,7 @@ export function bootIsle(onReady) {
         const [a, b] = pair,
           f =
             q === 'health'
-              ? (x) => per(x, sick(x, t))
+              ? (x) => poorHealthPercent(x, t)
               : q === 'mood'
                 ? (x) => Math.round(avg(x, 'mood', t))
                 : (x) => topS(x, t),
@@ -3009,7 +3022,7 @@ export function bootIsle(onReady) {
         if (t < 16) return 'Four copies of one island. Nobody has decided anything yet.'
         const f =
             q === 'health'
-              ? (x) => per(x, sick(x, t))
+              ? (x) => poorHealthPercent(x, t)
               : q === 'mood'
                 ? (x) => Math.round(avg(x, 'mood', t))
                 : (x) => per(x, count(x, t, 'w')),
@@ -3048,19 +3061,21 @@ export function bootIsle(onReady) {
         {
           all: cityNow()
             ? rel() > 2
-              ? i('wn', 'Lit window: has work') + i('ct', 'Pink coat: poor health')
+              ? i('wn', 'Lit window: has work') + i('ct', 'Yellow shawl: poorly but able to work')
               : i('fd', 'Bigger: more sales') + i('wn', 'Lit window: has work')
             : view_.zoom > 2
-              ? i('ct', 'Pink coat: poor health') + i('bd', 'In bed: too ill to work')
+              ? i('ct', 'Yellow shawl: poorly but able to work') + i('bd', 'Red bed: too ill to work')
               : i('fd', 'More sales, more land') + i('sn', 'Snow: mood under 40'),
-          health: i('pk', 'Health under 50') + i('bd', 'In bed: too ill to work'),
-          biz: i('gd', 'Biggest') + i('up', 'Hiring') + i('dn', 'Struggling'),
+          health: healthKey,
+          biz: i('gd', v === 'place' ? 'Selected' : 'Biggest') + i('up', 'Hiring') + i('dn', 'Struggling'),
           mood: i('go', '60 or more') + i('bl', 'Under 40') + i('sn', 'Snow: town under 40'),
           old: i('fd', 'One field, one shop. More sales, more land'),
         }[q] || ''
       )
     },
-    more: () => (route.v === 'place' && !sel ? ['How the town is doing', () => dig({ town: 1, id: route.a })] : null),
+    more: () => route.v === 'place' && !sel
+      ? ['How the town is doing', () => openFrom($('#more'), () => dig({ town: 1, id: route.a }))]
+      : null,
     view() {
       page.q = 'all'
       drawAsk()
@@ -3138,7 +3153,7 @@ export function bootIsle(onReady) {
     },
     held: () => held,
     select() {
-      if (q !== 'all') {
+      if (q === 'old') {
         page.q = 'all'
         drawAsk()
       }
@@ -3169,8 +3184,8 @@ export function bootIsle(onReady) {
         dn = 0
       const bed = [0, 0]
       A.forEach((h, i) => {
-        if (!hp(h, k)) bed[0]++
-        if (!hp(B[i], k)) bed[1]++
+        if (h.J[k] === UNABLE) bed[0]++
+        if (B[i].J[k] === UNABLE) bed[1]++
         const a = h.J[k] < NOT_WORKING,
           b = B[i].J[k] < NOT_WORKING
         if (a && !b) up++
@@ -3401,6 +3416,7 @@ export function bootIsle(onReady) {
     true,
   )
   const dock = $('#dock')
+  $('#more').prepend(el('span', 'trends', 'Town trends'))
   watchSize(dock, () => player.dock(dock.offsetHeight))
   Isle = {
     isl,

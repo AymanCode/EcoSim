@@ -1,7 +1,7 @@
 // People. Everyone keeps the same build, hair, coat and favourite colour for as long as the town lives. The job adds work clothes on top; age, health and mood change how they carry themselves.
-import { LOOKING, NOT_WORKING } from '../codes.js'
+import { GONE, LOOKING, NOT_WORKING } from '../codes.js'
 import { SEC_ } from './everyone.js'
-import { SICK, disc, hp, mixh, rnd, rr } from './kit.js'
+import { HEALTH_COLORS, SICK, disc, hp, mixh, rnd, rr } from './kit.js'
 import { clamp } from './core.js'
 
 export let Folk = null
@@ -169,13 +169,13 @@ const build = () => {
     if (v === 1) {
       poly(
         c,
-        SICK,
+        HEALTH_COLORS[1],
         [-sh - 0.03, -0.72],
         [-0.03, -0.86, sh + 0.045, -0.75],
         [sh + 0.05, -0.55],
         [0, -0.47, -sh - 0.05, -0.53],
       )
-      poly(c, mixh(SICK, '#7a2850', 0.25), [-sh - 0.03, -0.72], [-0.05, -0.8], [-0.06, -0.5], [-sh - 0.05, -0.53])
+      poly(c, mixh(HEALTH_COLORS[1], '#975800', 0.25), [-sh - 0.03, -0.72], [-0.05, -0.8], [-0.06, -0.5], [-sh - 0.05, -0.53])
     }
     const hd = arm(1, L.coat)
     if (v === 1) line(c, [hd[0] + 0.02, hd[1] - 0.02], [hd[0] + 0.1, 0.0], 0.022, '#7a5536')
@@ -343,6 +343,7 @@ const build = () => {
   return {
     look,
     draw(c, x, y, z, h, k, step = 0, still = true, big = z > 70) {
+      if (h.J[k] === GONE) return
       c.save()
       c.translate(x, y)
       c.scale(z, z)

@@ -40,6 +40,7 @@ import {
   yearWeek,
 } from './core.js'
 import { Cards } from './cards.js'
+import { explore } from './explore.js'
 import { FID, T, towns } from './towns.js'
 import { GONE, UNABLE, tickOfStep } from '../codes.js'
 import { Person } from '../live/person.js'
@@ -48,11 +49,15 @@ import { Hall } from './hall.js'
 import { LEADERS, PLACES, need } from './recorded.js'
 import { frame, lease, on, onClose } from './lease.js'
 import { player } from './player.js'
+import { HEALTH_COLORS } from './health.js'
+export { HEALTH_COLORS, HEALTH_LABELS } from './health.js'
 
 const page_ =
   () => `<canvas id="cv"></canvas><div id="labels"></div><header><button id="back" aria-label="Back" hidden>${ICON.back}</button><h1 id="h1"></h1><div id="corner"></div></header>
 <div id="dock"><div id="say"><p></p><button id="more" hidden><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button></div><div id="key"></div><div id="ask" hidden></div><div id="tb"></div><nav aria-label="Main"><a href="#places">Places</a><a href="#compare">Compare</a><a href="#leaders">Leaders</a></nav></div><aside id="sheet"></aside><div id="pick" role="dialog" aria-label="Choose a place"></div>`
 export let cv, labels, dock, sheet, say, ask
+let guide
+export const featuredBusiness = () => guide.business
 const TRADE = {
     f: ['Food', '#ef6f5c'],
     s: ['Services', '#5fa9e6'],
@@ -138,7 +143,9 @@ export function shut() {
   trail.length = 0
   if (was && ran) clock.on = true
   ran = false
-  app.unselect?.()
+  const trigger = opener
+  opener = null
+  app.unselect?.(trigger)
   if (route.v === 'leaders' && route.a) {
     if (was) return Lead.draw()
     sheet.classList.remove('on')
@@ -147,32 +154,35 @@ export function shut() {
   }
   sheet.classList.remove('on')
   dock.classList.remove('side')
+  if (trigger) frame(() => {
+    if (!isOn()) trigger.focus({ preventScroll: true })
+  })
 }
 export const head = (a, b) =>
   `<div class="shead">${trail.length ? `<button class="b" aria-label="Back to the last card">${ICON.back}</button>` : ''}<h2>${a}<small>${b}</small></h2><button class="x" aria-label="Close">${ICON.x}</button></div>`
 
 // Three states of health, the same on every page: 2 well, 1 poorly but able to work, 0 too ill to work.
 export const hp = (h, k) => (h.J[k] === UNABLE || h.J[k] === GONE ? 0 : h.he[k] < 50 ? 1 : 2),
-  SICK = '#f58fb3',
+  SICK = HEALTH_COLORS[0],
   HEALTH = ['Too ill to work', 'Poorly', 'Well']
-export const sickN = (id, t) => {
+export const healthCounts = (id, t) => {
   const { J, E } = T(id).folk
-  let a = 0,
-    b = 0
+  let unable = 0, poorly = 0, here = 0
   eachAt(
     id,
     kOf(id, t),
     (q) => {
-      if (J[q] === UNABLE || J[q] === GONE) a++
-      else if (E[q] < 50) b++
+      if (J[q] === GONE) return
+      here++
+      if (J[q] === UNABLE) unable++
+      else if (E[q] < 50) poorly++
     },
     folkOf(id).length,
   )
-  return [a, b]
+  return { unable, poorly, here }
 }
 // people counted on the page: the ones in the town, times how often they are repeated in a bigger one
-const crowdOf = (id) => folkOf(id),
-  said = (id, n) => Math.round(n * grow(id)).toLocaleString('en-US')
+const said = (id, n) => Math.round(n * grow(id)).toLocaleString('en-US')
 export const sells = (f) => f.k === 'Food' || f.k === 'Services',
   share = (f, k) => (sells(f) ? f.sh[k] : 0),
   spent = (f) => (f.k === 'Food' ? 'on food' : 'on services')
@@ -186,10 +196,16 @@ export const warm = (id, t) => mood01(id, t),
 export const lensSay = (id, t) => {
   const k = stepOf(t)
   if (q === 'health') {
-    const [a, b] = sickN(id, t)
-    return `<b>${said(id, a + b)}</b>of ${said(id, crowdOf(id).length)} in poor health, ${said(id, a)} too ill to work`
+    const { unable, poorly, here } = healthCounts(id, t)
+    return `<b>${said(id, unable + poorly)}</b>of ${said(id, here)} in poor health, ${said(id, unable)} too ill to work`
   }
   if (q === 'biz') {
+    if (route.v === 'place') {
+      const count = T(id).firms.filter((f) => sells(f) && alive(f, k)).length
+      return count
+        ? `<b>${count}</b>${count === 1 ? 'business open' : 'businesses open'} this week`
+        : 'No businesses open this week'
+    }
     const g = giant(id, k)
     return !g
       ? 'No shops yet'
@@ -219,11 +235,11 @@ const lowN = (id, t) => {
 export const headline = (id, t, alt) => {
   const k = stepOf(t),
     g = giant(id, k),
-    [a, b] = sickN(id, t)
+    { unable, poorly, here } = healthCounts(id, t)
   return g && g.sh[k] >= GIANT
     ? `<b>$${Math.round(g.sh[k] * 100)}</b>of every $100 ${spent(g)} goes to ${esc(g.n)}`
-    : a + b >= crowdOf(id).length * 0.35
-      ? `<b>${said(id, a + b)}</b>of ${said(id, crowdOf(id).length)} in poor health`
+    : here && unable + poorly >= here * 0.35
+      ? `<b>${said(id, unable + poorly)}</b>of ${said(id, here)} in poor health`
       : alt
 }
 export const LENS = [
@@ -275,6 +291,14 @@ export const story = (h, id, t) => {
 // Cards remember where you came from: back steps to the previous one with its own view, close goes all the way out.
 const trail = []
 let ran = false
+let opener = null
+export function openFrom(button, open) {
+  open()
+  if (!isOn()) return
+  opener = button
+  sheet.scrollTop = 0
+  $('.shead .x', sheet).focus({ preventScroll: true })
+}
 const card = () => sel && Cards.open(sel)
 export function dig(z) {
   // the weeks that have arrived run ahead of the one on screen: a shop from a later week has nothing to show yet
@@ -285,6 +309,11 @@ export function dig(z) {
     ran = clock.on
     clock.on = false
   }
+  selectCard(z)
+}
+
+// Replacing a detail keeps its original opener, clock and Back destination.
+export function selectCard(z) {
   sel = z
   app.select?.()
   card()
@@ -528,6 +557,7 @@ export function relabel() {
     const n = el(l.go ? 'button' : 'div', l.cls || '', l.html)
     n.style.cssText = `left:${l.x}px;top:${l.y}px;width:${l.w}px;${l.h ? `height:${l.h}px;` : ''}${l.css || ''}`
     if (l.go) n.onclick = l.go
+    if (l.town) n.dataset.town = l.town
     if (l.hit) n.dataset.hit = l.hit
     if (l.aria) n.setAttribute('aria-label', l.aria)
     labels.append(n)
@@ -553,6 +583,7 @@ export function words(force) {
   if (!force && key === _w) return
   _w = key
   const t = clock.t
+  guide.update()
   $$('[data-n]', labels).forEach((n) => {
     const [k, id] = n.dataset.n.split(':')
     if (k === 'share') return app.share(n, id)
@@ -589,6 +620,7 @@ export const swap = (i) => ({
 
 function view() {
   const v = route.v
+  opener = null
   settle(labels)
   sel = null
   upd = null
@@ -610,6 +642,7 @@ function view() {
   drawAsk()
   if (v === 'leaders' && route.a) Lead.open()
   app.view?.()
+  guide.view()
   app.corner && ($('#corner').innerHTML = app.corner(clock.t) || '')
   relabel()
   mark()
@@ -674,7 +707,10 @@ function pointers() {
     }
     const { kind, ...z } = best
     if (sel && same(sel, z)) return
-    dig(z)
+    if (sel?.id === z.id && ((sel.h && z.h) || (sel.f && z.f))) {
+      selectCard(z)
+      sheet.scrollTop = 0
+    } else dig(z)
   }
   cv.addEventListener('pointerup', up)
   cv.addEventListener('pointercancel', up)
@@ -840,7 +876,7 @@ export const page = {
   },
 }
 // Puts the page in place and starts from nothing.
-export function bootKit() {
+export function bootKit(exploration = {}) {
   root.insertAdjacentHTML('afterbegin', page_())
   cv = $('#cv')
   labels = $('#labels')
@@ -848,9 +884,10 @@ export function bootKit() {
   sheet = $('#sheet')
   say = $('#say p')
   ask = $('#ask')
+  guide = explore(exploration)
   G = fit(cv)
   wide = innerWidth >= 900
-  app = sel = upd = tb = grab = _w = null
+  app = sel = upd = tb = grab = _w = opener = null
   head_ = ''
   if (!clock.ids.length) pair = ['halden', 'verity']
   q = ''

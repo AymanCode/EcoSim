@@ -15,7 +15,7 @@ export const IDEAS = [
   { id: 'jobs', label: 'Town hall jobs', rule: 'Town hall hires people', tag: 'We are hiring', changes: { public_works: 'on' } },
   { id: 'limits', label: 'Price limits', rule: 'Limits on prices and rent', tag: 'Food and rent held down', changes: { price_stabilization_target: 'food', price_stabilization_level: 'strict', rent_stabilization_level: 'strict' } },
   { id: 'loans', label: 'Shop loans', rule: 'Loans for failing shops', tag: '$25,000 for shop loans', changes: { bailout_policy: 'all', bailout_target: 'none', bailout_budget: 25000 } },
-  { id: 'own', label: 'Pick them yourself', rule: '', tag: '', changes: {} },
+  { id: 'own', label: 'Custom policy', rule: '', tag: '', changes: {} },
 ]
 export const ideaOf = id => IDEAS.find(idea => idea.id === id)
 
@@ -34,16 +34,10 @@ export function pickName(taken = [], random = Math.random) {
   return free[Math.floor(random() * free.length)] ?? NAMES[0]
 }
 
-// Four sizes to choose from. The biggest is what the server holds for this many towns.
-const SIZE_WORDS = ['Village', 'Town', 'Big town', 'City']
-export function sizesFor(townCount) {
-  return [100, 1000, 2500, householdCap(townCount)].map((n, i) => ({ n, word: SIZE_WORDS[i] }))
-}
-function fitSize(households, townCount) {
-  const cap = householdCap(townCount)
-  if (households > cap) return cap
-  return sizesFor(townCount).some(size => size.n === households) ? households : cap
-}
+// The slider can reach zero. SETUP requires at least three households per town.
+export const MIN_HOUSEHOLDS = 3
+export const canStartSize = ({ households, towns }) =>
+  Number.isInteger(households) && households >= MIN_HOUSEHOLDS && households <= householdCap(towns.length)
 
 export const policyOf = idea => ({ ...DEFAULT_POLICY, ...ideaOf(idea).changes })
 const newTown = (idea, taken, random) => ({ name: pickName(taken, random), idea, policy: policyOf(idea) })
@@ -70,14 +64,23 @@ export function setupReducer(state, action) {
       const [first] = state.towns
       // One town keeps the usual rules, so the difference has one cause.
       const town = newTown(first.idea === 'usual' ? 'wage' : 'usual', [first.name], action.random)
-      return { ...state, towns: [first, town], on: 1, households: fitSize(state.households, 2) }
+      const adjust = canStartSize(state) && state.households > householdCap(2)
+      return {
+        ...state, towns: [first, town], on: 1,
+        households: adjust ? householdCap(2) : state.households,
+        soloSize: adjust ? state.households : null,
+      }
     }
     case 'remove': {
       if (state.towns.length < 2) return state
-      return { ...state, towns: state.towns.filter((_, i) => i !== action.index), on: 0, households: fitSize(state.households, 1) }
+      return {
+        ...state, towns: state.towns.filter((_, i) => i !== action.index), on: 0,
+        households: state.soloSize ?? state.households,
+      }
     }
     case 'households':
-      return { ...state, households: fitSize(action.value, state.towns.length) }
+      // Retain malformed drafts verbatim so a failed edit cannot launch the old size.
+      return { ...state, households: /^\d{1,5}$/.test(action.value) ? Number(action.value) : action.value, soloSize: null }
     case 'years':
       return YEARS.includes(action.value) ? { ...state, years: action.value } : state
     case 'seed':
@@ -109,6 +112,7 @@ export function sameRules([a, b]) {
 
 // Empty names get a fresh one, and two towns never share a name.
 export function planOf(state, random = Math.random) {
+  if (!canStartSize(state)) return null
   const used = []
   const towns = state.towns.map((town, i) => {
     let name = town.name.trim()
@@ -124,7 +128,7 @@ export function planOf(state, random = Math.random) {
 const SAME = { dropped: 'lost', crashed: 'lost', setup: 'failed' }
 const TROUBLE = {
   unreachable: { title: 'The server is not running', fix: 'Start it, then try again.' },
-  full: { title: 'The server is full', fix: 'Pick fewer people, or wait a few minutes and try again.' },
+  full: { title: 'The server is full', fix: 'Pick fewer households, or wait a few minutes and try again.' },
   lost: { title: 'The connection was lost', fix: 'Check your internet, then start again.' },
   failed: { title: 'The town could not start', fix: 'Try again, or change its rules.' },
 }
