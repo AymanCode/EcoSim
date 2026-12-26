@@ -29,14 +29,30 @@
   display: block;
   font-weight: 600;
 }
-.island .cmp.named div {
-  grid-template-columns: minmax(98px, 34%) 1fr 58px;
+.island .town-history {
+  height: 132px;
 }
-.island .cmp span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+@media (max-width: 899px) and (max-height: 739px) {
+  .island .town-history {
+    height: 98px;
+  }
 }
-.island .cmp .wait {
-  visibility: hidden;
+@media (min-width: 900px) {
+  .island #sheet:has(> .town-history) {
+    display: flex;
+    flex-direction: column;
+  }
+  .island #sheet:has(> .town-history) .tabs {
+    justify-content: space-between;
+  }
+  .island #sheet:has(> .town-history) .tabs button {
+    padding-inline: 8px;
+  }
+  .island #sheet:has(> .town-history) .cut {
+    min-height: 67px;
+  }
+  .island .town-history {
+    flex: 1 0 190px;
+    min-height: 0;
+  }
 }

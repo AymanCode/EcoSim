@@ -202,14 +202,31 @@ describe('cards of a growing town', () => {
     expect(notesOf(mine, 5)).toEqual({ minimum_wage_policy: 'Starts in week 8' })
     expect(notesOf(mine, 7)).toEqual({ minimum_wage_policy: 'Since week 8' })
   })
-  it('leaves the other places out until they have a true number', async () => {
-    X.kit.dig({ town: 1, id: 'mine' })
+  it('keeps pay and the other five trends local before and after week 14', async () => {
+    const request = vi.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise(() => {}))
+    const action = document.querySelector('#explore-action')
+    document.querySelector('[aria-label="Previous stop"]').click()
     await weeks(12)
-    expect(text()).toContain('Other places join in week 14')
-    expect(card().querySelector('.cmp').hidden).toBe(true)
-    await weeks(16)
-    expect(text()).toContain('Other places, same week')
-    expect(card().querySelector('.cmp').hidden).toBe(false)
+    X.kit.words(true)
+    expect(action).toHaveAccessibleName('Explore pay')
+    action.click()
+    const graph = card().querySelector('.his')
+    expect(card().querySelector('[aria-selected="true"]')).toHaveTextContent('Pay')
+    expect(card().querySelector('.cut b')).toHaveTextContent('$36')
+    for (const to of [12, 16, 14]) {
+      if (to > week) await weeks(to)
+      X.clock.set(to - 1, true)
+      X.kit.words(true)
+      expect(action).toHaveAccessibleName('Explore pay')
+      for (const key of ['jobs', 'pay', 'food', 'rent', 'saved', 'mood']) {
+        tab(key)
+        expect(card().querySelector('.his')).toBe(graph)
+        expect(graph).toHaveAttribute('aria-valuenow', String(to - 1))
+        expect(text()).not.toMatch(/other places|week 14|Halden|Verity/i)
+        expect(card().querySelector('.cmp')).toBeNull()
+      }
+    }
+    expect(request).not.toHaveBeenCalled()
   })
   it('answers every question of the town hall from the first week on', async () => {
     X.kit.dig({ hall: 1, id: 'mine' })

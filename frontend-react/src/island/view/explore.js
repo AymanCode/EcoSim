@@ -1,10 +1,11 @@
 // A single way into both maps. Keep the choice across drawings, but resolve
 // its subject from the displayed reading, never from the end of a run.
 import { GONE, NOT_WORKING } from '../codes.js'
-import { $, ICON, SETTLED, avg, clock, decisionsOf, el, go, grow, kOf, money, route, size, wk } from './core.js'
+import { Cards } from './cards.js'
+import { $, ICON, avg, clock, decisionsOf, el, go, grow, kOf, money, route, size, wk } from './core.js'
 import { Hall } from './hall.js'
 import { businesses, neighbors } from './browse.js'
-import { alive, dig, dock, labels, openFrom, q, sel, sells, sheet, shows } from './kit.js'
+import { alive, dig, dock, labels, openFrom, q, sel, sells, shows } from './kit.js'
 import { isYours } from './readings.js'
 import { T } from './towns.js'
 import './explore.css'
@@ -58,12 +59,9 @@ function stops(id) {
     },
   }, {
     key: 'pay',
-    title: !town.recorded && t < SETTLED ? 'See pay' : 'Compare pay',
+    title: 'Explore pay',
     result: typical(id, t),
-    open() {
-      dig({ id, town: 1 })
-      $('.tabs [data-v="pay"]', sheet).click()
-    },
+    open: () => Cards.pay(id),
   })
   return options
 }

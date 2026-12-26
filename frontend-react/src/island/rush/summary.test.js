@@ -86,11 +86,18 @@ it('opens the six town graphs separately from Follow, then returns to the scrubb
   graph.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))
   paint()
   const week = scrubbed - 4
-  for (const tab of tabs) {
+  const at = (key) => avg('halden', key, week)
+  const expected = [
+    String(Math.round(at('out'))), money(at('pay')), '$' + at('pf').toFixed(2),
+    '$' + at('ph').toFixed(2), money(at('mid')), String(Math.round(at('mood'))),
+  ]
+  for (const [i, tab] of tabs.entries()) {
     tab.click()
     expect(tab).toHaveAttribute('aria-selected', 'true')
     expect(graph).toHaveAttribute('aria-valuenow', String(Math.floor(week)))
-    expect($('.cmp .me b').textContent).toBe($('.cut b').textContent)
+    expect($('.cut b').textContent).toBe(expected[i])
+    expect($('#sheet')).not.toHaveTextContent(/Other places|Verity|Quillmoor|Brackwater|Saltmere/)
+    expect($('#sheet .cmp')).toBeNull()
   }
   expect($('.cut b')).toHaveTextContent(String(Math.round(avg('halden', 'mood', week))))
   $('#sheet .x').click()
@@ -105,6 +112,19 @@ it('opens the six town graphs separately from Follow, then returns to the scrubb
   expect(eco.sel.h).toBeTruthy()
 })
 
+it('shows the requested pair in Compare and just the chosen town after entering it', () => {
+  location.hash = '#compare-quill-salt'
+  paint()
+  expect($$('#labels .switch-town').map((b) => b.textContent)).toEqual(['Quillmoor', 'Saltmere'])
+  $('#labels [aria-label="Explore Saltmere"]').click()
+  paint()
+  report().click()
+  paint()
+  expect($('#sheet.on h2')).toHaveTextContent('How Saltmere is doing')
+  expect($('#sheet .his')).toHaveAccessibleName('Saltmere, week by week')
+  expect($('#sheet')).not.toHaveTextContent(/Quillmoor|Verity|Brackwater|Halden|Other places/)
+})
+
 it('keeps the report available without a commuter', () => {
   towns.get('halden').folk.J.fill(NOT_WORKING)
   towns.grew('halden')
@@ -112,7 +132,7 @@ it('keeps the report available without a commuter', () => {
   expect($('#more')).toHaveAttribute('hidden')
   expect(report()).toHaveTextContent('0 in work out of 1,000')
   report().click()
-  expect($('#sheet.on .cmp .me')).toHaveTextContent('Halden')
+  expect($('#sheet.on .his')).toHaveAccessibleName('Halden, week by week')
   expect(eco.trail).toHaveLength(0)
 })
 
@@ -145,7 +165,7 @@ it('opens the resident, trading shop, town rules and matching pay graph from the
   expect($('#sheet.on [data-v="leader"]')).toHaveAttribute('aria-selected', 'true')
   close()
   next.click()
-  expect(action).toHaveAccessibleName('Compare pay')
+  expect(action).toHaveAccessibleName('Explore pay')
   action.click()
   expect($('#sheet.on [data-v="pay"]')).toHaveAttribute('aria-selected', 'true')
   expect($('#sheet .cut b')).toHaveTextContent(money(avg('halden', 'pay', 156)))
