@@ -708,6 +708,9 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .island #sheet,
+  .island #sheet.on {
+    transition: none;
+  }
   .island #ask > i,
   .island .lev .bar i {
     transition-duration: 0.01s;
