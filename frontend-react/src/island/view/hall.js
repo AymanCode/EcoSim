@@ -13,6 +13,7 @@ import {
   el,
   esc,
   fit,
+  folkOf,
   grow,
   lerp,
   money,
@@ -691,8 +692,8 @@ const build = (panelOnly) => {
         was = w
         const g = T(id).g
         put_(week, `Across town · Week ${w + 1}`)
-        put_(A, num(g.hired[w]))
-        put_(B, num(g.laid[w]))
+        put_(A, num(g.hired[w] * grow(id)))
+        put_(B, num(g.laid[w] * grow(id)))
         bars(C, g, w, T(id).recorded ? FIRST - 2 : 1)
         const L = news(id, w)
         put_(
@@ -816,7 +817,7 @@ const build = (panelOnly) => {
         E.push({
           k: 'close',
           t: t - 1,
-          s: `<b>${esc(n)}</b> closed${v ? `, ${num(v)} ${v === 1 ? 'job' : 'jobs'} gone` : ''}`,
+          s: `<b>${esc(n)}</b> closed${v ? `, ${num(v * grow(id))} ${Math.round(v * grow(id)) === 1 ? 'job' : 'jobs'} gone` : ''}`,
           go: shop(z),
           i: 9,
         })
@@ -850,7 +851,8 @@ const build = (panelOnly) => {
     const entries = E.sort((a, b) => b.i - a.i || b.t - a.t)
       .slice(0, 6)
       .sort((a, b) => (a.w ? 1 : 0) - (b.w ? 1 : 0) || b.t - a.t)
-    const loss = newsLoss(T(id), w)
+    const town = T(id)
+    const loss = grow(id) === 1 && folkOf(id).length === town.hh.length ? newsLoss(town, w) : null
     if (loss) {
       const { firm, from, to, before, after } = loss
       entries.unshift({
@@ -1408,7 +1410,7 @@ const build = (panelOnly) => {
       for (const [z, d, w, change] of L) {
         if (n > 4) break
         const q = cam.px([z.bx * U, Land.height(I, z.bx, z.by) + 1.4 * I.hs, z.by * U]),
-          t = w || `${d > 0 ? '+' : '−'}${num(Math.abs(d))} jobs · weeks ${change.from}–${change.to}`
+          t = w || `${d > 0 ? '+' : '−'}${num(Math.abs(d) * grow(I.id))} jobs · weeks ${change.from}–${change.to}`
         c.font = '600 16px "Figtree Variable"'
         const half = c.measureText(t).width / 2 + 10
         if (hi - lo < 2 * half + 12 || q[1] < top + 34 || q[1] > bottom) continue

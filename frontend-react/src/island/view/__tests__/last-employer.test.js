@@ -106,6 +106,31 @@ test('Escape restores the replacement jobless button in the street map corner', 
   expect(corner.firstChild).toHaveFocus()
 })
 
+test('News preserves scaled totals without attaching a real loss to a sample or repeated crowd', async () => {
+  const { bootHall } = await import('../hall.js')
+  const hall = bootHall(true)
+  Object.assign(core.route, { v: 'place', a: id })
+  town.recorded = true
+  core.clock.t = 15
+  town.g.hired[15] = 1
+  town.g.laid[15] = 2
+  town.ev = [[16, 'close', 'South Garage', 1]]
+  town.firms[0].st[3] = 4
+  town.firms[0].st[4] = 2
+  hall.to('news')
+  for (const size of [40, 2, 4]) {
+    core.setSize(size)
+    kit.dig({ id, hall: 1 })
+    const scale = size === 40 ? 10 : 1
+    expect(find('.pair b')).toHaveTextContent(String(scale))
+    expect(find('.pair p:nth-child(2) b')).toHaveTextContent(String(2 * scale))
+    expect(find('.news')).toHaveTextContent(scale === 10 ? '10 jobs gone' : '1 job gone')
+    expect(Boolean(find('.news [data-job-staff]'))).toBe(size === 4)
+    kit.shut()
+  }
+  core.setSize(0)
+})
+
 test('Back restores the focused News row and its scroll container, even for repeated firm IDs', async () => {
   const { bootHall } = await import('../hall.js')
   const hall = bootHall(true)
