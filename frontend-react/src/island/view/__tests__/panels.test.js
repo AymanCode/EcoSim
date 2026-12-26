@@ -178,6 +178,14 @@ describe('cards of a growing town', () => {
     expect(notesOf(mine, 5)).toEqual({ minimum_wage_policy: 'Starts in week 8' })
     expect(notesOf(mine, 7)).toEqual({ minimum_wage_policy: 'Since week 8' })
   })
+  it('updates the spoken chart value when switching from Jobs to Pay while paused', () => {
+    X.kit.dig({ town: 1, id: 'mine' })
+    const chart = card().querySelector('canvas[role="slider"]')
+    expect(chart.getAttribute('aria-valuetext')).toBe('year 1, week 1. 0 of 100')
+    tab('pay')
+    expect(card().querySelector('.cut b').textContent).toBe('$36')
+    expect(chart.getAttribute('aria-valuetext')).toBe('year 1, week 1. $36')
+  })
   it('leaves the other places out until they have a true number', async () => {
     X.kit.dig({ town: 1, id: 'mine' })
     await weeks(12)

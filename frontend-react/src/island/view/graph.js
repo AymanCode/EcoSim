@@ -747,8 +747,9 @@ const build = () => {
   }
   const spoken = (cv_, t, s) => {
     const w = Math.floor(t)
-    if (cv_.w_ === w + '|' + Math.floor(clock.live)) return
-    cv_.w_ = w + '|' + Math.floor(clock.live)
+    const key = `${w}|${Math.floor(clock.live)}|${s}`
+    if (cv_.w_ === key) return
+    cv_.w_ = key
     cv_.setAttribute('aria-valuemax', Math.floor(clock.live))
     cv_.setAttribute('aria-valuenow', w)
     cv_.setAttribute('aria-valuetext', `${when(t)}. ${s}`)
