@@ -598,6 +598,12 @@ function view() {
   $('#back').hidden = !(v === 'place' || (v === 'leaders' && route.a))
   $('header').style.visibility = heading() ? '' : 'hidden'
   root.dataset.v = v + (route.a && v === 'leaders' ? '1' : '')
+  const classic = $('#classic')
+  if (classic) {
+    // Keep this page (and its server connection) alive while visiting Classic.
+    classic.target = player.mine().length ? '_blank' : '_self'
+    classic.title = classic.target === '_blank' ? 'Open Classic in a new tab and keep this town' : 'Open the classic dashboard'
+  }
   drawAsk()
   if (v === 'leaders' && route.a) Lead.open()
   app.view?.()
@@ -735,14 +741,17 @@ export function start(ready, a) {
   app = a
   tb = timebar($('#tb'))
   $('#back').onclick = () => go(route.v === 'leaders' ? 'leaders' : 'places')
-  clock.t = clock.live
+  // Changing the drawing keeps the current week, even when looking back.
+  const resume = clock.ids.length ? clock.on : null
+  if (resume === null) clock.t = clock.live
   pointers()
   const first = () => {
-    if (!RM && route.v === 'places') clock.on = true
+    if (resume !== null) clock.on = resume
+    else if (!RM && route.v === 'places') clock.on = true
     run()
     ready?.()
   }
-  on(window, 'hashchange', () => arrive())
+  on(window, 'hashchange', () => arrive(seen_ ? undefined : first))
   on(window, 'resize', () => {
     G = fit(cv)
     wide = innerWidth >= 900
@@ -837,7 +846,7 @@ export function bootKit() {
   wide = innerWidth >= 900
   app = sel = upd = tb = grab = _w = null
   head_ = ''
-  pair = ['halden', 'verity']
+  if (!clock.ids.length) pair = ['halden', 'verity']
   q = ''
   hits = []
   now = going = 0

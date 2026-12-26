@@ -85,11 +85,12 @@ import { Planet } from './planet.js'
 import { Record } from './record.js'
 import { Solid } from './solid.js'
 import { createSigns } from './signs.js'
-import { on, watchSize } from './lease.js'
+import { on, onClose, watchSize } from './lease.js'
 import { player } from './player.js'
 
 export let Isle = null
 export function bootIsle(onReady) {
+  onClose(() => { Isle = null })
   // Each place is an island, cut in two by a river. The north bank is every dollar spent on food, the south bank every dollar spent on services. A shop's land is its share of its bank.
   // Everyone in the recording is here: one small person for each. Touch a shop and its roof lifts off, touch a person and you walk with them.
   const { U, lands, HALL, CARE, CR, PIER } = Land,

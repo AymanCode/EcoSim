@@ -257,18 +257,77 @@
   border-radius: 1px;
 }
 .island nav {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  display: flex;
+  align-items: center;
   height: 46px;
-  max-width: 480px;
 }
 .island nav a {
+  height: 100%;
+  flex: 1 0 auto;
+  max-width: 140px;
   display: grid;
   place-items: center;
   text-decoration: none;
   color: var(--ink);
   font-size: 16px;
   position: relative;
+}
+.island .maps {
+  margin-left: auto;
+  display: flex;
+  flex: none;
+  background: var(--deep);
+  border-radius: var(--r);
+  box-shadow: inset 0 0 0 1px var(--line);
+  font-weight: 600;
+}
+.island .maps button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 44px;
+  min-width: 44px;
+  padding: 0 14px;
+  border-radius: var(--r);
+  color: var(--soft);
+  transition: background-color .18s, color .18s;
+}
+.island .maps svg {
+  width: 20px;
+  height: 20px;
+  margin-right: 6px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+}
+.island .maps span {
+  margin-left: .24em;
+}
+.island .maps button[aria-pressed="true"] {
+  background: var(--fill);
+  color: var(--acc);
+  box-shadow: inset 0 0 0 1px #77c8c4;
+}
+@media (hover: hover) {
+  .island .maps button[aria-pressed="false"]:hover {
+    color: var(--ink);
+    background: var(--panel);
+  }
+}
+@media (max-width: 720px) {
+  .island .maps span { display: none; }
+  .island .maps button { padding: 0 9px; }
+}
+@media (max-width: 479px), (min-width: 900px) and (max-width: 1140px) {
+  .island .maps svg, .island .maps span { display: none; }
+  .island .maps button { padding: 0 6px; font-size: 15px; }
+  .island nav a { font-size: 15px; }
+  .island nav { margin-left: -8px; }
+}
+@media (max-width: 359px) {
+  .island nav { margin-inline: -10px; }
+  .island nav a { font-size: 14px; }
 }
 .island nav a[aria-current='page'] {
   color: var(--acc);

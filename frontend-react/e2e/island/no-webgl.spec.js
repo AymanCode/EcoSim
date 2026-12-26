@@ -10,15 +10,18 @@ for (const [width, height] of [[390, 844], [1280, 800]]) {
     await page.goto('/?view=island#halden')
     const here = page.url()
     expect(await page.evaluate(() => document.createElement('canvas').getContext('webgl2') === null)).toBe(true)
+    const island = page.getByRole('link', { name: 'Open the island in 2D' })
     const demo = page.getByRole('link', { name: 'Watch the 2D demo' })
     const run = page.getByRole('link', { name: 'Set up a 2D run' })
     await expect(demo).toHaveAccessibleDescription(/sample towns, separate from the island/)
     await expect(run).toHaveAccessibleDescription(/running EcoSim server/)
     await expect(page.locator('canvas, button')).toHaveCount(0)
-    for (const link of [demo, run]) {
+    for (const link of [island, demo, run]) {
       await expect(link).toBeInViewport({ ratio: 1 })
       expect((await link.boundingBox()).height).toBeGreaterThanOrEqual(44)
     }
+    await page.keyboard.press('Tab')
+    await expect(island).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(demo).toBeFocused()
     await page.keyboard.press('Enter')

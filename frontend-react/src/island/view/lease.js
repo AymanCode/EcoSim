@@ -31,11 +31,16 @@ export const later = (fn, ms) => {
   return id
 }
 export const frame = (fn) => {
-  const { frames, signal } = lease
+  const { frames, signal, onError } = lease
   if (signal.aborted) return 0
   const id = requestAnimationFrame((t) => {
     frames.delete(id)
-    fn(t)
+    try {
+      fn(t)
+    } catch (error) {
+      if (!onError) throw error
+      onError(error)
+    }
   })
   frames.add(id)
   return id

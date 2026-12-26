@@ -1350,6 +1350,7 @@
   text-decoration: none;
 }
 .island .no-gl a.own-run {
+  margin-top: 16px;
   background: var(--dock);
   color: var(--ink);
 }
@@ -1409,6 +1410,15 @@
   bottom: 24%;
   font-size: 17px;
   color: var(--soft);
+  text-align: center;
+}
+.island.waiting .water a {
+  display: block;
+  pointer-events: auto;
+  margin-top: 8px;
+  color: var(--acc);
+  padding: 12px;
+  font-weight: 600;
 }
 @keyframes island-swell {
   from {
@@ -1435,8 +1445,12 @@
 .island.waiting #labels {
   opacity: 0;
   pointer-events: none;
+  visibility: hidden;
 }
 @media (prefers-reduced-motion: reduce) {
+  .island .maps button, .island .water, .island #dock, .island header, .island #labels {
+    transition: none;
+  }
   .island .water path {
     animation: none;
   }
