@@ -602,6 +602,21 @@
   .island #labels .isl span {
     font-size: 17px;
   }
+  .island #labels .isl .town-policy,
+  .island #labels .isl .town-policy + span {
+    width: max-content;
+    max-width: 20vw;
+    line-height: 1.05;
+  }
+  .island #labels .isl .town-policy {
+    font-size: 15px;
+    font-weight: 500;
+  }
+  .island #labels .ch + .town-policy {
+    margin-top: 3px;
+    font-weight: 500;
+    color: var(--ink);
+  }
   .island #labels .isl u {
     font-size: 25px;
   }

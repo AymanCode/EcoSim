@@ -56,6 +56,16 @@
   gap: 8px;
   font-size: 20px;
   font-weight: 650;
+  flex-wrap: wrap;
+  align-content: center;
+  row-gap: 0;
+  line-height: 1.05;
+}
+.island.rush #labels .switch-town .town-policy {
+  flex-basis: 100%;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--ink);
 }
 .island.rush .switch-town svg {
   color: var(--acc);
