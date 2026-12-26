@@ -26,6 +26,7 @@ import { Folk } from './folk.js'
 import { GONE, LOOKING, NOT_WORKING, UNABLE } from '../codes.js'
 import { browseCard, rememberCardFocus } from './browse.js'
 import { comparison, joblessRule, lastEmployer, matchedResident } from './resident.js'
+import { waitingLoss } from './staffing.js'
 import { Graph } from './graph.js'
 import {
   HEALTH,
@@ -82,9 +83,8 @@ const build = () => {
     many_ = (id, n) => Math.round(n * grow(id)),
     weekOf = (k) => Math.max(0, k * 4 - 1),
     dated = (k) => when(weekOf(k)),
-    lastDay = (f) => {
-      let k = -1
-      for (let i = 0; i < f.z.length; i++) if (f.z[i] !== 'x') k = f.from_ + i
+    lastDay = (f, k) => {
+      while (k >= f.from_ && f.z[k - f.from_] === 'x') k--
       return k
     },
     months = (n) =>
@@ -278,7 +278,7 @@ const build = () => {
     cents = (v) => '$' + (v >= 100 ? Math.round(v) : v.toFixed(2)),
     count_ = (v) => Math.round(v).toLocaleString('en-US'),
     kinds = (f) => (f.k === 'Food' ? 'food shop' : 'service shop')
-  function views(f, id) {
+  function views(f, id, trace) {
     const S = sells(f),
       m_ = grow(id),
       near_ = T(id).firms.filter((z) => z !== f && z.k === f.k),
@@ -329,13 +329,14 @@ const build = () => {
         return `in the bank. ${Math.abs(p) < 0.5 ? 'Broke even' : `${p > 0 ? 'Made' : 'Lost'} ${money(Math.abs(p))}`} last week`
       },
     }
+    const employees = (k) => trace ? staff(f, k) : many_(id, staff(f, k))
     V.staff = {
       n: 'Staff',
-      s: series(id, (k) => many_(id, staff(f, k)))(),
+      s: series(id, employees)(),
       unit: count_,
-      big: (k) => count_(many_(id, staff(f, k))),
+      big: (k) => count_(employees(k)),
       say: (k) =>
-        `${many_(id, staff(f, k)) === 1 ? 'works' : 'work'} here${S ? '' : f.k === 'Housing' ? '. The only landlord' : '. The only one in town'}`,
+        `${employees(k) === 1 ? 'works' : 'work'} here${S ? '' : f.k === 'Housing' ? '. The only landlord' : '. The only one in town'}`,
     }
     return V
   }
@@ -445,9 +446,10 @@ const build = () => {
       col = Graph.hue(id, f),
       pick_ = () => visit.staff ? visit.tab ?? 'staff' : V[view_] ? view_ : S ? 'sales' : 'staff'
     let state = null,
-      V = views(f, id),
-      end = lastDay(f),
+      V = views(f, id, visit.staff),
+      end,
       seen_ = version(id)
+    const headcount = n => visit.staff ? n : many_(id, n)
     const build = (open) => {
       // it opened or closed while its card was open: the same card, at the same place, with what there is to say now
       const again = state !== null,
@@ -484,7 +486,7 @@ const build = () => {
           g.old = g.last = g.key = null
         },
         base = () => {
-          const over = end < T(id).k
+          const over = !state && end >= f.from_
           return {
             col: line_,
             from: f.from_,
@@ -506,9 +508,9 @@ const build = () => {
           on = alive(f, k)
         if (seen_ !== version(id)) {
           seen_ = version(id)
-          V = views(f, id)
-          end = lastDay(f)
+          V = views(f, id, visit.staff)
         }
+        if (!on) end = lastDay(f, k)
         if (on !== state) return build(on)
         browse()
         tick()
@@ -545,7 +547,7 @@ const build = () => {
           )
           drawn = faces(crew, team, id, (h, k) => months(lasted(h, k, (F, q) => F.J[q] === job)))
         } else if (k < f.from_) {
-          put(sub, `Opens ${dated(f.from_)}`)
+          put(sub, visit.staff ? '' : `Opens ${dated(f.from_)}`)
           put(B, '')
           put(X, 'Not here yet')
           $('.fate', sheet).innerHTML = ''
@@ -577,7 +579,7 @@ const build = () => {
               ['gone', 'left town', '#9fb0b4'],
             ].filter((z) => G_[z[0]].length)
           $('.fate', sheet).innerHTML = n
-            ? `<p>Where its last ${many_(id, n) === 1 ? 'worker is' : `${count_(many_(id, n))} staff are`} now</p><div>${bits.map(([z, w, c]) => `<span style="flex:${Math.max(G_[z].length, n * 0.24)}"><i style="background:${c}"></i><b>${count_(many_(id, G_[z].length))}</b> ${w}</span>`).join('')}</div>`
+            ? `<p>Where its last ${headcount(n) === 1 ? 'worker is' : `${count_(headcount(n))} staff are`} now</p><div>${bits.map(([z, w, c]) => `<span style="flex:${Math.max(G_[z].length, n * 0.24)}"><i style="background:${c}"></i><b>${count_(headcount(G_[z].length))}</b> ${w}</span>`).join('')}</div>`
             : ''
           put(cap, '')
           drawn = faces(crew, men, id, (h, k) =>
@@ -691,6 +693,8 @@ const build = () => {
       tick = reel(),
       most = folkOf(id).length,
       counts = series(id, (k) => many_(id, howMany(id, k, o.in, most)))
+    const lead = sel.beach ? el('button', 'waiting-loss', '<b></b><span></span>') : null
+    if (lead) cap.after(lead)
     const O = {
       key: o.title,
       col: o.col,
@@ -717,6 +721,21 @@ const build = () => {
       X.textContent = o.text(L, k)
       sub.textContent = o.sub(k)
       cap.textContent = o.cap(L, k, W)
+      if (lead) {
+        const town = T(id)
+        const loss = most === town.hh.length && grow(id) === 1 ? waitingLoss(town, t) : null
+        lead.hidden = !loss
+        if (loss) {
+          const { firm, before, after, from, to } = loss
+          lead.dataset.jobStaff = firm.id
+          $('b', lead).textContent = firm.n
+          $('span', lead).textContent = `Staff ${count_(before)} → ${count_(after)} · Weeks ${from}–${to}`
+          lead.onclick = () => openStaff(id, firm)
+        } else {
+          delete lead.dataset.jobStaff
+          lead.onclick = null
+        }
+      }
       if (faces(crew, L, id, o.word || ((h) => months(W.get(h))))) was = now_
     }
     upd()

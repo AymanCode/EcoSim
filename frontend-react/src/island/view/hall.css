@@ -16,6 +16,25 @@
   font: var(--tw) 20px/1.1 var(--tf);
   font-variant-numeric: tabular-nums;
 }
+.island .waiting-loss:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  padding: 8px 0;
+  text-align: left;
+  color: var(--soft);
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.island .waiting-loss b {
+  font: var(--tw) 20px/1.1 var(--tf);
+  color: var(--acc);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+.island .waiting-loss:focus-visible,
 .island .news [data-job-staff]:focus-visible {
   outline: 2px solid var(--acc);
   outline-offset: 2px;

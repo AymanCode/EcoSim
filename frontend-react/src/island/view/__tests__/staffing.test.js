@@ -11,6 +11,14 @@ const town = (firms, n = 250, rows = []) => {
 }
 
 describe('Town hall staffing news', () => {
+  it('does not offer dead ends for missing, ambiguous or incomplete shops', () => {
+    const valid = shop(5, [12, 6])
+    const t = town([undefined, shop(1, [25, 0]), shop(1, [9, 2]), { id: 2, n: 'Unknown', from_: 0 }, valid])
+    expect(newsLoss(t, 3)?.firm).toBe(valid)
+    expect(newsLoss(t, 7)).toBeNull()
+    expect(waitingLoss({ ...t, folk: null }, 3)).toBeNull()
+  })
+
   it('prefers the latest completed loss even after a much bigger one, including on rewind', () => {
     const firm = shop(1, [500, 925, 925, 438, 384, 326])
     const t = town([firm], 1000)

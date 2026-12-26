@@ -6,7 +6,8 @@ const benefit = RULES.find(rule => rule.id === 'benefit_level')
 
 export function knownFirm(town, f, k) {
   if (!town?.firms || f?.id == null || !f.n || !(f.from_ <= k && k <= town.k)) return false
-  if (!f.st?.length || !f.z?.length) return false
+  const j = k - f.from_
+  if (!f.z?.[j] || !Number.isFinite(f.st?.[j])) return false
   const matches = town.firms.filter(shop => shop?.id === f.id)
   return matches.length === 1 && matches[0] === f
 }
@@ -20,7 +21,7 @@ export function lastEmployer(town, h, k) {
     if (slot === LOOKING || slot === UNABLE || slot === GONE) continue
     // An unresolved job still supersedes every older one.
     const f = P.firms?.[slot]
-    if (!(slot < NOT_WORKING) || !knownFirm(town, f, i)) return
+    if (!(slot < NOT_WORKING) || !knownFirm(town, f, k)) return
     const j = i - f.from_
     if (f.z?.[j] && f.z[j] !== 'x' && Number.isFinite(f.st?.[j])) return f
     return

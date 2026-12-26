@@ -1,8 +1,6 @@
 // The town hall. One building that answers five questions: its money, its leader, who holds the savings, who is losing their home, and what happened this week.
 // Each question has its own picture in the card and its own place on the island: the strongroom, the notice board, the gold over the roofs, the red notices on the doors, the whole island.
 import './panels.css'
-import './hall.css'
-import { newsLoss, staffChange } from './staffing.js'
 import {
   $,
   $$,
@@ -67,6 +65,8 @@ import { Geo } from '../land/geo.js'
 import { Graph } from './graph.js'
 import { Land } from './land.js'
 import { Record } from './record.js'
+import { newsLoss, staffChange } from './staffing.js'
+import './hall.css'
 
 export let Hall = null
 export const bootHall = (panelOnly = false) => (Hall = build(panelOnly))

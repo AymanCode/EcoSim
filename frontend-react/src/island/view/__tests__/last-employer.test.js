@@ -147,6 +147,12 @@ test('a later job never leaks into an earlier reading or replaces the current em
   expect(find('.dn_ .employer')).toHaveAccessibleName(town.firms[2].n)
 })
 
+test('a gap in a shop record is not proof it closed', () => {
+  town.firms[0].z = town.firms[0].z.slice(0, 3)
+  kit.dig({ id, h: town.hh[1] })
+  expect(lastJob()).toBeNull()
+})
+
 test.each(['unknown slot', 'duplicate id', 'future founding'])('no older job substitutes for a latest job with %s', problem => {
   if (problem === 'unknown slot') town.hh[1].J[1] = 91
   if (problem === 'duplicate id') town.firms[1].id = town.firms[0].id
