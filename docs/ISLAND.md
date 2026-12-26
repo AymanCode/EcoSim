@@ -208,6 +208,12 @@ run.pause() run.resume() run.setRules(i, changes) run.extend(weeks) run.finish()
 `setRules` lands within those few weeks. Its receipt becomes an entry in `ai` with `mine: true`, so the list of
 decisions shows what the player did in the same place as what a leader did.
 
+Diamonds on the week slider mark town hall decisions, including decisions to leave the rules
+alone. Up and Down move one week. In Town Hall, a decision shows the readings from its week
+through the week on screen or the next decision, whichever comes first. For example, a service
+price cap puts service prices beside the decision. Jobs, mood and the hall balance stay visible.
+A dash means there was no reading that week. Other changes can also affect these numbers.
+
 `run.kind` says what went wrong: `full`, `unreachable`, `setup`, `dropped`, `lost`, `crashed` or `unreadable`. A run that
 ends on a week that does not divide by 4 stays at its last full reading. A leader's decision comes without a short
 version, so `short` is the first sentence of its reason.
