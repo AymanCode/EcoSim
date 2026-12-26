@@ -61,53 +61,51 @@ async function noteFits(page) {
 }
 
 for (const mode of ['3d', '2d']) {
-  test(`every early week of a town you run opens by mouse and keyboard in ${mode}`, async ({ page }, info) => {
+  for (const [width, height] of LAPTOPS) test(`every early week of a town you run opens by mouse and keyboard in ${mode} at ${width}`, async ({ page }, info) => {
     const errors = []
     page.on('pageerror', e => errors.push(e.message))
-    await page.setViewportSize({ width: 1366, height: 768 })
+    await page.setViewportSize({ width, height })
     const payAt = await ownTown(page, mode === '2d')
     await expect(trk(page)).toHaveAttribute('aria-valuemin', '1')
     await expect(trk(page)).toHaveAccessibleDescription(/Weeks 1 to 10: the town is setting up\. The co-ops hire almost everyone\./)
-    const sheet = page.locator('#sheet.on')
-    for (const [width, height] of LAPTOPS) {
-      await page.setViewportSize({ width, height })
-      for (const week of WEEKS) {
-        await clickWeek(page, week)
-        await shows(page, week)
-        if (week === 3 || week === 5) {
-          await expect(page.locator('.trk .lead-in')).toHaveText('The town is setting up. The co-ops hire almost everyone.')
-          await noteFits(page)
-          await page.screenshot({ path: info.outputPath(`week-${week}-${mode}-${width}x${height}.png`) })
-        }
+    for (const week of WEEKS) {
+      await clickWeek(page, week)
+      await shows(page, week)
+      if (week === 3 || week === 5) {
+        await expect(page.locator('.trk .lead-in')).toHaveText('The town is setting up. The co-ops hire almost everyone.')
+        await noteFits(page)
+        await page.screenshot({ path: info.outputPath(`week-${week}-${mode}-${width}x${height}.png`) })
       }
-      await expect(page.locator('.trk .lead-in')).toBeHidden()
-      await page.getByRole('button', { name: 'How the town is doing' }).click()
-      await page.getByRole('tab', { name: 'Pay', exact: true }).click()
-      const chart = sheet.locator('.his')
+    }
+    await expect(page.locator('.trk .lead-in')).toBeHidden()
+    await page.getByRole('button', { name: 'How the town is doing' }).click()
+    await page.getByRole('tab', { name: 'Pay', exact: true }).click()
+    const sheet = page.locator('#sheet.on'), chart = sheet.locator('.his')
+    // Up from week 1 with the slider's keys, then with the graph's.
+    for (const hand of [trk(page), chart]) {
+      await hand.press('Home')
+      let now = 1
       for (const week of WEEKS) {
-        await trk(page).press('Home')
-        for (let i = 1; i < week; i++) await page.keyboard.press('ArrowUp')
+        for (; now < week; now++) await page.keyboard.press('ArrowUp')
         await shows(page, week)
         await expect(sheet.locator('.cut b')).toHaveText(payAt(week))
         // The graph counts from zero.
         await expect(chart).toHaveAttribute('aria-valuenow', String(week - 1))
-        await chart.press('Home')
-        await shows(page, 1)
-        for (let i = 1; i < week; i++) await chart.press('ArrowUp')
-        await shows(page, week)
         await expect(chart).toHaveAttribute('aria-valuetext', `year 1, week ${week}. ${payAt(week)}`)
       }
-      await clickWeek(page, 5)
-      await page.screenshot({ path: info.outputPath(`week-5-pay-${mode}-${width}x${height}.png`) })
-      const box = await chart.boundingBox()
-      await page.mouse.click(box.x + 6, box.y + 60)
+      await page.keyboard.press('PageDown')
       await shows(page, 1)
-      await sheet.locator('.shead .x').click()
     }
+    await clickWeek(page, 5)
+    await page.screenshot({ path: info.outputPath(`week-5-pay-${mode}-${width}x${height}.png`) })
+    const box = await chart.boundingBox()
+    await page.mouse.click(box.x + 6, box.y + 60)
+    await shows(page, 1)
     expect(errors).toEqual([])
   })
 
   test(`a recording says why it starts in week 13 in ${mode}`, async ({ page }, info) => {
+    await page.setViewportSize({ width: 1366, height: 768 })
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await page.goto((mode === '2d' ? '/?check&mode=2d' : '/?check') + '#halden')
     await expect(page.locator('.island:not(.waiting) #more')).toBeVisible({ timeout: 60_000 })
