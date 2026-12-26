@@ -5,6 +5,7 @@ import { player } from '../view/player.js'
 import { T } from '../view/towns.js'
 import { schedule } from './loop.js'
 import { brand, scene } from './scene.js'
+import { lowMoodKey } from '../view/mood.js'
 import { healthKey } from '../view/health.js'
 import './rush.css'
 
@@ -212,7 +213,7 @@ export function bootRush(ready) {
     },
     key() {
       const r = focus()
-      const cues = '<span>Cooler colors mean lower mood</span>' + healthKey
+      const cues = healthKey + '<span>Cooler colors mean lower town mood</span>' + lowMoodKey
       if (route.v !== 'place' || !r) return cues
       const shops = r.shops.length < r.open ? ' · ' + r.shops.length + ' of ' + r.open + ' businesses' : ''
       return (

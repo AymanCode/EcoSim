@@ -82,6 +82,8 @@ import { Geo } from '../land/geo.js'
 import { Hall } from './hall.js'
 import { LEADERS, PLACES } from './recorded.js'
 import { GONE, LOOKING, NOT_WORKING, UNABLE } from '../codes.js'
+import { clearAngle, nearbyBuildings, turnBy, viewReach } from './sightline.js'
+import { lowMoodKey, lowMoodMark, lowMoodSigns, pickMood } from './mood.js'
 import { HEALTH_COLORS, healthKey, healthMark, healthSigns, pickHealth } from './health.js'
 import { Land } from './land.js'
 import { People } from './people.js'
@@ -1446,53 +1448,30 @@ export function bootIsle(onReady) {
   // ---- where the camera wants to be
   const rowH = (s) => (s.y1 - s.y0) / Math.max(3, Math.ceil(placesNow().length / 2))
   // the lowest, straightest angle from which nothing stands between you and the person; kept until something does
-  const ANGLES = [
-    [0.42, 0],
-    [0.42, 0.5],
-    [0.42, -0.5],
-    [0.62, 0],
-    [0.62, 0.7],
-    [0.62, -0.7],
-    [0.85, 0],
-    [0.85, 0.8],
-    [0.85, -0.8],
-    [0.5, 1.25],
-    [0.5, -1.25],
-    [0.6, 1.9],
-    [0.6, -1.9],
-    [0.55, 2.7],
-    [0.55, -2.7],
-    [1.1, 0],
-    [1.25, 0],
-  ]
   function clearView(I, p) {
-    const free = ([el, az]) => {
-      const o = [p.x * U, p.z + I.p * 0.3, p.y * U],
-        d = [Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)]
-      for (const [lo, hi, z] of I.walls) {
-        if (z.tents || Math.abs(lo[0] - o[0]) > 5 || Math.abs(lo[2] - o[2]) > 5) continue
-        const t = boxHit([o, d], lo, hi)
-        if (t != null && t > 0.02) return false
-      }
-      return true
+    const last = I.vw?.p === p ? I.vw : null
+    if (last && last.pose === p.st && last.key === I.key && last.farm === I.farmV) {
+      if (now - last.t < 0.25 || (last.x === p.x && last.y === p.y && last.z === p.z)) return last.a
     }
-    if (I.vw?.p === p && now - I.vw.t < 0.35) return I.vw.a
-    if (!I.walls || now - (I.wt || 0) > 0.8) {
-      I.wt = now
-      I.walls = solids(I, { s: 1e4 })
-      for (const b of I.yardL || []) {
-        const t = { glass: 0.4, sheets: 0.5, orchard: 0.7 }[b.kd]
-        if (!t || Math.abs(b.x - p.x) > 9 || Math.abs(b.y - p.y) > 9 || !Solid.shown(I, b)) continue
-        const r = b.d < 0 ? (0.27 * I.zc) / U : 0,
-          X = r || Math.abs(b.w * b.c) + Math.abs(b.d * b.s),
-          Y = r || Math.abs(b.w * b.s) + Math.abs(b.d * b.c),
-          h = Land.height(I, b.x, b.y)
-        I.walls.push([[(b.x - X) * U, h, (b.y - Y) * U], [(b.x + X) * U, h + t * I.zc, (b.y + Y) * U], {}])
-      }
+    const origin = [p.x * U, p.z, p.y * U]
+    const walls = solids(I, { s: 1e4 })
+    for (const b of I.yardL || []) {
+      const t = { glass: 0.4, sheets: 0.5, orchard: 0.7 }[b.kd]
+      if (!t || !Solid.shown(I, b)) continue
+      const r = b.d < 0 ? (0.27 * I.zc) / U : 0,
+        X = r || Math.abs(b.w * b.c) + Math.abs(b.d * b.s),
+        Y = r || Math.abs(b.w * b.s) + Math.abs(b.d * b.c),
+        h = Land.height(I, b.x, b.y)
+      walls.push([[(b.x - X) * U, h, (b.y - Y) * U], [(b.x + X) * U, h + t * I.zc, (b.y + Y) * U], {}])
     }
-    const old = I.vw?.p === p && !p.fade ? I.vw.a : null,
-      a = old && free(old) ? old : ANGLES.find(free) || ANGLES.at(-1)
-    I.vw = { p, t: now, a }
+    const nearby = walls.filter(([lo, hi, z]) => {
+      const r = viewReach(hi[1] - p.z, I.p)
+      return !z.tents && hi[0] >= origin[0] - r && lo[0] <= origin[0] + r &&
+        hi[2] >= origin[2] - r && lo[2] <= origin[2] + r
+    })
+    for (const bag of [I.still, I.farm, I.tops_]) nearbyBuildings(nearby, bag, origin, I.p)
+    const a = clearAngle(origin, I.p, p.st, nearby, !p.fade && last?.a)
+    I.vw = { p, pose: p.st, x: p.x, y: p.y, z: p.z, key: I.key, farm: I.farmV, t: now, a }
     return a
   }
   function aim(I, z) {
@@ -1727,6 +1706,7 @@ export function bootIsle(onReady) {
   function duck(I) {
     const w = I.want,
       d = RM ? 1 : Math.min(0.1, now - (I.duckT ?? now)) / 0.4
+    if (!w) I.vw = null
     I.duckT = now
     if (w && (!I.duckU || I.duckP === w.p)) {
       I.duckP = w.p
@@ -1774,8 +1754,7 @@ export function bootIsle(onReady) {
     } else c.L = c.L.map((v, i) => lerp(v, z.L[i], z.live && !drag ? 1 - Math.exp(-dt * 7) : e))
     c.s = s1
     for (const n of ['el', 'd', 'ax', 'ay']) c[n] = lerp(c[n], z[n], e)
-    let a = z.az - c.az
-    c.az += a * e
+    c.az += turnBy(c.az, z.az) * e
     Object.assign(c, { clip: z.clip, hero: z.hero, far: z.far, full: z.full })
   }
   const HAZE = rgb('#588c9c')
@@ -1799,18 +1778,13 @@ export function bootIsle(onReady) {
       (p ||= (() => {
         const g = GX.picture(640, 128),
           c = g.c
-        ;[
-          ['255,214,120', '255,180,70'],
-          ['120,176,255', '70,120,230'],
-        ].forEach(([a, b], i) => {
-          const x = 64 + i * 128,
-            G_ = c.createRadialGradient(x, 64, 0, x, 64, 62)
-          G_.addColorStop(0, `rgba(${a},.95)`)
-          G_.addColorStop(0.35, `rgba(${a},.55)`)
-          G_.addColorStop(1, `rgba(${b},0)`)
-          c.fillStyle = G_
-          c.fillRect(i * 128, 0, 128, 128)
-        })
+        const glow = c.createRadialGradient(64, 64, 0, 64, 64, 62)
+        glow.addColorStop(0, 'rgba(255,214,120,.95)')
+        glow.addColorStop(0.35, 'rgba(255,214,120,.55)')
+        glow.addColorStop(1, 'rgba(255,180,70,0)')
+        c.fillStyle = glow
+        c.fillRect(0, 0, 128, 128)
+        lowMoodMark(c, 192, 64, 46)
         for (const i of [0, 1, 2]) healthMark(c, i, 64 + (i + 2) * 128, 64, 46)
         g.send()
         return g
@@ -1933,20 +1907,19 @@ export function bootIsle(onReady) {
     const M = I.marks.clear()
     if (I.health && lensA > 0) healthSigns(I, U, healthUV, Math.min(1, lensA * 1.6))
     else if (I.healthHits) I.healthHits.length = 0
-    if (lens === 'mood')
+    if (lens === 'mood' && lensA > 0) {
       for (const p of I.folk) {
-        if (p.i >= lim || p.size < 0.05 || p.st === 'in') continue
-        const m = p.h.m[k],
-          g = m >= 60 ? 0 : m < 40 ? 1 : -1
-        if (g < 0 || !see(p.x, p.y)) continue
+        if (!p.on || p.size < 0.05 || p.st === 'in' || I.now.J[p.n] === GONE || I.now.M[p.n] < 60) continue
         const gz = I.p * 2.3 * big
         M.put('wall', flat3([p.x * U, p.z + 0.035, p.y * U]), 0, -gz / 2, 0, gz, gz, 1, '', 0, {
-          uv: UVS[g],
+          uv: UVS[0],
           e: 1,
           keep: 1,
           a: Math.min(1, lensA * 1.6) * 0.9,
         })
       }
+      lowMoodSigns(I, U, UVS[1], Math.min(1, lensA * 2))
+    } else if (I.moodHits) I.moodHits.length = 0
     const ringed =
       touched?.id === I.id && touched.h ? I.folk[idx(touched.h)] : star >= 0 && !inside_ ? I.folk[star] : null
     if (ringed && ringed.st !== 'in')
@@ -2577,6 +2550,10 @@ export function bootIsle(onReady) {
           id: split() && z.h ? route.a : I.id,
           ...(split() && z.h ? { h: T(route.a).hh[z.h.i] } : {}),
         })
+      if (q === 'mood' && I.moodHits && lensA > 0.15) {
+        const h = pickMood(I.moodHits, x, y)
+        if (h && h.J[k] !== GONE && h.m[k] < 40) return tag({ h, kind: 'person' })
+      }
       if (q === 'health' && I.healthHits && lensA > 0.15) {
         const h = pickHealth(I.healthHits, x, y)
         if (h && h.J[k] !== GONE) return tag({ h, kind: 'person' })
@@ -3068,7 +3045,7 @@ export function bootIsle(onReady) {
               : i('fd', 'More sales, more land') + i('sn', 'Snow: mood under 40'),
           health: healthKey,
           biz: i('gd', v === 'place' ? 'Selected' : 'Biggest') + i('up', 'Hiring') + i('dn', 'Struggling'),
-          mood: i('go', '60 or more') + i('bl', 'Under 40') + i('sn', 'Snow: town under 40'),
+          mood: i('go', '60 or more') + lowMoodKey + i('sn', 'Snow: town under 40'),
           old: i('fd', 'One field, one shop. More sales, more land'),
         }[q] || ''
       )
