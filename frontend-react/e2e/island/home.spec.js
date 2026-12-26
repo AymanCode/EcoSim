@@ -5,6 +5,62 @@ import { Session } from '../../scripts/island/made-up-server.mjs'
 const ready = (page) => expect(page.locator('.island:not(.waiting) #dock')).toBeVisible({ timeout: 60_000 })
 const mode = (page, name) => page.getByRole('button', { name, exact: true })
 
+test('a three-household town opens a resident and stays in 3D', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 })
+  const errors = []
+  const setups = []
+  const sessions = []
+  const register = new ExperimentRegister()
+  page.on('pageerror', error => errors.push(error.message))
+  page.on('console', message => {
+    if (message.type() === 'error') errors.push(message.text())
+  })
+  await page.routeWebSocket(/\/ws$/, ws => {
+    const session = new Session({ text(data) { ws.send(data); return true } }, { speed: 3 }, register)
+    sessions.push(session)
+    ws.onMessage(data => {
+      const message = JSON.parse(data)
+      if (message.command === 'SETUP') setups.push(message.config)
+      session.receive(data)
+    })
+    ws.onClose(() => session.end())
+  })
+  try {
+    await page.goto('/?check')
+    await ready(page)
+    await page.locator('#begin').click()
+    await page.getByRole('textbox', { name: 'Exact households' }).fill('3')
+    await page.locator('.st-seed input').fill('72903')
+    await page.locator('.st-dock > .st-go').click()
+    await expect(page).toHaveURL(/#live\d+x\d+$/, { timeout: 20_000 })
+    await expect(page.locator('.start-host')).toHaveCount(0)
+    expect(setups).toMatchObject([{ num_households: 3, seed: 72903, payment_sequence: 'income_first' }])
+    await page.waitForFunction(() => document.querySelector('.no-gl') ||
+      window.__island?.Isle?.isl[location.hash.slice(1)]?.ready)
+    expect(errors).toEqual([])
+    await expect(page.locator('#gl')).toBeVisible()
+    const town = await page.evaluate(() => {
+      const island = window.__island.Isle.isl[location.hash.slice(1)]
+      return {
+        count: island.folk.length,
+        housed: island.folk.every(person => Boolean(island.homes[person.home])),
+      }
+    })
+    expect(town).toEqual({ count: 3, housed: true })
+    const action = page.locator('#explore-action')
+    await expect(action).toHaveAccessibleName(/^Meet /)
+    const name = (await page.locator('#explore-title').innerText()).slice('Meet '.length)
+    await action.click()
+    await expect(page.locator('#sheet.on h2')).toContainText(name)
+    await page.locator('#sheet.on .shead .x').click()
+    await expect(action).toBeFocused()
+    await expect(mode(page, '3D islands')).toHaveAttribute('aria-pressed', 'true')
+    expect(errors).toEqual([])
+  } finally {
+    for (const session of sessions) session.end()
+  }
+})
+
 // A single connection to a made-up town, even when switching the drawing twice.
 // No simulator runs and no messages leave the test.
 test('starting a town and changing maps keeps the same session', async ({ page }) => {

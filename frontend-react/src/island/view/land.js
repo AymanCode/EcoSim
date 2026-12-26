@@ -3,7 +3,7 @@
 import { City } from './city.js'
 import { GX } from './gl.js'
 import { Geo } from '../land/geo.js'
-import { between, boarded as closedLately, castOf, edgeOf, freeSlot, landAt, landBanks, standNear, stepTo, windowAt } from '../land/growing.js'
+import { between, boarded as closedLately, castOf, edgeOf, freeSlot, landAt, landBanks, personSize, standNear, stepTo, windowAt } from '../land/growing.js'
 import { MARKET_GLSL, createMarket } from './market.js'
 import { Planet } from './planet.js'
 import { Solid } from './solid.js'
@@ -1030,7 +1030,7 @@ precision highp float;void main(){}`,
   // how many people are drawn sets how big one person, one door and one house are; the island itself keeps its shape
   const scale = (I, n) => {
     I.n = n
-    I.p = 0.43 * Math.pow(n / 100, -0.345)
+    I.p = personSize(n)
     I.hs = I.p / 0.44
     I.zc = clamp(Math.sqrt(I.p / 0.43), 0.46, 1)
   }
