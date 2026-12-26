@@ -253,6 +253,7 @@ def test_the_fallback_keeps_paid_staff_and_comes_back_when_private_shops_close()
                 firm.zero_cash_streak, firm.cash_balance, firm.inventory_units = 10_000, 0.0, 0.0
             economy.step()
         assert not private()
+        shop.inventory_units = 0.0  # no old stock to live off
         weeks, paid = [], 0.0
         money = total_money_net_of_injections(economy)
         for _ in range(30):
