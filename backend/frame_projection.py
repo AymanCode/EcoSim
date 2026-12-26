@@ -66,6 +66,25 @@ def _percent(value: Any) -> Optional[float]:
     return 100.0 * share if share is not None else None
 
 
+def town_crew(economy: Any, firms: List[Any]) -> Optional[Dict[str, Any]]:
+    """What the town's own crew did this week, or None in a week without one.
+
+    ``moved`` is what the town hall put in to start a crew, ``paid`` the wages that reached its workers, ``left``
+    what it still holds and ``staff`` its headcount. ``paid`` is None on a run without a payment book.
+    """
+    crews = [f for f in firms if str(getattr(f, "good_category", "")).lower() == "publicworks"]
+    moved = _num(getattr(economy, "last_tick_gov_public_works_capitalization", None)) or 0.0
+    if not crews and not moved:
+        return None
+    wages = getattr(getattr(economy, "payment_book", None), "funded_wages_by_firm", None)
+    return {
+        "moved": moved,
+        "paid": float(sum(wages.get(f.firm_id, 0.0) for f in crews)) if wages is not None else None,
+        "left": float(sum(f.cash_balance for f in crews)),
+        "staff": sum(len(getattr(f, "employees", []) or []) for f in crews),
+    }
+
+
 def build_curated_metrics(*, economy: Any, econ_metrics: Dict[str, Any], tick: int, wealth_as_of_tick: int) -> Dict[str, Any]:
     households = list(getattr(economy, "households", []) or [])
     firms = list(getattr(economy, "firms", []) or [])
@@ -115,6 +134,9 @@ def build_curated_metrics(*, economy: Any, econ_metrics: Dict[str, Any], tick: i
         "topTenthShare": _percent(econ_metrics.get("top_10_percent_share")),
         "bottomHalfShare": _percent(econ_metrics.get("bottom_50_percent_share")),
     }
+    crew = town_crew(economy, firms)
+    if crew is not None:
+        curated["publicWorks"] = crew
     for sector, price in sector_mean_prices(economy).items():
         curated[SECTOR_KEYS[sector]] = price
     return curated

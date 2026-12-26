@@ -22,7 +22,7 @@ import server  # noqa: E402
 from _ws import setup, until  # noqa: E402
 from config import clone_config, use_config  # noqa: E402
 from household_banking import savings_held  # noqa: E402
-from people_stream import people_columns  # noqa: E402
+from people_stream import FLOWS, HouseholdFlows, people_columns  # noqa: E402
 
 TOWN = {"num_households": 60, "num_firms": 1, "seed": 7, "tracked_households": 60, "horizon_ticks": 8,
         "frame_profile": "lean", "payment_sequence": "income_first"}
@@ -107,12 +107,12 @@ def test_columns_decode_to_the_households(town, sequence):
     reply = _setup(ws, people_every=4, payment_sequence=sequence)
     households = manager.economy.households
     assert reply["people"] == {"every": 4, "ids": [h.household_id for h in households],
-                               "ages": [h.age for h in households]}
+                               "ages": [h.age for h in households], "setupWeeks": 10}
     assert reply["config"]["people_every"] == 4
     messages = _to_horizon(ws)
     frame, people = messages[-3], messages[-2]
     assert people["tick"] == frame["tick"] == manager.tick == 8
-    assert set(people) == {"type", "tick", "count", "columns"}
+    assert set(people) == {"type", "tick", "count", "columns", "flows"}
     columns = _decode(people)
     subjects = {s["id"]: s for s in frame["metrics"]["trackedSubjects"]}
     assert len(subjects) == len(households) == people["count"]
@@ -236,3 +236,148 @@ def test_bad_values_are_refused(town, bad):
     reply = setup(ws, {**TOWN, "people_every": bad})
     assert "people_every" in reply["error"]
     assert manager.economy is None
+
+
+# --- where the money came from and went ---
+
+LEDGER = ("wage", "transfers", "stimulus", "redistribution", "dividends", "goods", "rent", "healthcare", "education",
+          "taxes", "bank", "other")
+
+
+def _flows(message):
+    columns = message["flows"]["columns"]
+    assert list(columns) == [*FLOWS, "firm"]
+    return {name: np.frombuffer(base64.b64decode(text), dtype="<u4" if name == "firm" else "<i4")
+            for name, text in columns.items()}
+
+
+def _earner(household_id, *, deposit=0.0, business=0.0, payers=(), **ledger):
+    return SimpleNamespace(household_id=household_id, bank_deposit=deposit, last_business_money=business,
+                           last_dividend_firm_ids=list(payers), last_tick_ledger={**dict.fromkeys(LEDGER, 0.0), **ledger})
+
+
+def _economy(*people, shops=(), bank=None):
+    return SimpleNamespace(household_lookup={h.household_id: h for h in people}, bank=bank,
+                           firm_lookup={firm_id: SimpleNamespace(firm_id=firm_id, owners=owners) for firm_id, owners in shops})
+
+
+@pytest.fixture
+def banking():
+    config = clone_config()
+    config.payment_sequence = "income_first"
+    with use_config(config):
+        yield
+
+
+@pytest.mark.parametrize("sequence", ["income_first", "legacy"])
+def test_the_flows_add_up_to_every_change_in_savings(town, sequence):
+    ws, manager = town
+    _setup(ws, people_every=4, horizon_ticks=26, payment_sequence=sequence)
+    messages = [m for m in _to_horizon(ws) if m.get("type") == "PEOPLE"]
+    assert [(m["flows"]["from"], m["tick"]) for m in messages] == [(1, 1), (2, 4), (5, 8), (9, 12), (13, 16), (17, 20), (21, 24)]
+    moved = set()
+    for before, after in zip(messages, messages[1:]):
+        flows = _flows(after)
+        change = _decode(after)["savings"].astype(int) - _decode(before)["savings"].astype(int)
+        total = sum(flows[name].astype(int) for name in FLOWS)
+        # Ten rounded flows and two rounded savings.
+        assert np.abs(change - total).max() <= 6
+        moved |= {name for name in FLOWS if flows[name].any()}
+    assert {"paid", "hall", "share", "pool", "once", "shop", "rent"} <= moved
+    assert (_flows(messages[3])["shop"] <= 0).all() and (_flows(messages[3])["paid"] >= 0).all()
+
+
+def test_nothing_is_lost_past_16_bits_or_below_zero(banking):
+    flows = HouseholdFlows([1, 2], [_earner(1), _earner(2)])
+    flows.add(_economy(
+        _earner(1, dividends=3_000_000.0, wage=10.0, taxes=-25.0, payers=[7]),
+        _earner(2, goods=-90_000.0, other=-4_999.5, business=-5_000.0),
+        shops=[(7, [1])],
+    ))
+    columns = {name: values.tolist() for name, values in flows.columns().items()}
+    assert columns["share"] == [3_000_000, 0] and columns["paid"] == [-15, 0]
+    assert columns["shop"] == [0, -90_000]
+    assert columns["own"] == [0, -5_000] and columns["once"] == [0, 0]
+    assert columns["firm"] == [7, 0]
+
+
+def test_moving_money_into_savings_is_not_a_flow(banking):
+    flows = HouseholdFlows([1], [_earner(1, deposit=100.0)])
+    flows.add(_economy(_earner(1, deposit=150.0, bank=-50.0)))
+    assert flows.columns()["bank"].tolist() == [0]
+    flows.add(_economy(_earner(1, deposit=150.0, bank=200.0)))  # a loan
+    flows.add(_economy(_earner(1, deposit=120.0, bank=30.0 - 15.8)))  # money taken out, and a repayment
+    assert flows.columns()["bank"].tolist() == [184]
+
+
+def test_a_payout_names_a_business_only_when_it_is_the_one_they_own(banking):
+    bank = SimpleNamespace(last_tick_owner_payout=0.0, owner_household_ids=[5])
+    people = range(1, 7)
+    flows = HouseholdFlows(list(people), [_earner(i) for i in people])
+
+    def week(**payers):
+        flows.add(_economy(
+            _earner(1, dividends=10.0, payers=[7]),
+            _earner(2, dividends=10.0, payers=[7, 8]),  # two shops
+            _earner(3, dividends=10.0, payers=[9]),  # a clinic's bonus to its staff
+            _earner(4, dividends=10.0, payers=payers["fourth"]),
+            _earner(5, dividends=10.0, payers=[8]),  # an owner of the bank too
+            _earner(6),
+            shops=[(7, [1, 2, 4]), (8, [2, 4, 5]), (9, [])], bank=bank,
+        ))
+
+    week(fourth=[7])
+    assert flows.columns()["firm"].tolist() == [7, 0, 0, 7, 8, 0]
+    bank.last_tick_owner_payout = 30.0
+    week(fourth=[8])
+    assert flows.columns()["firm"].tolist() == [7, 0, 0, 0, 0, 0]
+    flows.clear(4)
+    bank.last_tick_owner_payout = 0.0
+    week(fourth=[8])
+    assert flows.columns()["firm"].tolist() == [7, 0, 0, 8, 8, 0]
+
+
+def test_someone_gone_or_never_paid_has_no_flows(banking):
+    flows = HouseholdFlows([1, 2], [_earner(1, deposit=40.0), _earner(2, deposit=40.0)])
+    flows.add(_economy(_earner(1, deposit=40.0)))
+    assert {name: values.tolist() for name, values in flows.columns().items()} == {
+        **{name: [0, 0] for name in FLOWS if name != "bank"}, "bank": [0, -40], "firm": [0, 0]}
+
+
+def test_weeks_that_could_not_be_sent_go_with_the_next_message(town, monkeypatch):
+    ws, manager = town
+    _setup(ws, people_every=4)
+    sent = manager.active_websocket.send_text
+    lost = []
+
+    async def send_text(text):
+        if text.startswith('{"type":"PEOPLE","tick":4') and not lost:
+            lost.append(json.loads(text))
+            raise RuntimeError("the socket went away")
+        await sent(text)
+
+    monkeypatch.setattr(manager.active_websocket, "send_text", send_text)
+    ws.send_json({"command": "START"})
+    until(ws, lambda m: m.get("tick") == 4 and "metrics" in m)
+    ws.send_json({"command": "STOP"})
+    until(ws, lambda m: m.get("type") == "STOPPED")
+    assert lost[0]["flows"]["from"] == 2
+    people = [m for m in _to_horizon(ws) if m.get("type") == "PEOPLE"]
+    assert [(m["flows"]["from"], m["tick"]) for m in people] == [(2, 8)]
+
+
+def test_pause_extend_and_reset_keep_the_weeks_honest(town):
+    ws, manager = town
+    _setup(ws, people_every=4, horizon_ticks=6)
+    first = [m for m in _to_horizon(ws) if m.get("type") == "PEOPLE"]
+    more = _collect(ws, {"command": "EXTEND", "ticks": 6}, "HORIZON_REACHED")
+    assert [(m["flows"]["from"], m["tick"]) for m in [*first, *more] if m.get("type") == "PEOPLE"] == [(1, 1), (2, 4), (5, 8), (9, 12)]
+    ws.send_json({"command": "RESET"})
+    until(ws, lambda m: m.get("type") == "RESET")
+    assert manager.people.flows.since == 0 and not manager.people.flows.columns()["shop"].any()
+
+
+def test_two_towns_never_share_their_totals(banking):
+    one, two = (HouseholdFlows([1], [_earner(1)]) for _ in range(2))
+    one.add(_economy(_earner(1, wage=50.0)))
+    assert one.columns()["paid"].tolist() == [50] and two.columns()["paid"].tolist() == [0]

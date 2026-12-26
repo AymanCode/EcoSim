@@ -59,8 +59,9 @@ the session's random streams.
 Tick frames describe at most 200 tracked households. With `people_every` set at SETUP, in either profile, the
 server also sends a few facts about every household. When it is omitted or 0, no message and no key is added.
 
-- `SETUP_COMPLETE.people`: `{"every", "ids", "ages"}`. `ids` fixes the order of every column for the whole run.
-- `PEOPLE`: `{"type": "PEOPLE", "tick", "count", "columns"}`, right after the tick frame of tick 1 and of every
+- `SETUP_COMPLETE.people`: `{"every", "ids", "ages", "setupWeeks"}`. `ids` fixes the order of every column for the
+  whole run. `setupWeeks` is the last tick of the warm-up, when the public providers hire nearly everyone.
+- `PEOPLE`: `{"type": "PEOPLE", "tick", "count", "columns", "flows"}`, right after the tick frame of tick 1 and of every
   tick divisible by `people_every`. It describes the same moment as that frame. At a horizon the order is tick
   frame, `PEOPLE`, `HORIZON_REACHED`; a horizon that `people_every` does not divide adds no extra message.
 
@@ -78,7 +79,30 @@ Each column is a base64 string of a little-endian array with one entry per house
 | `home` | uint8 | Bits: 1 no secure home (the opposite of `housingSecurity`), 2 owns it and has no landlord, 4 owes at least a dollar of rent |
 
 Apart from `owes`, values are rounded to the nearest whole number. Values too large for a column are sent as the
-largest it can hold. The message takes about 24 bytes per household: 24 kB for 1,000 and 240 kB for 10,000.
+largest it can hold.
+
+`flows` is `{"from", "columns"}`: where each household's money came from and went in ticks `from` to `tick`, both
+included, in whole dollars. Money in is above 0 and money out below. `from` follows the tick of the last `PEOPLE`
+message that was sent, so a message that could not go out leaves its weeks to the next one.
+
+| Column | Type | Value |
+|---|---|---|
+| `paid` | int32 | Wages after wage tax |
+| `hall` | int32 | Benefits and the opening stimulus |
+| `share` | int32 | Payouts from businesses: to owners, to clinic staff and to the bank's owners |
+| `own` | int32 | Put into starting a business (below 0) or left over from one that closed (above 0) |
+| `pool` | int32 | The share of what the town hall, businesses and the bank spend on premises, projects, repairs, research and running costs, which goes to a chosen group of households |
+| `once` | int32 | Everything one-off: spending on equipment, shared equally by all households, and random shocks |
+| `shop` | int32 | Food and services paid in cash, without grocery card credit |
+| `rent` | int32 | Rent, late rent included |
+| `care` | int32 | Healthcare and training |
+| `bank` | int32 | Loans and interest received, less repayments. Moving money into savings is not counted |
+| `firm` | uint32 | The one business of theirs that paid all of `share`, else 0 (nothing paid, several businesses, or one they do not own) |
+
+The money columns add up to the change in `savings` since the last message, give or take the rounding. The first
+message covers tick 1 alone. A household that has left sends 0.
+
+The message takes about 83 bytes per household: 83 kB for 1,000 and 830 kB for 10,000.
 
 ## Tick frame
 
@@ -131,6 +155,9 @@ All keys of the previous frame are unchanged (the `lean` profile omits the ones 
   - `bankDefaultsTotal`: defaulted loan claims so far, a count, the same value as
     `metrics.payment.loans.defaults_total`; `null` under the legacy payment sequence.
   - `publicWorksJobs`: workers employed by public-works firms, a count.
+  - `publicWorks`: `{"moved", "paid", "left", "staff"}` for the town's own crew, absent in a week without one.
+    `moved` is currency the town hall put in this tick to start a crew, `paid` the wages that reached its workers
+    this tick (`null` without a payment book), `left` the cash it still holds and `staff` its headcount.
   - `happiness`: mean household happiness this tick, from 0 to 100; `null` when there are no households.
     Unlike the stride-cached `metrics.happiness`, it is computed every tick.
   - `salesExceptRentThisWeek`: what the operating firms sold this tick (food and services on the goods market

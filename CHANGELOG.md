@@ -4,6 +4,12 @@ Notable changes and decisions for EcoSim, newest first. The project does not use
 
 ## Unreleased
 
+### 2026-12-26 - Following a household's money and the town crew
+
+I added where each household's money came from and went to the `PEOPLE` message, for the weeks since the last one. I
+also send what the town hall moved to its own crew, the wages the crew paid and the cash it still holds, as three
+separate numbers. Towns run exactly as before.
+
 ### 2026-12-26 - Exploring one island
 
 I kept **Town trends** and pay focused on the island you picked. **Business** now shows every open

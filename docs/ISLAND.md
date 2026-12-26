@@ -172,11 +172,11 @@ like the rest.
 ## Everyone, from the server
 
 `SETUP` takes `people_every`, a whole number of weeks. Left out or 0, nothing changes. With it on,
-`SETUP_COMPLETE` gains `people: { every, ids, ages }`, and after the tick frame of tick 1 and of every tick that
+`SETUP_COMPLETE` gains `people: { every, ids, ages, setupWeeks }`, and after the tick frame of tick 1 and of every tick that
 divides by `people_every` the server sends:
 
 ```
-{ "type": "PEOPLE", "tick": 4, "count": 1000, "columns": { ... } }
+{ "type": "PEOPLE", "tick": 4, "count": 1000, "columns": { ... }, "flows": { "from": 2, "columns": { ... } } }
 ```
 
 Each column is base64 of a little-endian array in the order of `ids`:
@@ -189,6 +189,10 @@ Each column is base64 of a little-endian array in the order of `ids`:
 | `pay`, `owes`, `rent` | uint16 | Whole dollars. `owes` is rounded up after taking off a cent |
 | `mood`, `health` | uint8 | 0 to 100 |
 | `home` | uint8 | 1 no secure home, 2 owns it and has no landlord, 4 owes at least a dollar of rent |
+
+`flows` says where each household's money came from and went in the weeks `from` to `tick`. The columns are in
+[WEBSOCKET_PROTOCOL.md](WEBSOCKET_PROTOCOL.md#everyone). An older server leaves it out, and so does a recording.
+`setupWeeks` is how many weeks the town spends setting up, while its co-ops hire nearly everyone.
 
 It never touches the economy or its random numbers: the same seed gives the same town with it on or off.
 
