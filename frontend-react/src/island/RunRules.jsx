@@ -12,16 +12,23 @@ export default function RunRules({ town }) {
     () => Math.floor(clock.live),
   )
   const at = now.towns.findIndex((t) => t.id === town.id)
-  const { pending, failed } = now.rules[at] ?? {}
+  const { pending, failed, later } = now.rules[at] ?? {}
+  const next = now.over[at] ?? null
   const [missed, setMissed] = useState(null) // changes the town could not take, because it is not running
   const no = failed ?? missed
+  const news = pending ? { changes: pending, error: null } : later ? { changes: later, error: null, later: true } : no ? { changes: no, error: 'refused' } : null
   return (
     <Rules
       town={town}
       rules={town.pol}
-      pending={pending ? { changes: pending, error: null } : no ? { changes: no, error: 'refused' } : null}
+      pending={news}
+      next={next}
       notes={notesOf(town, shown)}
-      onApply={(changes) => setMissed(session.setRules(at, changes) ? null : changes)}
+      onApply={(changes) => {
+        const took = next === 'year' ? session.addYearWith(at, changes) : session.setRules(at, changes)
+        setMissed(took ? null : changes)
+      }}
+      onUndo={() => session.forgetLater(at)}
     />
   )
 }

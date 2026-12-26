@@ -25,6 +25,27 @@ resident you opened in this town on this map. Select their employer to visit it,
 **Back** to return to the same person. For someone without a job, the jobless pay line shows
 the local rule. The town may pay less when money runs short.
 
+A town you run opens at every week from week 1, on the week slider and on every graph. The weeks it
+spends setting up are marked on the slider, and the week says so: "Year 1, week 5 · setting up". The mark comes
+from the server's `setupWeeks`. Without it there is no mark. The town hall shows a dash for what went out in week 1,
+because nobody knows what it held before.
+
+A recorded town starts in week 13. In weeks 1 to 10 its town was setting up: from week 2 to week 10 every person in the
+nine files works for a co-op, so the recording would say that nobody wants a job. The slider hatches the first 12 weeks and
+gives the reason, also in its spoken description. Beside a recording, your own town starts in week 13 too.
+
+When one business loses staff equal to at least 5% of the town's households between two readings, that
+leads the town: "72 → 0 staff at Town Food Co-op, weeks 16 to 20". The sentence that is there in other
+weeks stays under it in 3D. On the street map the loss is a button beside the people who want a job, on
+screens at least 900 pixels wide. Select it to open that business's Staff chart at the same week, and close
+the chart to return to it. The newest loss on screen counts, for eight weeks, and later weeks are never read
+(`headlineLoss` in `view/staffing.js`). News keeps its own limit of 1%. If the town says how long setup was
+(`town.setupWeeks`), the loss in the reading that spans the end of setup says that setup is over, and a loss
+inside setup stays in News. The other views, Compare, Leaders and a town shown at another size do not lead with a loss.
+
+While a public Food or Services provider is open and no private shop is, the island says that the town
+co-ops make every sale. "No shops yet" means that nothing is open.
+
 **New town** shows the starting rules, household count, duration and seed. Choose **Custom policy**
 to edit the rules directly. The slider goes from 0 to 10,000 households in steps of one. You can also
 type the exact number. Starting a town takes at least 3 households.
@@ -114,16 +135,18 @@ town = {
   recorded,                  // true for the files that ship with the app
   live,                      // newest week index with both totals and people. Nothing may read past it
   k,                         // newest filled reading
+  setupWeeks,                // how many weeks it spends setting up. null when the server did not say, 10 in the recordings
   done,                      // the run reached its horizon or was finished
   pol,                       // rules in force now
   pt: [[tick, rules]],       // rules in force from each tick on
   w: { key: [] },            // one number per week, see below
-  g: { inc, sup, hired, laid, out, no, seen, bad, debt },   // town hall and hardship, one number per week
+  g: { inc, sup, hired, laid, out, no, seen, bad, debt, moved, wagesPaid, crewCash, crewStaff },   // town hall and hardship, one number per week
   firms: [{ id, n, k, b, from_, st, cash, rv, pr, pf, z }],
   ev: [[tick, 'open' | 'close' | 'rule', name or text, staff]],
   loan: [[tick, firmId, amount]], shock: [[tick, text, size]],
   ai: [{ t, s, why, ok, ch: [[lever, before, after]], short, mine }],
   hh: [person], folk, sites,
+  flows,                     // where everyone's money came from, live towns only, see below
 }
 ```
 
@@ -150,7 +173,19 @@ A firm is only ever added at the end of the list, because people point at it by 
 | `ids`, `ages` | arrays of `n` | Household number, age |
 | `rent` | array of `n` | Recorded towns' fixed weekly rent per household |
 
+`flows` is `{ by, dropped }`. `by` maps a reading to `{ from, to }` and one typed array for each kind of money in
+`PEOPLE.flows`. A town keeps the newest 24 MB of them, which is 57 readings of 10,000 households, and `dropped` is the
+newest reading it let go. They live in memory only.
+
+A resident's card uses them to say why savings changed between two readings (`view/money.js`): the change, the weeks and
+the largest source or cost, then every kind of money one tap away. The lines add up to the change. "Everything else"
+appears only when they differ by more than rounding explains. The card uses the newest reading at or before the week on
+screen and gives its weeks. It keeps apart what was never recorded, what was let go to save room, and weeks when nothing
+came in or went out. Recorded towns show the change alone.
+
 The home card uses the selected reading for live rent, including after a run is extended.
+`stepF(t)` in `view/core.js` gives a week's place between the readings and `weekAt(k)` goes back: week 1 is reading 0, week 4 is
+reading 1. `clock.first` is the first week that can be opened, 0 for towns you run and 12 with a recording on screen.
 Live household values such as savings and mood interpolate from the week 1 reading to the week 4 reading, then between readings four weeks apart.
 
 `w`, from the tick frame (`C` = `curated`, `P` = `metrics.payment`, `N` = households, money rounded to 0.1):
@@ -176,14 +211,19 @@ work, and only the server can leave them out.
 `eventCounts.loanDefaults`, `metrics.govDebt * 1e6`. The server sends the debt in millions; `debt` is in whole dollars
 like the rest.
 
+Four more come from `C.publicWorks`, the town hall's own crew: `moved` (what the hall put in that week), `wagesPaid`
+(wages the crew paid that week), `crewCash` (what it still holds) and `crewStaff` (how many work there). A week without a
+crew is 0 in all four. They are `null` when nobody recorded them: an older server, and wages without a payment book.
+Recordings do not have them. A server that sends `setupWeeks` or `publicWorks` counts as one that records them.
+
 ## Everyone, from the server
 
 `SETUP` takes `people_every`, a whole number of weeks. Left out or 0, nothing changes. With it on,
-`SETUP_COMPLETE` gains `people: { every, ids, ages }`, and after the tick frame of tick 1 and of every tick that
+`SETUP_COMPLETE` gains `people: { every, ids, ages, setupWeeks }`, and after the tick frame of tick 1 and of every tick that
 divides by `people_every` the server sends:
 
 ```
-{ "type": "PEOPLE", "tick": 4, "count": 1000, "columns": { ... } }
+{ "type": "PEOPLE", "tick": 4, "count": 1000, "columns": { ... }, "flows": { "from": 2, "columns": { ... } } }
 ```
 
 Each column is base64 of a little-endian array in the order of `ids`:
@@ -196,6 +236,10 @@ Each column is base64 of a little-endian array in the order of `ids`:
 | `pay`, `owes`, `rent` | uint16 | Whole dollars. `owes` is rounded up after taking off a cent |
 | `mood`, `health` | uint8 | 0 to 100 |
 | `home` | uint8 | 1 no secure home, 2 owns it and has no landlord, 4 owes at least a dollar of rent |
+
+`flows` says where each household's money came from and went in the weeks `from` to `tick`. The columns are in
+[WEBSOCKET_PROTOCOL.md](WEBSOCKET_PROTOCOL.md#everyone). An older server leaves it out, and so does a recording.
+`setupWeeks` is how many weeks the town spends setting up, while its co-ops hire nearly everyone.
 
 It never touches the economy or its random numbers: the same seed gives the same town with it on or off.
 
@@ -232,13 +276,34 @@ run.pause() run.resume() run.setRules(i, changes) run.extend(weeks) run.finish()
 `setRules` lands within those few weeks. Its receipt becomes an entry in `ai` with `mine: true`, so the list of
 decisions shows what the player did in the same place as what a leader did.
 
+The server works up to 8 weeks ahead, so a year can be finished there while the screen is still in week 45. A finished
+run takes no change of rules. From then on `session.current().over` holds, for each town, `'year'` when another year can
+be added, `'last'` at the longest run (5,200 weeks) and null otherwise. The town hall then says that the change can start
+next year and offers **Add a year and apply**. `session.addYearWith(i, changes)` keeps the choice as pending, sends one
+`EXTEND`, and sends the `CONFIG` once every town of the run has the longer horizon. A year that is already being added
+takes the choice along. Nothing is extended without a press, and the date shown is the one on the receipt.
+A change still without an answer when the run ends is kept as `rules[i].later` and offered for the next year; if its
+receipt comes after all, it has started and is no longer offered. If the run is lost first, the choice moves to `failed`.
+At the end of a finished year the rules can still be changed for as long as a year can be added or is being added.
+
 Diamonds on the week slider mark town hall decisions, including decisions to leave the rules
-alone. Up and Down move one week. In Town Hall, the decision week shows one reading.
+alone. Up and Down move one week, there and on the graphs. In Town Hall, the decision week shows one reading.
 Once a later week is available, a changed rule compares the last reading before it took effect
 with the week on screen or the next decision, whichever comes first. Live job counts use the
 last actual household reading before the change and give its date. For example, a service
 price cap puts service prices beside the decision. Jobs, mood and the hall balance stay visible.
 A dash means there was no reading that week. Other changes can also affect these numbers.
+
+Below the change that makes the town hall hire people, the card says what came of it (`hiringAt` in `view/hiring.js`): who
+works there at the newest reading, what the hall moved to the crew, the wages paid and the cash the crew still has. Each
+has its own weeks, and an amount that was not recorded is left out. Only the weeks from the decision to the one on screen
+are read, up to the week before the rule is switched the other way. The person or the crew's staff chart is one tap away,
+and Back returns to the same decision. The rule's row under Rules now gives the headcount and leads to the same place.
+Recorded towns show the people alone.
+
+The hall's weekly spending covers the last eight weeks: income less the change in what the hall holds. A transfer to the
+crew inside those weeks is added back and shown on a line of its own with its date, because it was paid once. The chart
+keeps the full drop.
 
 `run.kind` says what went wrong: `full`, `unreachable`, `setup`, `dropped`, `lost`, `crashed` or `unreadable`. A run that
 ends on a week that does not divide by 4 stays at its last full reading. A leader's decision comes without a short

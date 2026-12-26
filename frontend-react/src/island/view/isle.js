@@ -47,11 +47,13 @@ import {
   giant,
   grab,
   headline,
+  leadingLoss,
   householdValue,
   hp,
   labels,
   openFrom,
   lensSay,
+  noShops,
   low,
   mHi,
   mLo,
@@ -142,8 +144,8 @@ export function bootIsle(onReady) {
   const weekOf = (id) =>
       route.v === 'places' && !T(id).recorded ? Math.max(0, Math.min(T(id).live, clock.fronts.get(id) ?? T(id).live)) : clock.t,
     placesNow = () => [...own.filter(T).map((id) => ({ id, name: T(id).name, own: 1 })), ...PLACES],
-    // looking back at week 20 needs some weeks after it
-    canLookBack = () => shows(route).every((id) => T(id).recorded || T(id).live > 30)
+    // looking back at week 20 needs some weeks after it, and a week on screen that has come as far
+    canLookBack = () => shows(route).every((id) => (T(id).recorded || T(id).live > 30) && weekOf(id) >= Land.WAS)
   const split = () => route.v === 'leaders' && route.a && route.a !== 'L_fixed',
     lensNow = () => (q === 'all' || q === 'old' || q === 'home' ? '' : q),
     many = (id) => (route.v === 'place' && T(id).recorded && size) || T(id).hh.length,
@@ -2703,7 +2705,7 @@ export function bootIsle(onReady) {
         if (asked) drawAsk()
         asked = route.v + canLookBack()
       }
-      if (press && now - press > 0.34 && grab && !grab.moved && !grip && !sel) {
+      if (press && now - press > 0.34 && grab && !grab.moved && !grip && !sel && canLookBack()) {
         held = true
         touched = null
       }
@@ -2924,7 +2926,7 @@ export function bootIsle(onReady) {
       const shop = giant(id, k)
       const sector = shop?.k === 'Food' ? 'food' : 'services'
       const percent = shop ? Math.round(shop.sh[k] * 100) + '%' : ''
-      const label = shop ? `Top in ${sector}` : 'No shops yet'
+      const label = shop ? `Top in ${sector}` : noShops(id, k)
       node.firstElementChild.textContent = percent
       node.lastElementChild.textContent = label
       const detail = shop ? `Top shop takes ${percent} of ${sector} sales` : label
@@ -2958,6 +2960,7 @@ export function bootIsle(onReady) {
                       ? per(id, count(id, t, 'w'))
                       : '$' + topS(id, t)
     },
+    loss: () => (route.v === 'place' && q === 'all' ? leadingLoss(route.a) : null),
     say(t) {
       const v = route.v,
         k = stepOf(t)
@@ -2982,7 +2985,7 @@ export function bootIsle(onReady) {
                 id,
                 t,
                 ((g) =>
-                  g ? `<b>$${Math.round(g.sh[k] * 100)}</b>of every $100 ${spent(g)} goes to ${g.n}` : 'No shops yet')(
+                  g ? `<b>$${Math.round(g.sh[k] * 100)}</b>of every $100 ${spent(g)} goes to ${esc(g.n)}` : noShops(id, k))(
                   giant(id, k),
                 ),
               )
