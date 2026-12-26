@@ -73,6 +73,12 @@ def review_profit(firm: Any, cfg: Any) -> None:
     firm.owner_margin += cfg.owner_profit_memory * (margin - firm.owner_margin)
 
 
+def caution_now(firm: Any, cfg: Any) -> float:
+    """The owner's caution, higher for a while after a near miss (``owners_learn_trade``)."""
+    caution = firm.owner.caution
+    return caution + (1.0 - caution) * cfg.owner_setback_caution * firm.owner_setback
+
+
 def staff_hold_weeks(firm: Any, cfg: Any) -> int:
     """Weeks an owner keeps people the shop does not need: longer when patient, longer when they care."""
     return round(between(cfg.owner_staff_hold_weeks_range, 0.5 * (firm.owner.patience + firm.owner.care)))
@@ -80,7 +86,7 @@ def staff_hold_weeks(firm: Any, cfg: Any) -> int:
 
 def short_staffed_weeks(firm: Any, cfg: Any) -> int:
     """Weeks a gap has to last before the owner hires for it."""
-    return round(between(cfg.owner_hire_wait_weeks_range, firm.owner.caution))
+    return round(between(cfg.owner_hire_wait_weeks_range, caution_now(firm, cfg)))
 
 
 def yearly_raise(firm: Any, cfg: Any) -> float:

@@ -43,6 +43,7 @@ from household_banking import money_in_reach
 from household_liquidity import accessible_liquidity
 from owned_bank import lending_rate, savings_rate
 from owner_character import OwnerCharacter, short_staffed_weeks, staff_hold_weeks
+from owner_trade_lessons import TradeMemory, highest_price
 from policy_schema import (
     LAND_TAX_DEFAULT, ORDERED_LEVERS as POLICY_ORDERED_LEVERS, SIMPLE_ENUM_LEVERS, TAX_LIMITS, VALID_LEVERS,
     normalize_food_credit_budget,
@@ -2286,6 +2287,9 @@ class FirmAgent(AgentMixin):
     profit_goal: float = 0.0  # Share of sales the owner wants left after every cost
     owner_margin: float = 0.0  # Share of sales left after every cost lately, as the owner sees it
     quality_spending_seen: float = 0.0  # accumulated_rd_investment at the owner's last look
+    # What the owner learned about the trade (owners_learn_trade)
+    owner_setback: float = 0.0  # 1 in a week of nearly running out of money, then fading
+    trade_memory: Optional[TradeMemory] = None  # Prices tried and the last look at other shops
     recent_staff_targets: List[int] = field(default_factory=list)  # Staff it needed in recent weeks, newest last
     sees_job_changers: bool = False  # Healthy, nobody spare: may take on someone who asks (owner_picks_staff)
     staff_weeks: Dict[int, int] = field(default_factory=dict)  # Weeks each current worker has been here (owner_picks_staff)
@@ -4784,6 +4788,7 @@ class FirmAgent(AgentMixin):
 
             # EMA smoothing to dampen oscillation.
             price_next = (self.price * 0.8) + (target_price * 0.2)
+            price_next = min(price_next, max(highest_price(self), total_cost_per_unit))
             price_next = max(self.min_price, price_next)
 
             if total_cost_per_unit > 0:
@@ -4824,6 +4829,7 @@ class FirmAgent(AgentMixin):
                 price_next = max(self.min_price, self.price * (1.0 - min(0.5, self.price_adjustment_rate)))
             elif self.owner is not None:
                 price_next = self._price_toward_goal()
+            price_next = min(price_next, highest_price(self))
 
             # Split cost floor: variable (labor, always) vs full (+ depreciation, demand-gated).
             if self.last_units_produced > 0.0:
