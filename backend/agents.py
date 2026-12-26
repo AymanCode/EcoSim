@@ -44,6 +44,7 @@ from household_liquidity import accessible_liquidity
 from owned_bank import lending_rate, savings_rate
 from owner_character import OwnerCharacter, short_staffed_weeks, staff_hold_weeks
 from owner_trade_lessons import TradeMemory, highest_price
+from starter_shops import PublicGrocer, plan_staff
 from policy_schema import (
     LAND_TAX_DEFAULT, ORDERED_LEVERS as POLICY_ORDERED_LEVERS, SIMPLE_ENUM_LEVERS, TAX_LIMITS, VALID_LEVERS,
     normalize_food_credit_budget,
@@ -2289,6 +2290,7 @@ class FirmAgent(AgentMixin):
     people_hired: int = 0  # Hires since warm-up (owners_learn_people)
     experience_worth: float = 1.0  # How much of the usual gain from years in the trade the owner believes in
     owner_lean_weeks: int = 0  # Weeks in a row the shop left its owner less than an ordinary wage (founders_have_reasons)
+    public_grocer: Optional[PublicGrocer] = None  # What the public grocer knows of the food trade (starter_shops_step_back)
     quality_spending_seen: float = 0.0  # accumulated_rd_investment at the owner's last look
     # What the owner learned about the trade (owners_learn_trade)
     owner_setback: float = 0.0  # 1 in a week of nearly running out of money, then fading
@@ -4141,7 +4143,10 @@ class FirmAgent(AgentMixin):
             and self.cash_balance >= bootstrap_cash_needed
             and self.expected_sales_units >= firm_config.min_expected_sales
         )
-        if needs_bootstrap:
+        if self.public_grocer is not None and not in_warmup:
+            target_workers, hire_limit, fire_limit = plan_staff(self, total_households)
+            liquidation_tier = "orders"
+        elif needs_bootstrap:
             target_workers = bootstrap_target
             planned_hires = min(target_workers - current_workers, hire_limit)
         elif self.burn_mode:

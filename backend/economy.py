@@ -74,6 +74,7 @@ from firm_research import PROJECT_MODELS, RESEARCH_CATEGORIES, ResearchState, sa
 from owned_bank import close_bank_week
 from payment_payroll import is_private_payroll_firm, leave_unpaid_jobs, nobody_applies
 from payments import PaymentBook, MONEY_EPS, proportional
+from starter_shops import charge_at_least_cost, cover_pay, hire_within_means, note_food_sales, review_public_grocer
 from service_space_investment import SERVICE_INFRASTRUCTURE_TERM_TICKS, evaluate_recurring_overflow
 from household_liquidity import (
     accessible_liquidity as household_accessible_liquidity,
@@ -344,6 +345,7 @@ class Economy:
         # Treasury's share of legacy exit deficits this tick (phase 12; see
         # _settle_legacy_exit_deficit), counted in this tick's spending.
         self.last_tick_gov_exit_deficit_cover: float = 0.0
+        self.last_tick_gov_public_grocer_pay: float = 0.0
         self.sector_subsidy_cap_this_tick: float = 0.0
         self.sector_subsidy_remaining_this_tick: float = 0.0
         self.last_tick_gov_subsidy_requested: float = 0.0
@@ -2685,6 +2687,7 @@ class Economy:
                 review_profit(firm, CONFIG.firms)
         if CONFIG.firms.owners_learn_trade:
             learn_from_last_week(self, CONFIG.firms)
+        review_public_grocer(self)
 
         self.last_regime_events = []
         self.last_health_diagnostics = {}
@@ -2705,6 +2708,7 @@ class Economy:
         self.last_tick_gov_public_works_jobs_authorized = 0
         self.last_tick_gov_post_warmup_stimulus = 0.0
         self.last_tick_gov_exit_deficit_cover = 0.0
+        self.last_tick_gov_public_grocer_pay = 0.0
         self.last_tick_gov_subsidy_requested = 0.0
         self.last_tick_gov_subsidy_denied_by_cap = 0.0
         self.bailout_eligible_firms_by_sector = {}
@@ -2931,6 +2935,7 @@ class Economy:
                 production_plan["planned_hires_count"] = 0
                 firm.planned_hires_count = firm.last_tick_planned_hires = 0
                 firm._record_hiring_block("owes_wages", wages_owed=float(firm.payment_wage_arrears))
+            hire_within_means(self, firm, production_plan)
             tick.firm_production_plans[firm.firm_id] = production_plan
             if not working_capital_bridges_run:
                 self._record_working_capital_candidate_diagnostics(
@@ -2948,6 +2953,7 @@ class Economy:
                 health_snapshot=health_snapshot,
                 profit_tax_rate=float(self.government.profit_tax_rate),
             )
+            charge_at_least_cost(firm, price_plan)
             self._apply_price_stabilization_to_plan(firm, price_plan)
             tick.firm_price_plans[firm.firm_id] = price_plan
 
@@ -3336,6 +3342,7 @@ class Economy:
         if payment_arm:
             from payment_loans import prepare_household_dues
             from payment_sectors import payment_deposit_quotes
+            cover_pay(self, frozen_wages)
             self.payment_book.settle_income(frozen_wages)
             from payment_behavior import observe_settled_tax
             observe_settled_tax(self)
@@ -3862,6 +3869,7 @@ class Economy:
             + self.last_tick_gov_bailouts
             + self.last_tick_gov_public_works_capitalization
             + self.last_tick_gov_post_warmup_stimulus
+            + self.last_tick_gov_public_grocer_pay
             + self.government.last_tick_debt_interest
             + (self.bank.last_tick_guarantee_received if self.bank is not None else 0.0)
         )
@@ -3872,6 +3880,7 @@ class Economy:
         per_firm_sales = tick.per_firm_sales
         firm_production_plans = tick.firm_production_plans
         firm_labor_outcomes = tick.firm_labor_outcomes
+        note_food_sales(self, per_firm_sales)
         # Phase 12: Handle firm bankruptcies and exits
         tick.bankruptcies_this_tick = self._handle_firm_exits()
         if self.last_tick_gov_exit_deficit_cover > 0.0:
@@ -3912,6 +3921,8 @@ class Economy:
         for firm in self.firms:
             if firm.firm_id in firms_with_wage_arrears:
                 continue
+            if firm.public_grocer is not None and firm.public_grocer.covered:
+                continue  # nobody takes money out of a shop town hall helps to pay
             healthcare_bonus = firm.distribute_healthcare_worker_bonus(self.household_lookup)
             tick.total_dividends_paid += healthcare_bonus
             dividends = firm.distribute_profits(self.household_lookup)
@@ -10342,6 +10353,7 @@ class Economy:
         metrics["gov_public_works_affordable_budget_this_tick"] = self.last_tick_gov_public_works_affordable_budget
         metrics["gov_public_works_jobs_authorized"] = float(self.last_tick_gov_public_works_jobs_authorized)
         metrics["gov_post_warmup_stimulus_this_tick"] = self.last_tick_gov_post_warmup_stimulus
+        metrics["gov_public_grocer_pay_this_tick"] = self.last_tick_gov_public_grocer_pay
         metrics["gov_subsidy_spend_this_tick"] = self.last_tick_gov_subsidies
         metrics["gov_subsidy_cap_this_tick"] = self.sector_subsidy_cap_this_tick
         metrics["gov_subsidy_remaining_this_tick"] = self.sector_subsidy_remaining_this_tick

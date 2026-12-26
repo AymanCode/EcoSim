@@ -791,6 +791,12 @@ class FirmBehaviorConfig:
     #   for the orders they get, and the public grocer shrinks to a small
     #   fallback once private grocers sell most of the food.
     starter_shops_step_back: bool = True
+    public_grocer_spare_staff: float = 1.15  # staff for this many times its usual weekly orders
+    public_grocer_weekly_change: float = 0.25  # share of its staff it can let go, or add, in a week
+    public_grocer_look_weeks: int = 8  # weeks of the town's food sales it goes by
+    public_grocer_step_back_share: float = 0.50  # private shops' share of food sold at which it steps back
+    public_grocer_return_share: float = 0.40  # and the share below which it comes back
+    public_grocer_households_per_place: int = 200  # one place per this many households as a fallback, at least two
 
     # founders_have_reasons (income_first only). A new shop is opened by someone
     #   who expects it to pay, with their own money in it, and they run it. An
