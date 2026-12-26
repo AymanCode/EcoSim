@@ -1,5 +1,6 @@
 import { clamp, lerp } from '../view/core.js'
-import { G, hits, mixh, rnd, sel, SICK } from '../view/kit.js'
+import { G, hits, mixh, rnd, sel } from '../view/kit.js'
+import { healthMark } from '../view/health.js'
 import { paint, house, shop, traveller, lights, dark } from './art.js'
 import { streets } from './streets.js'
 import { district, commute, weather } from './commute.js'
@@ -16,7 +17,8 @@ export function brand(id, f) {
   return { awn: mixh(palette[f.k] || '#90a5a3', f.b ? '#f9ead0' : '#8c3321', f.b ? 0.22 : rnd(f.id) * 0.24) }
 }
 
-const target = (person, a) => (a.way ? a : a.at === 'work' ? { x: person.lot.cx, y: person.lot.cy } : person.home)
+const target = (person, a) =>
+  a.way || a.at === 'square' ? a : a.at === 'work' ? { x: person.lot.cx, y: person.lot.cy } : person.home
 
 function path(c, way, scale) {
   c.save()
@@ -58,10 +60,10 @@ export function scene(town, portrait, mini) {
       const { x, y, w, h } = box
       if (w < 2 || h < 2) return
       const selected = sel?.id === id ? sel : null
-      const key = [k, town.folk.v, selected?.h?.i].join()
+      const key = [k, town.folk.v, selected?.h?.i, selected?.f?.id].join()
       if (last !== key) {
         last = key
-        reading = read(k, selected?.h)
+        reading = read(k, selected?.h, selected?.f)
       }
       const { shops, people } = reading
       const states = people.map((p) => commute(p, day))
@@ -70,7 +72,7 @@ export function scene(town, portrait, mini) {
       const a = states[index]
       const shopHere = shops.find((s) => s.f === selected?.f)
       const aim = me
-        ? inside
+        ? inside && me.home
           ? me.home
           : target(me, a)
         : shopHere
@@ -138,17 +140,11 @@ export function scene(town, portrait, mini) {
         cx < x0 - pad || cx > x1 + pad || cy < y0 - pad || cy > y1 + pad
       const night = dark(day)
       const lit = []
-      people.forEach(({ home, h, poor }, i) => {
+      people.forEach(({ home, h }, i) => {
         // The window glow extends 17 units from a point 7 below home.
-        if (outside(home.x, home.y, 26)) return
+        if (!home || outside(home.x, home.y, 26)) return
         house(c, home, snow)
-        if (states[i].at === 'home') {
-          if (night > 0) lit.push(people[i])
-          if (poor) {
-            c.fillStyle = SICK
-            c.fillRect(home.x - 3, home.y + 1, 6, 6)
-          }
-        }
+        if (states[i].at === 'home' && night > 0) lit.push(people[i])
         hit('house', { h }, home.x, home.y, 12)
       })
       hit('hall', { hall: 1 }, map.hall.x, map.hall.y, 27)
@@ -165,11 +161,11 @@ export function scene(town, portrait, mini) {
         hit('shop', { f }, lot.cx, lot.cy - a.h * 0.25, a.r / 2)
       }
       if (me?.way && !inside) path(c, me.way, scale)
+      const z = mini ? 14 : clamp(14 / scale, 14, 21)
       const drawPerson = (p, i) => {
         const a = states[i]
-        if (!a.way) return
-        const z = mini ? 14 : clamp(14 / scale, 14, 21)
-        traveller(c, a, p.h, k, z, p.poor)
+        if (!a.way && a.at !== 'square') return
+        traveller(c, a, p.h, k, z, p.health)
         hit('person', { h: p.h }, a.x, a.y - (a.mode === 2 ? 0 : z * 0.38), 9)
       }
       people.forEach((p, i) => {
@@ -180,6 +176,30 @@ export function scene(town, portrait, mini) {
       if (aim) {
         const radius = me ? 16 : shopHere ? shopHere.a.r * 0.74 + 3 : 38
         ring(c, aim.x, aim.y - (me && a.way && !inside ? 4 : 0), Math.max(radius, 13 / scale), scale)
+      }
+      // Keep the same symbol above a doorstep, pedestrian, bicycle or car,
+      // even under the night tint. Co-workers share a mark per health state.
+      const atWork = new Map()
+      const radius = (mini ? clamp(scale * 7, 1.65, 3) : clamp(scale * 7, 4, 7)) / scale
+      people.forEach((p, i) => {
+        const a = states[i]
+        if (a.at === 'work') {
+          const group = atWork.get(p.lot) || new Set()
+          group.add(p.health)
+          atWork.set(p.lot, group)
+          return
+        }
+        const { x, y } = target(p, a)
+        if (outside(x, y, z + radius * 2)) return
+        const lift = a.at === 'home' ? 3 : (a.mode === 2 ? z * 0.5 : z) + radius
+        healthMark(c, p.health, x, y - lift, radius)
+      })
+      for (const [lot, states] of atWork) {
+        let x = lot.cx - (states.size - 1) * radius * 1.25
+        for (const state of states) {
+          healthMark(c, state, x, lot.cy - 8, radius)
+          x += radius * 2.5
+        }
       }
       c.restore()
       return { me, a, settling }

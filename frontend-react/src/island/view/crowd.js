@@ -11,6 +11,7 @@ import { People } from './people.js'
 import { RM, clamp, lerp } from './core.js'
 import { Solid } from './solid.js'
 import { near, now, rnd, staff } from './kit.js'
+import { healthCode } from './health.js'
 
 // In a big town a person gets a turn only every few pictures, and then makes the whole way at once. Seen from close by
 // that is a hop, so the way is shared out over the pictures until the next turn, which starts where this one really ended.
@@ -2379,7 +2380,8 @@ const build = () => {
     D[q + 10] = p.el
     D[q + 11] = p.hd
     D[q + 12] = size
-    D[q + 13] = keep
+    // Read health every frame, independently of the budget for changing outfits.
+    D[q + 13] = I.health ? healthCode(I.now, p.n) : keep
     D[q + 14] = I.now.M[p.n] / 100
     D[q + 15] = p.hy
   }

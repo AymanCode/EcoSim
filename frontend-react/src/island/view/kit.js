@@ -49,6 +49,8 @@ import { Hall } from './hall.js'
 import { LEADERS, PLACES, need } from './recorded.js'
 import { frame, lease, on, onClose } from './lease.js'
 import { player } from './player.js'
+import { HEALTH_COLORS } from './health.js'
+export { HEALTH_COLORS, HEALTH_LABELS } from './health.js'
 
 const page_ =
   () => `<canvas id="cv"></canvas><div id="labels"></div><header><button id="back" aria-label="Back" hidden>${ICON.back}</button><h1 id="h1"></h1><div id="corner"></div></header>
@@ -161,7 +163,7 @@ export const head = (a, b) =>
 
 // Three states of health, the same on every page: 2 well, 1 poorly but able to work, 0 too ill to work.
 export const hp = (h, k) => (h.J[k] === UNABLE || h.J[k] === GONE ? 0 : h.he[k] < 50 ? 1 : 2),
-  SICK = '#f58fb3',
+  SICK = HEALTH_COLORS[0],
   HEALTH = ['Too ill to work', 'Poorly', 'Well']
 export const sickN = (id, t) => {
   const { J, E } = T(id).folk
@@ -171,7 +173,8 @@ export const sickN = (id, t) => {
     id,
     kOf(id, t),
     (q) => {
-      if (J[q] === UNABLE || J[q] === GONE) a++
+      if (J[q] === GONE) return
+      if (J[q] === UNABLE) a++
       else if (E[q] < 50) b++
     },
     folkOf(id).length,

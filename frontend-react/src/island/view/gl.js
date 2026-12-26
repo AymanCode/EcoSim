@@ -357,7 +357,10 @@ precision highp float;layout(location=0)in vec3 aP;layout(location=2)in vec4 i0;
 void main(){vec4 q=uM*vec4(dot(i0.xyz,aP)+i0.w,dot(i1.xyz,aP)+i1.w,dot(i2.xyz,aP)+i2.w,1.);vP=q.xyz;vN=mat3(uM)*vec3(i0.y,i1.y,i2.y);vU=vec2(mix(iC.x,iC.z,aP.x+.5),mix(iC.w,iC.y,aP.y));vE=iE;gl_Position=uVP*q;}`,
     SF = `#version 300 es
 precision highp float;in vec3 vP,vN;in vec2 vU;in vec4 vE;out vec4 o;uniform sampler2D uTex;${LIGHT}
-void main(){vec4 t=texture(uTex,vU,-.9);if(t.a<.06)discard;vec3 b=t.rgb/max(t.a,.01);vec3 n=normalize(vN);vec3 c=lit(b,normalize(n*.7+uSun),vP+upAt(vP)*.25,1.,vE.y);c=mix(c,b,.3*(1.-uLens*(1.-vE.y)));float nt=1.-dayAt(upAt(vP));c=mix(c,b*.9,.32*nt+vE.x);o=vec4(c,1.)*t.a*vE.w;}`,
+void main(){vec4 t=texture(uTex,vU,-.9);if(t.a<.06)discard;
+ // A health symbol already carries its final colour, even at night.
+ if(vE.x>1.5){o=t*vE.w;return;}
+ vec3 b=t.rgb/max(t.a,.01);vec3 n=normalize(vN);vec3 c=lit(b,normalize(n*.7+uSun),vP+upAt(vP)*.25,1.,vE.y);c=mix(c,b,.3*(1.-uLens*(1.-vE.y)));float nt=1.-dayAt(upAt(vP));c=mix(c,b*.9,.32*nt+vE.x);o=vec4(c,1.)*t.a*vE.w;}`,
     // stars and the glow of the air round a globe
     AV = `#version 300 es
 precision highp float;layout(location=0)in vec3 aP;out vec2 q;void main(){q=vec2(aP.x*2.,aP.y*2.-1.);gl_Position=vec4(q,.9999,1.);}`,
@@ -932,6 +935,7 @@ precision highp float;layout(location=0)in vec3 aP;out vec2 vQ;void main(){vQ=ve
       uFog: l.fog || [0, 1, 0, 0],
       uGlobe: 0,
       uLens: s.lens || 0,
+      uHealth: s.health ? 1 : 0,
       uNight: l.night || 0,
       uSM: SM,
       uSh: 0,

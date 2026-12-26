@@ -327,15 +327,18 @@
   border-radius: 50%;
   flex: none;
 }
-.island #key .pk {
-  background: radial-gradient(#f58fb3 35%, #f58fb300 72%);
-  transform: scale(1.35);
+.island #key .health-key {
+  color: var(--ink);
+  gap: 5px;
+}
+.island #key .health-key svg {
+  flex: none;
 }
 .island #key .bd {
   border-radius: 4px;
   height: 10px;
   width: 19px;
-  background: linear-gradient(90deg, #fff6ea 34%, #f58fb3 34%);
+  background: linear-gradient(90deg, #fff6ea 34%, #ff3426 34%);
 }
 .island #key .sn {
   background: #eef4fb;
@@ -374,7 +377,7 @@
 .island #key .ct {
   border-radius: 4px 4px 2px 2px;
   width: 12px;
-  background: #f3b4c6;
+  background: #ffdf00;
 }
 .island #key .fd {
   border-radius: 3px;

@@ -5,6 +5,7 @@ import { player } from '../view/player.js'
 import { T } from '../view/towns.js'
 import { schedule } from './loop.js'
 import { brand, scene } from './scene.js'
+import { healthKey } from '../view/health.js'
 import './rush.css'
 
 const gallery = () => route.v === 'places' || (route.v === 'leaders' && !route.a)
@@ -95,6 +96,7 @@ export function bootRush(ready) {
     wake()
   }
   cv.setAttribute('aria-label', 'Street map. Choose a person, business or town hall.')
+  cv.setAttribute('aria-describedby', 'key')
   watchSize(dock, () => player.dock(dock.offsetHeight))
   watchSize($('header'), () => wake())
 
@@ -206,19 +208,20 @@ export function bootRush(ready) {
       return '<b>' + number(count(route.a, t, 'w')) + '</b> in work out of ' + number(T(route.a).hh.length)
     },
     beat() {
-      return [focus()?.people.length, !!sel, focus()?.shops.length].join()
+      return [focus()?.people.length, sel?.h?.i, !!sel, focus()?.shops.length].join()
     },
     key() {
       const r = focus()
-      const cues = '<span>Cooler colors mean lower mood</span><span><i class="pk"></i>Poor health</span>'
+      const cues = '<span>Cooler colors mean lower mood</span>' + healthKey
       if (route.v !== 'place' || !r) return cues
       const shops = r.shops.length < r.open ? ' · ' + r.shops.length + ' of ' + r.open + ' businesses' : ''
       return (
         '<span>Illustrated trips · ' +
-        r.people.length +
+        r.people.filter((p) => p.home).length +
         ' homes shown' +
         shops +
         '</span><span>Bigger shops take a larger share of sales</span>' +
+        (r.people.some((p) => p.square) ? '<span>Shown by town hall · No home</span>' : '') +
         cues
       )
     },

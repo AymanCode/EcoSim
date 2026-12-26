@@ -8,7 +8,7 @@ import { createLiveTown } from '../live/town.js'
 import { everyoneOf, setupOf, weeksOf } from '../live/__tests__/madeUp.js'
 import { count, kOf } from '../view/core.js'
 import { alive } from '../view/kit.js'
-import { GONE, NOT_WORKING } from '../codes.js'
+import { GONE, LOOKING, NOT_WORKING, NO_HOME, UNABLE } from '../codes.js'
 
 function getTown(id) {
   const t = fromFile(JSON.parse(readFileSync('public/island/' + id + '.json', 'utf8')))
@@ -65,6 +65,43 @@ it('takes the same street to work and back, then stops when the job ends', () =>
   expect(read(k + 1).people.find((x) => x.h === p.h)?.way).toBeFalsy()
 })
 
+it('keeps the three health readings apart, even when two people stay home', () => {
+  const town = getTown('halden')
+  const plan = streets(town, false)
+  const read = district(town, plan)
+  const h = town.hh[0]
+  const sample = () => read(3, h).people.find((p) => p.h === h)
+  h.J[3] = LOOKING
+  h.he[3] = 50
+  expect(sample().health).toBe(2)
+  h.he[3] = 49
+  expect(sample().health).toBe(1)
+  expect(commute(sample(), 0.2).at).toBe('home')
+  h.J[3] = UNABLE
+  h.he[3] = 75
+  expect(sample().health).toBe(0)
+  expect(commute(sample(), 0.2).at).toBe('home')
+  h.x[3] |= NO_HOME
+  expect(sample().home).toBeNull()
+  expect(commute(sample(), 0.2).at).toBe('square')
+  h.J[3] = GONE
+  expect(sample()).toBeUndefined()
+})
+
+it('only swaps in an active selected shop and restores the same sample on deselection', () => {
+  const town = getTown('halden')
+  const plan = streets(town, false)
+  plan.lots.length = 1
+  const read = district(town, plan)
+  const before = read(3).shops
+  const other = town.firms.find((f) => f !== before[0].f && alive(f, 3))
+  const selected = read(3, null, other)
+  expect(selected.shops.map((s) => s.f)).toEqual([other])
+  expect(selected.people.every((p) => !p.way || p.firm === other)).toBe(true)
+  expect(read(3).shops).toEqual(before)
+  expect(read(3, null, { ...other, from_: 4 }).shops).toEqual(before)
+})
+
 it('reads mood in each displayed town and rewinds the weather and health with the week', () => {
   const n = 10000
   const t = createLiveTown({
@@ -90,8 +127,8 @@ it('reads mood in each displayed town and rewinds the weather and health with th
   feed(5, 8, 20, 30)
   towns.grew(t.id)
   expect(weather(t.id, 7).snow).toBeGreaterThan(0)
-  expect(at(8).every((p) => p.poor)).toBe(true)
-  expect(at(7).every((p) => !p.poor)).toBe(true)
+  expect(at(8).every((p) => p.health === 1)).toBe(true)
+  expect(at(7).every((p) => p.health === 2)).toBe(true)
   expect(weather(t.id, 3)).toEqual({ warmth: 1, snow: 0 })
   const warm = getTown('halden'),
     cold = getTown('verity')
