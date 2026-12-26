@@ -163,6 +163,49 @@ def test_profit_counts_quality_interest_and_wear_but_not_paying_back_a_loan(fact
     assert shop.owner_margin == before
 
 
+# --- short of cash ------------------------------------------------------------
+
+def _busy_but_short_of_cash(factory, owner=True, **fields):
+    """Ten staff who earn their pay, customers turned away, and three weeks of pay in the till."""
+    shop = _shop(factory) if owner else factory.firm(firm_id=8, category="Food", is_baseline=False, price=5.0)
+    shop.owner_picks_staff = True
+    staff = list(range(1, 11))
+    values = dict(employees=staff, actual_wages={i: 40.0 for i in staff}, wage_offer=40.0, cash_balance=1_200.0,
+                  units_per_worker=20.0, capital_stock=10.0, inventory_units=0.0, expected_sales_units=200.0,
+                  smoothed_profit_margin=0.1, revenue_ema=200.0, last_revenue=200.0, last_units_sold=200.0,
+                  last_units_produced=200.0)
+    for name, value in {**values, **fields}.items():
+        setattr(shop, name, value)
+    return shop
+
+
+def _let_go(shop, turned_away=80.0):
+    plan = shop.plan_production_and_labor(200.0, total_households=1_000, last_tick_unmet_units=turned_away)
+    assert not shop.survival_mode
+    return len(plan["planned_layoffs_ids"])
+
+
+def test_a_crowded_shop_keeps_staff_who_earn_their_pay_when_cash_is_short(factory):
+    assert _let_go(_busy_but_short_of_cash(factory, owner=False)) > 0  # what a shop with no character does
+    shop = _busy_but_short_of_cash(factory)
+    assert _let_go(shop) == 0 and not shop.sees_job_changers  # keeps everyone, takes on nobody
+    assert _let_go(_busy_but_short_of_cash(factory), turned_away=0.0) > 0  # nobody waiting: cut as before
+    assert _let_go(_busy_but_short_of_cash(factory, price=0.6)) > 0  # staff who cost more than they bring in
+
+
+def test_an_owner_short_of_cash_stops_paying_for_quality(factory):
+    def spent(owner, weeks_of_cash):
+        shop = _shop(factory) if owner else factory.firm(firm_id=8, category="Food", is_baseline=False, price=5.0)
+        shop.net_profit, shop.cash_runway_ticks, shop.quality_level = 300.0, weeks_of_cash, 5.0
+        shop.quality_decay_rate = 0.02
+        before, paid = shop.quality_level, shop.apply_rd_and_quality_update(1_000.0)
+        return paid, shop.quality_level - before
+
+    assert spent(False, 3.0)[0] > 0.0 and spent(True, 6.0)[0] > 0.0
+    paid, change = spent(True, 3.0)
+    assert paid == 0.0 and change < 0.0  # quality still slips while nothing is spent on it
+
+
 # --- a whole town -------------------------------------------------------------
 
 def _town(on, sequence="income_first", weeks=70, seed=5):

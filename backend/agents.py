@@ -3676,6 +3676,18 @@ class FirmAgent(AgentMixin):
             return min(current, max(recent[-hold:])) if len(recent) >= hold else current
         return target
 
+    def _worth_keeping_everyone(self, health: FirmHealthSnapshot, *, turned_customers_away: bool) -> bool:
+        """Whether an owner short of cash still keeps all the staff.
+
+        They do while the shop is not losing money, customers were turned away
+        last week, and the last person taken on brings in more than they cost.
+        """
+        if self.owner is None or not turned_customers_away or health.smoothed_profit_margin < 0.0:
+            return False
+        staff = len(self.employees)
+        brings_in = self.price * (self._capacity_for_workers(staff) - self._capacity_for_workers(staff - 1))
+        return brings_in > self._effective_base_wage_cost()
+
     def plan_production_and_labor(
         self,
         last_tick_sales_units: float,
@@ -4281,7 +4293,10 @@ class FirmAgent(AgentMixin):
                     health_snapshot.smoothed_profit_margin < 0.0
                     or health_snapshot.cash_runway_ticks < (firm_config.survival_mode_runway_weeks * 2.0)
                 )
-                if financially_stressed:
+                if financially_stressed and self._worth_keeping_everyone(
+                        health_snapshot, turned_customers_away=validated_lost_sales):
+                    target_workers = current_workers  # letting staff go would lose more than it saves
+                elif financially_stressed:
                     supported_workers = skeleton_min
                     if rolling_revenue > 0.0:
                         supported_workers = max(
@@ -5879,9 +5894,14 @@ class FirmAgent(AgentMixin):
             return 0.0
 
         # Feature 4: Pro-Cyclical R&D — tied to net profit margin
-        # Unprofitable firms spend nothing on R&D. Profitable firms scale up
+        # Unprofitable firms spend nothing on R&D, and neither does an owner who
+        # has less than about a month of pay left. Profitable firms scale up
         # R&D with margin, capped at a reasonable maximum.
-        if self.net_profit <= 0 or revenue <= 0:
+        short_of_cash = (
+            self.owner is not None
+            and self.cash_runway_ticks < firm_config.survival_mode_runway_weeks * 2.0
+        )
+        if self.net_profit <= 0 or revenue <= 0 or short_of_cash:
             rd_rate = 0.0
         else:
             net_margin = self.net_profit / revenue
