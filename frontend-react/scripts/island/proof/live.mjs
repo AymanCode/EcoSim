@@ -406,11 +406,20 @@ const heap = async () => {
 }
 async function rounds(row, note, id) {
   if ((await state(id)).on) await press('play', PRESS.play) // hold the weeks, so only the panels can add anything
+  const count = () => page.evaluate(() => document.querySelectorAll('*').length)
+  // A card may still be on its way out when it is counted. One that stays for 3 s is a leak.
+  const parts = async () => {
+    const n = await count(), t0 = Date.now()
+    let left = n
+    while (nodes.length && left > nodes[0] + 40 && Date.now() - t0 < 3000) { await nap(50); left = await count() }
+    if (left !== n) note('parts still going when first counted', `${n}, then ${left} after ${Date.now() - t0} ms`)
+    return left
+  }
   const size = [], nodes = [], d0 = await page.evaluate(() => window.__drawings())
   for (let i = 0; i < 10; i++) {
     await tap(i % 2 ? 'hall' : 'shop')
     await shut()
-    if (i === 1 || i === 5 || i === 9) { size.push(await heap()); nodes.push(await page.evaluate(() => document.querySelectorAll('*').length)) }
+    if (i === 1 || i === 5 || i === 9) { size.push(await heap()); nodes.push(await parts()) }
   }
   const d1 = await page.evaluate(() => window.__drawings()), grew = size[2] - size[0]
   row('memory after 2, 6 and 10 rounds', size.map((v) => v.toFixed(1)).join(', ') + ' MB', `at most ${LIMIT.heapMB} MB more`, grew <= LIMIT.heapMB)
