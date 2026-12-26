@@ -406,8 +406,35 @@ void main(){vec2 p=uV.xy+vQ*uV.z;float px=uV.z/512.,r=length(p),R=outR(atan(p.y,
  float al=smoothstep(-.35,.1,land);if(ln<0.){c=mix(uRoad*(.94+.12*g2),c,smoothstep(-.35,.1,dL));al=smoothstep(-.35,.1,dO);}oA=vec4(c*al,al);float big=kind==4?1.:0.;yard=max(yard,big*.1*max(smoothstep(3.5,3.,db),smoothstep(3.1,2.7,abs(pa.x))*step(0.,pa.y)*smoothstep(G.z+1.,G.z,pa.y)));oB=vec4((floor(own.w/16.+.01)+1.)/255.,clamp((e-big*1.2)/8.,0.,1.),yard,1.);}`
   const FRAG = `uniform vec3 uG1,uG2,uFo,uRo,uSa,uS1,uS2,uRd;uniform vec4 uWinB;uniform float uSnow,uFar,uA,uGK,uFine,uTown;uniform sampler2D uMap,uWin;uniform highp sampler2D uMeta;
 float own(vec2 q){vec2 x=q*1024.,i=floor(x),f=x-i,a=.5*(1.-f)*(1.-f),c=.5*f*f,b=1.-a-c;float s=0.;for(int j=0;j<3;j++)for(int k=0;k<3;k++)s+=(k==0?a.x:k==1?b.x:c.x)*(j==0?a.y:j==1?b.y:c.y)*step(abs(texelFetch(uMeta,ivec2(clamp(i+vec2(k-1,j-1),0.,1023.)),0).r*255.-uGK),.5);return smoothstep(.08,.92,s);}
-void main(){vec3 up=vec3(0,1,0),n=normalize(vN);float h=vA.x,n1=vn(vec3(vL.x,0.,vL.z)*1.1*uFine+3.),n2=vn(vec3(vL.x,0.,vL.z)*3.7*uFine+7.);vec3 c;float al=1.;
- if(h<0.){float d=-h;c=mix(uS1,uS2,smoothstep(.02,.62,d+n2*.07));float ph=d*22.*uFine-uT*.9+n2*5.;c+=vec3(.8,.92,.95)*smoothstep(.70,.98,sin(ph))*smoothstep(.36,.03,d)*.5;if(uFar>.5){float fall=smoothstep(9.,26.,length(vL.xz));c=mix(c,uS2*.62,fall);c+=smoothstep(.70,.79,vn(vL*vec3(2.4,1.,5.)*uFine+vec3(uT*.1,0,uT*.13)))*.06*(1.-fall*.6);}c=mix(c,vec3(.80,.90,.97),smoothstep(.45,.95,uSnow)*smoothstep(.26,.05,d+n2*.14)*.8);n=up;al=mix((1.-smoothstep(.36,.8,d))*(1.-smoothstep(11.9,13.2,max(abs(vL.x),abs(vL.z)))),1.,uFar);if(uFar>.5&&uFog.y>2.)al*=1.-smoothstep(uFog.y-20.,uFog.y-2.,distance(uEye,vP));if(al<.01)discard;c*=uAmbS+uSunC*.86;c=mix(c,uFogC,smoothstep(uFog.x,uFog.y,distance(uEye,vP))*uFog.z);o=vec4(c,1.)*al*uA;return;}
+void main(){
+ float h=vA.x;
+ vec3 c;
+ if(h<0.){
+   float al=1.,dist=distance(uEye,vP);
+   if(uFar>.5){
+     // The open sea mesh is always 1.6 deep, beyond the foam and snow.
+     if(uFog.y>2.)al=1.-smoothstep(uFog.y-20.,uFog.y-2.,dist);
+     if(al<.01)discard;
+     float fall=smoothstep(9.,26.,length(vL.xz));
+     c=mix(uS2,uS2*.62,fall);
+     c+=smoothstep(.70,.79,vn(vL*vec3(2.4,1.,5.)*uFine+vec3(uT*.1,0,uT*.13)))*.06*(1.-fall*.6);
+   }else{
+     float d=-h;
+     al=(1.-smoothstep(.36,.8,d))*(1.-smoothstep(11.9,13.2,max(abs(vL.x),abs(vL.z))));
+     if(al<.01)discard;
+     float n2=vn(vec3(vL.x,0.,vL.z)*3.7*uFine+7.);
+     c=mix(uS1,uS2,smoothstep(.02,.62,d+n2*.07));
+     float ph=d*22.*uFine-uT*.9+n2*5.;
+     c+=vec3(.8,.92,.95)*smoothstep(.70,.98,sin(ph))*smoothstep(.36,.03,d)*.5;
+     c=mix(c,vec3(.80,.90,.97),smoothstep(.45,.95,uSnow)*smoothstep(.26,.05,d+n2*.14)*.8);
+   }
+   c*=uAmbS+uSunC*.86;
+   c=mix(c,uFogC,smoothstep(uFog.x,uFog.y,dist)*uFog.z);
+   o=vec4(c,1.)*al*uA;
+   return;
+ }
+ vec3 n=normalize(vN);
+ float n1=vn(vec3(vL.x,0.,vL.z)*1.1*uFine+3.),n2=vn(vec3(vL.x,0.,vL.z)*3.7*uFine+7.);
  float n4=vn(vec3(vL.x,0.,vL.z)*21.);c=mix(uG1,uG2,smoothstep(.3,.72,n1*.6+n2*.4));c*=.93+.14*n4;float sl=1.-n.y;vec2 w=(vL.xz-uWinB.xy)/uWinB.z;vec4 m=uWinB.z>0.&&max(abs(w.x),abs(w.y))<.985?texture(uWin,w*.5+.5):texture(uMap,vL.xz/24.+.5);float on=m.a*(1.-uTown*step(texture(uMeta,vL.xz/24.+.5).r*255.,.5)*smoothstep(.24,.42,sl));c=c*(1.-on)+m.rgb*(on/max(m.a,.001))*(.94+.1*n4);c=mix(c,vec3(.55,.70,.38)*(.94+.1*n4),vA.z);
  float be=1.-smoothstep(.13,.27,h+n2*.05);c=mix(c,uSa*(.95+.08*n4),be*(1.-on)*(1.-vA.z));c=mix(c,uSa*.76,(1.-smoothstep(.0,.05,h))*(1.-vA.z)*.6);float rk=smoothstep(.14,.32,sl+n2*.04)*(1.-on);if(rk>.0){float ly=vn(vL*vec3(1.6,9.,1.6)+n1*3.),bl=vn(vL*vec3(2.1,3.2,2.1)+11.),b2=vn(vL*vec3(5.2,7.5,5.2)+5.);c=mix(c,uRo*(.66+.12*ly+.30*bl+.18*b2)*(.94+.12*n4),rk);}
  if(uSnow>.02){float s0=mix(1.6,.12,pow(uSnow,.62)),sn=smoothstep(s0-.04,s0+.2,min(h,2.)*.22+n1*.38+n2*.3+n4*.12-sl*.5);c=mix(c,mix(vec3(.80,.87,.96),vec3(.96,.975,1.),smoothstep(-.2,.6,dot(n,uSun))),sn*mix(.93,.42,on));}

@@ -117,6 +117,42 @@ describe('mountIsland', () => {
     }
   })
 
+  test('draws Places once all towns stand and keeps time without painting under setup', async () => {
+    const { mountIsland } = await import('../mount.js')
+    const gl = await import('../gl.js')
+    const islands = await import('../isle.js')
+    const host = document.body.appendChild(document.createElement('div'))
+    location.hash = '#places'
+    const onReady = vi.fn()
+    const view = mountIsland(host, { onReady })
+    try {
+      const draw = gl.GX.scene
+      const scene = vi.spyOn(gl.GX, 'scene')
+      let completeAtFirstDraw
+      scene.mockImplementation(function (...args) {
+        completeAtFirstDraw ??= Object.values(islands.Isle.isl).every((i) => i.ready && i.c)
+        return draw.apply(this, args)
+      })
+      await settled(host)
+      expect(onReady).toHaveBeenCalledOnce()
+      expect(completeAtFirstDraw).toBe(true)
+      scene.mockClear()
+      host.inert = true
+      view.clock.on = true
+      const week = view.clock.t
+      await step(6)
+      expect(scene).not.toHaveBeenCalled()
+      expect(view.clock.t).toBeGreaterThan(week)
+      host.inert = false
+      await step(3)
+      expect(scene).toHaveBeenCalled()
+      expect(onReady).toHaveBeenCalledOnce()
+    } finally {
+      view.dispose()
+    }
+    expect([frames.size, listeners, observers]).toEqual([0, 0, 0])
+  }, 60_000)
+
   test('2D opens the same town and cards without asking for a graphics context or spinning when still', async () => {
     const { mountIsland } = await import('../mount.js')
     const { eco } = await import('../kit.js')

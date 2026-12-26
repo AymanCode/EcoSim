@@ -34,7 +34,14 @@ function unpack(p, steps) {
     },
     lo = Inflate(p.cl, n),
     hi = Inflate(p.ch, n),
-    C = new Uint32Array(n)
+    C = new Uint32Array(n),
+    J = new Uint16Array(bytes('j')),
+    X = bytes('x')
+  // Normalize in place. Only job codes need widening before the substitutions.
+  for (let q = 0; q < n; q++) {
+    if (J[q] >= 250) J[q] = OLD[J[q]] ?? NOT_WORKING
+    X[q] &= HOME
+  }
   for (let i = 0; i < N; i++) {
     let v = 0
     for (let q = i * steps, end = q + steps; q < end; q++) C[q] = v = (v + (lo[q] | (hi[q] << 8))) & 65535
@@ -43,13 +50,13 @@ function unpack(p, steps) {
     ids: p.ids,
     ages: p.ages,
     rent: p.rent,
-    J: Uint16Array.from(bytes('j'), (v) => (v < 250 ? v : (OLD[v] ?? NOT_WORKING))),
+    J,
     E: bytes('e'),
     M: bytes('m'),
     C,
-    W: Uint16Array.from(bytes('w')),
-    O: Uint16Array.from(bytes('o')),
-    X: bytes('x').map((v) => v & HOME),
+    W: new Uint16Array(bytes('w')),
+    O: new Uint16Array(bytes('o')),
+    X,
   }
 }
 

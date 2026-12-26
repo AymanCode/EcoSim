@@ -2683,7 +2683,10 @@ export function bootIsle(onReady) {
     ],
     KEY = KEYS.map(([a, b, c]) => `<span class="key"><i style="color:${c}">${a}</i>${b}</span>`).join(''),
     per = (id, n) => Math.round((n / T(id).hh.length) * 100)
-  start(onReady, {
+  // Keep building one town at a time. The opaque loading screen already
+  // fades away, so only draw the first picture once the whole set is ready.
+  let opening = true
+  start(null, {
     loose: 1,
     tells: 1,
     tones: {
@@ -2753,9 +2756,9 @@ export function bootIsle(onReady) {
           } else raise(I, z.full)
           I.setting = null
           if (!I.c) I.c = { ...z, L: [...z.L] }
-          I.a = near(I.a || 0, 1, dt, 9)
+          I.a = opening ? 1 : near(I.a || 0, 1, dt, 9)
           // while the towns stand small beside each other, what opening one of them needs is made in the spare time
-          if (!z.full && I.a > 0.98 && !warmed && !I.warm) {
+          if (!opening && !z.full && I.a > 0.98 && !warmed && !I.warm) {
             warmed = true
             I.warming ||= Crowd.ground(I)
             I.warm = I.warming.next().done
@@ -2764,6 +2767,7 @@ export function bootIsle(onReady) {
         }
         if (I.a > 0.02) L.push([I, !!z])
       }
+      if (opening && !Object.keys(Z).every((id) => isl[id].ready && isl[id].c)) return
       if (L.length && !L.some(([I]) => I.c.full))
         GX.scene({
           a: 1,
@@ -2797,6 +2801,10 @@ export function bootIsle(onReady) {
         })
       for (const [I, on] of L) draw(I, clamp(I.a, 0, 1), route.v === 'places' ? stepOf(weekOf(I.id)) : k, dt, !!I.c.full)
       over(c, s, L)
+      if (opening) {
+        opening = false
+        onReady?.()
+      }
     },
     labels(s) {
       wet = names = []

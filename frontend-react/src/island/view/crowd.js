@@ -65,7 +65,10 @@ const build = () => {
     E = 66,
     ROOT = Math.SQRT2,
     SPANS = Geo.SPANS,
-    bridges = (I) => SPANS.filter((x) => Math.hypot(x, midY(x)) < outR(I.st, Math.atan2(midY(x), x)) * 0.93),
+    // River crossings depend only on the island shape. The clinic span can change and is checked separately.
+    crossings = Object.create(null),
+    bridges = ({ st }) =>
+      (crossings[st] ||= SPANS.filter((x) => Math.hypot(x, midY(x)) < outR(st, Math.atan2(midY(x), x)) * 0.93)),
     BIT = People.BIT
   // does a bit of a long job, true when it is finished
   const within = (job, ms) => {
@@ -119,9 +122,10 @@ const build = () => {
   // on a bridge you walk down the middle; its edges are railings
   const side = (I, x, y) => {
     for (const X of bridges(I)) {
-      const a = Math.abs(x - X),
-        d = Math.abs(y - midY(X) - wig(I.st, X))
-      if (a < 2.3 && d < 4.9) return a < 1.25 ? 1 : -1
+      const a = Math.abs(x - X)
+      if (a >= 2.3) continue
+      const d = Math.abs(y - midY(X) - wig(I.st, X))
+      if (d < 4.9) return a < 1.25 ? 1 : -1
       if (a < 1.25 && d < 5.6) return 1
     }
     const c = I.span
