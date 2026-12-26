@@ -67,6 +67,7 @@ from household_banking import everyday_banking, money_in_reach, money_to_bank, s
 from firm_hiring import pick_applicants, weakest_first
 from owner_character import between, give_character, review_profit, yearly_raise
 from owner_lessons import count_hires, learn_experience_worth
+from owner_trade_lessons import learn_from_last_week
 from household_cushion import comfort_shares, cushion_budgets, cushion_gap, cushion_target, hard_times_worry, own_job_worry, trait_position, worry_level
 from firm_research import PROJECT_MODELS, RESEARCH_CATEGORIES, ResearchState, sample_entry_quality
 from owned_bank import close_bank_week
@@ -2677,6 +2678,8 @@ class Economy:
                 if firm.owner is None:
                     give_character(firm, CONFIG.firms, int(CONFIG.random_seed))
                 review_profit(firm, CONFIG.firms)
+        if CONFIG.firms.owners_learn_trade:
+            learn_from_last_week(self, CONFIG.firms)
 
         self.last_regime_events = []
         self.last_health_diagnostics = {}

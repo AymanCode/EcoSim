@@ -774,6 +774,18 @@ class FirmBehaviorConfig:
     #   grow careful after a near miss, take back a price rise that cost them
     #   customers, and look at their rivals a few times a year.
     owners_learn_trade: bool = True
+    owner_setback_caution: float = 0.5  # share of the way to most careful that a fresh setback takes an owner
+    owner_setback_weeks: float = 52.0  # a setback loses 1/52 of its weight a week once the danger is over
+    owner_price_rise_noticed: float = 0.02  # a price this much above the last settled one is put on trial
+    owner_price_trial_weeks_range: Tuple[int, int] = (4, 8)  # weeks of sales before judging it: most hasty, most patient
+    owner_takings_slack: float = 0.03  # a smaller fall in weekly takings is taken for chance
+    owner_no_raise_weeks: int = 13  # weeks without a new rise after one that backfired
+    owner_look_weeks_range: Tuple[int, int] = (13, 26)  # between looks at the other shops: most hasty, most patient
+    owner_sales_change_noticed: float = 0.05  # change in own sales between two looks that counts
+    owner_similar_quality: float = 1.0  # quality points within which another shop is as good
+    owner_goal_step: float = 0.01  # share of sales the profit goal moves by at one look
+    owner_goal_most_given_up: float = 0.05  # never further below the goal they opened with
+    owner_goal_lowest: float = 0.03  # and never below this
 
     # starter_shops_step_back (income_first only). The public starter shops staff
     #   for the orders they get, and the public grocer shrinks to a small
