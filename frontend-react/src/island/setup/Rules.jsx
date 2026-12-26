@@ -295,10 +295,13 @@ export default function Rules({ town, rules, pending, notes = {}, next = null, o
   useLayoutEffect(() => {
     const active = document.activeElement, there = foot.current
     if (!there || !(there.contains(active) || (active === document.body && pressed.current))) return
-    const rule = () => box.current.querySelector('.ru-active :is(input[type=range], input:checked)') ?? box.current.querySelector('[role=tab][aria-selected=true]')
-    if (!open) rule()?.focus({ preventScroll: true })
+    // The rule that was changed, unless the player went on to another kind of rules.
+    if (!open) {
+      const rule = box.current.querySelector(`.ru-pane:not([inert]) [data-rule="${kept[0]?.id}"] :is(input[type=range], input:checked)`)
+      ;(rule ?? box.current.querySelector('[role=tab][aria-selected=true]'))?.focus({ preventScroll: true })
+    }
     else if (!there.contains(active)) (there.querySelector('.ru-start') ?? there).focus({ preventScroll: true })
-  }, [waiting, over, open])
+  }, [waiting, over, open, kept])
 
   const noteOf = rule => waiting && rule.levers.some(lever => lever in pending.changes)
     ? 'Starts soon'

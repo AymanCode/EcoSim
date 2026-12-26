@@ -231,6 +231,7 @@ describe('the panel', () => {
       slide('Tax on paychecks', 5)
       const scale = screen.getByLabelText('Tax on paychecks')
       act(() => scale.focus())
+      act(() => screen.getByLabelText('Tax on shop profits').focus()) // passed on the way to the button
       act(() => screen.getByRole('button', { name: 'Start this rule' }).focus())
       rerender(show({ next: 'year' }))
       expect(screen.getByRole('button', { name: 'Add a year and apply' })).toHaveFocus()
