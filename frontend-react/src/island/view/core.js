@@ -1,5 +1,7 @@
 // Shared by everything in the view: the week clock, the address, wording, and what a leader changed.
 import { GONE, LOOKING, NOT_WORKING, PEOPLE_EVERY, UNABLE, stepOf as readingOf } from '../codes.js'
+import { DEFAULT_POLICY } from '../../next/catalog.js'
+import { RULES as LIVE_RULES, changesBetween, levelOf, ruleHelp, valueOf, whoOf, whoOptions } from '../setup/levers.js'
 import { LEADERS, PLACES } from './recorded.js'
 import { T, towns } from './towns.js'
 import { frame, later, on, watchSize } from './lease.js'
@@ -123,8 +125,11 @@ export const doing = (h, t) => {
 const DEC = {}
 export const decisionsOf = (id) => DEC[id] || []
 // The player may have changed the rules a town started with.
-export const ruleNow = (id) =>
-  P(id).rule + (!T(id)?.recorded && decisionsOf(id).some((d) => d.t <= clock.live) ? ', changed since' : '')
+export const ruleNow = (id) => {
+  const town = T(id),
+    played = Math.max(clock.fronts.get(id) ?? -1, clock.feed?.includes(town) ? clock.live : -1)
+  return P(id).rule + (!town?.recorded && decisionsOf(id).some((d) => d.t <= played) ? ', changed since' : '')
+}
 
 // Week clock
 // `live` is the newest week the page has reached. Everything before it is kept, so looking back is instant. Nothing on the page may read past it.
@@ -200,7 +205,10 @@ export const clock = {
   watch(ids) {
     const L = ids.map(T).filter((t) => t && !t.recorded),
       same = ids.length === this.ids.length && ids.every((id, i) => id === this.ids[i]),
-      was = this.feed
+      was = this.feed,
+      before = this.live,
+      atFront = !this.back,
+      endedComparison = this.over && this.ids.length > 1
     this.keep()
     this.ids = [...ids]
     this.feed = L.length ? L : null
@@ -214,13 +222,15 @@ export const clock = {
         stay = was && was.some((t) => this.feed.includes(t))
       this.live = Math.min(have, ...L.map((t) => this.fronts.get(t.id) ?? have))
       this.last = this.end()
-      if (!stay) {
+      const returned = !same && stay && this.live > before
+      if (!stay || (returned && atFront)) {
         this.t = this.live
         Object.assign(this, { v: 0, gap: 0, since: 0 })
       }
       this.had = have
       // a run that comes on screen for the first time is running
       if (fresh && this.live < this.last) this.on = true
+      if (returned && atFront && endedComparison && this.live < this.last) this.on = true
       this.keep()
     } else {
       this.live = this.played
@@ -244,7 +254,7 @@ export const clock = {
     )
   },
   keep() {
-    if (this.feed) for (const t of this.feed) this.fronts.set(t.id, this.live)
+    if (this.feed) for (const t of this.feed) this.fronts.set(t.id, Math.max(this.fronts.get(t.id) ?? 0, this.live))
     else this.played = this.live
   },
   // fn(week) hears how far the live towns on screen have been played, so the server can be held just ahead of it. Returns how to stop.
@@ -680,12 +690,40 @@ const SHOPS = { food: 'food', housing: 'home', services: 'service', healthcare: 
   AREA = { food: 'Food shops', housing: 'Homes', services: 'Service shops', healthcare: 'Doctor visits' }
 export const Cap = (s) => s.replace(/^./, (m) => m.toUpperCase()),
   low_ = (s) => s.replace(/^./, (m) => m.toLowerCase())
+const liveRuleValue = (rule, policy, people) => {
+  const who = whoOf(rule, policy),
+    target = who && whoOptions(rule, policy).find((option) => option.id === who),
+    value = valueOf(rule, policy, people)
+  return target ? `${value} · ${target.name}` : value
+}
+
+function liveChanges(town, changes, was, is) {
+  const changed = changesBetween(was, is)
+  return LIVE_RULES.flatMap((rule) => {
+    const at = changes.findIndex(([lever]) => rule.levers.includes(lever) && lever in changed)
+    if (at < 0) return []
+    const from = liveRuleValue(rule, was, town.n),
+      to = liveRuleValue(rule, is, town.n),
+      a = levelOf(rule, was),
+      b = levelOf(rule, is),
+      verb = LEVERS[rule.id]?.[b >= a ? 2 : 3],
+      title = verb ?? `Changed ${low_(rule.name)}`
+    return [{
+      at, kind: rule.kind, title, short: rule.name, noun: rule.name, from, to, val: to, a, b,
+      flip: rule.toggle || a === b,
+      plain: rule.toggle || whoOf(rule, was) !== whoOf(rule, is),
+      does: () => ruleHelp(rule, is),
+    }]
+  }).sort((a, b) => a.at - b.at)
+}
+
 // One change per rule, though the simulator may set it with two or three switches. short and val are for tight places, noun and from and to for the opened decision
 function changesOf(id, d) {
+  const town = T(id)
   // two changes a week apart: the second starts from the first
   const was = {
       ...polAt(id, d.t - 2),
-      ...(T(id).recorded ? {} : Object.fromEntries(d.ch.filter((c) => c[1] !== undefined))),
+      ...(town.recorded ? {} : Object.fromEntries(d.ch.filter((c) => c[1] !== undefined))),
     },
     is = { ...was, ...Object.fromEntries(d.ch.map((c) => [c[0], c[2]])) },
     moved = (k) => was[k] !== is[k],
@@ -702,6 +740,7 @@ function changesOf(id, d) {
       })
       ks.forEach((k) => keys.delete(k))
     }
+  if (!town.recorded) return liveChanges(town, d.ch, was, is)
   if (keys.has('public_works')) {
     const on = is.public_works === 'on'
     add('Public jobs', ['public_works'], {
@@ -983,8 +1022,16 @@ export const USUAL = {
   infrastructure_spending: 'none',
 }
 export function rulesOf(id, max = 4, t = clock.t) {
-  const p = polAt(id, t),
-    d = USUAL,
+  const p = polAt(id, t)
+  if (!T(id).recorded) {
+    const changed = changesBetween(DEFAULT_POLICY, p),
+      own = LIVE_RULES.filter((rule) => rule.levers.some((lever) => lever in changed))
+    return (own.length ? own : LIVE_RULES.slice(0, 4)).slice(0, max).map((rule) => {
+      const bars = rule.toggle ? 1 : 4
+      return { k: rule.id, n: rule.name, f: [Math.round(levelOf(rule, p) * bars), bars, liveRuleValue(rule, p, T(id).n)] }
+    })
+  }
+  const d = USUAL,
     rows = RULES.filter(([k]) => p[k] !== undefined).map(([k, n, f]) => ({
       k,
       n: n.call ? n(p) : n,

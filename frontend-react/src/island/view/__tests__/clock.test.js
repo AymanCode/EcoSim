@@ -198,6 +198,25 @@ describe('the clock of a live town', () => {
     play(5)
     expect(clock.live).toBe(27)
   })
+  test.each([true, false])('returns to the longer town after a comparison, playing: %s', (playing) => {
+    const long = towns.add(town('long', 156, 87))
+    const short = towns.add(town('short', 52, 51))
+    short.done = true
+    clock.watch(['long'])
+    long.ai.push({ t: 70, s: 70, ok: true, mine: true, ch: [['land_tax', 0.04, 0.1]] })
+    towns.grew('long')
+    if (!playing) clock.toggle()
+
+    clock.watch(['short', 'long'])
+    clock.step(DT)
+    expect([clock.t, clock.live, clock.last, clock.on]).toEqual([51, 51, 51, false])
+    expect(core.ruleNow('long')).toContain('changed since')
+    clock.watch(['long'])
+    expect([clock.t, clock.live, clock.last, clock.on]).toEqual([87, 87, 155, playing])
+    clock.watch([])
+    expect(core.ruleNow('long')).toContain('changed since')
+    expect(core.ruleNow('short')).not.toContain('changed since')
+  })
 })
 
 describe('what is read stops at the newest week', () => {
@@ -221,6 +240,39 @@ describe('what is read stops at the newest week', () => {
     towns.grew('mine')
     expect(core.decisionsOf('mine')[0]).toBe(d)
     expect(d.s.out).toBe(5)
+  })
+  test('shows all applied live rules in their setup units, at the week they took effect', () => {
+    const t = towns.add(town('mine', 104, 12))
+    t.pt[0][1] = {
+      ...t.pol, land_tax: 0.04, surplus_distribution: 'off', investment_tax_rate: 0.1, technology_spending: 'none',
+      price_stabilization_target: 'food', price_stabilization_level: 'soft',
+    }
+    const first = { ...t.pt[0][1], land_tax: 0.1 }
+    const second = { ...first, surplus_distribution: 'on', investment_tax_rate: 0.173, technology_spending: 'medium', price_stabilization_target: 'services' }
+    t.pt.push([6, first], [9, second])
+    t.pol = second
+    t.ai.push(
+      { t: 5, s: 5, ok: true, mine: true, ch: [['land_tax', 0.04, 0.1]] },
+      { t: 8, s: 8, ok: true, mine: true, ch: [
+        ['surplus_distribution', 'off', 'on'], ['investment_tax_rate', 0.1, 0.173],
+        ['technology_spending', 'none', 'medium'], ['price_stabilization_target', 'food', 'services'],
+      ] },
+    )
+    towns.grew('mine')
+
+    const [land, other] = core.decisionsOf('mine')
+    expect(land).toMatchObject({ kept: false, from: '4¢ a space', to: '10¢ a space' })
+    expect(other.list.map(({ noun, from, to }) => [noun, from, to])).toEqual([
+      ['Sharing spare money', 'Kept', 'Shared'],
+      ['Tax on shop upgrades', '10%', '17.3%'],
+      ['Better goods', 'None', '$500 a week'],
+      ['Price rises', '3% a week · Food', '3% a week · Services'],
+    ])
+    const values = (week, max) => Object.fromEntries(core.rulesOf('mine', max, week).map(({ k, f }) => [k, f[2]]))
+    expect(values(4, 8)).not.toHaveProperty('land_tax')
+    expect(values(5, 8)).toMatchObject({ land_tax: '10¢ a space', price_stabilization: '3% a week · Food' })
+    expect(values(8, 8)).toMatchObject({ surplus_distribution: 'Shared', technology_spending: '$500 a week' })
+    expect(core.rulesOf('mine', 2, 8)).toHaveLength(2)
   })
 })
 
