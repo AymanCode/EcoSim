@@ -72,6 +72,93 @@
 .island #say {
   text-wrap: pretty;
 }
+/* A large loss of staff leads. The sentence that is there every other week becomes a second line under it. */
+.island #say:has(> [data-loss]:not([hidden])) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  align-content: center;
+  gap: 2px 8px;
+}
+.island #say > [data-loss]:not([hidden]) {
+  grid-area: 1 / 1;
+  justify-self: start;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 2px 10px;
+  border-radius: 8px;
+  background: var(--fill);
+  color: var(--ink);
+  font-size: 16px;
+  line-height: 1.15;
+  text-align: left;
+  animation: island-settle 0.3s both;
+}
+.island #say > [data-loss]:enabled:hover {
+  background: var(--line);
+}
+.island #say > [data-loss] b {
+  flex: none;
+  margin: 0;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.island #say > [data-loss] b.long {
+  font-size: 32px;
+}
+.island [data-loss] b svg {
+  width: 0.56em;
+  height: 0.56em;
+}
+.island [data-loss] strong {
+  color: var(--acc);
+  font-weight: 650;
+}
+.island [data-loss] span span {
+  white-space: nowrap;
+}
+.island #say > [data-loss]:not([hidden]) ~ p {
+  grid-area: 2 / 1;
+  padding-left: 10px;
+  font-size: 15px;
+  line-height: 1.2;
+}
+.island #say > [data-loss]:not([hidden]) ~ p b {
+  font: inherit;
+  font-weight: 650;
+  letter-spacing: 0;
+  margin-right: 4px;
+  vertical-align: baseline;
+}
+.island #say > [data-loss]:not([hidden]) ~ #more {
+  grid-area: 1 / 2 / 3 / 3;
+}
+@media (min-width: 900px) {
+  .island #say > [data-loss] {
+    font-size: 17px;
+  }
+  .island #say > [data-loss] b.long {
+    font-size: 38px;
+  }
+  /* An open card stacks the dock. Both lines then share the height one had. */
+  .island #dock.side #say:has(> [data-loss]:not([hidden])) {
+    gap: 0 8px;
+  }
+  .island #dock.side #say > [data-loss] {
+    min-height: 0;
+    padding-block: 0;
+  }
+  .island #dock.side #say > [data-loss] b {
+    font-size: 28px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .island #say > [data-loss] {
+    animation: none !important;
+  }
+}
 .island #labels b,
 .island #labels span,
 .island h1 {

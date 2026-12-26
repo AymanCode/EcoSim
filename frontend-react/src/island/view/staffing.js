@@ -10,9 +10,9 @@ export function staffChange(firm, k) {
   return { firm, from: tickOfStep(k - 1), to: tickOfStep(k), before, after }
 }
 
-function largestLoss(town, k, employers, through = k) {
+function largestLoss(town, k, employers, through = k, percent = 1) {
   if (!town.firms?.length || !(town.n > 0)) return null
-  const minimum = Math.max(2, Math.ceil(town.n / 100))
+  const minimum = Math.max(2, Math.ceil((town.n * percent) / 100))
   const ids = new Map()
   for (const f of town.firms) if (f?.id != null) ids.set(f.id, (ids.get(f.id) ?? 0) + 1)
   let best = null
@@ -33,14 +33,24 @@ function largestLoss(town, k, employers, through = k) {
 }
 
 // Like other News events, a change stays for eight weeks from the week it was observed.
-export function newsLoss(town, t) {
+function recentLoss(town, t, percent) {
   const week = Math.floor(Math.min(t, town.live)) + 1
   const through = stepOf(week - 1, town.k + 1)
   for (let k = through; k > 0 && tickOfStep(k) > week - 8; k--) {
-    const loss = largestLoss(town, k, null, through)
+    const loss = largestLoss(town, k, null, through, percent)
     if (loss) return loss
   }
   return null
+}
+
+export const newsLoss = (town, t) => recentLoss(town, t, 1)
+
+// The loss a town leads with: at least one in twenty households at one business between two readings.
+// `setup` marks the reading in which setup ended, when the town says how long setup was.
+export function headlineLoss(town, t) {
+  const loss = recentLoss(town, t, 5)
+  const last = town.setupWeeks ?? null
+  return loss && { ...loss, setup: last !== null && loss.from <= last && last < loss.to }
 }
 
 export function waitingLoss(town, t) {

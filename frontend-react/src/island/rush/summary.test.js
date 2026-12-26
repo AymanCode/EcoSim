@@ -195,3 +195,38 @@ it('opens the resident, trading shop, town rules and matching pay graph from the
   next.click()
   expect(action).toHaveAccessibleName('Meet ' + h.name)
 })
+
+it('puts a large loss of staff beside the people who want a job, and gives the focus back', () => {
+  const at = (week) => {
+    clock.set(week - 1, true)
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift' })) // a map at rest draws again on input
+    paint()
+  }
+  const loss = () => $('#corner [data-loss]')
+  at(16)
+  expect(loss()).toHaveAccessibleName('438 to 384 staff at Town Food Co-op, weeks 12 to 16')
+  expect(loss().nextElementSibling).toBe($('#corner [data-jobless]'))
+  loss().focus()
+  loss().click()
+  paint()
+  expect(eco.sel).toMatchObject({ id: 'halden', staff: true })
+  expect($('#sheet [data-v="staff"]')).toHaveAttribute('aria-selected', 'true')
+  expect($('#sheet .cut b')).toHaveTextContent('384')
+  expect(clock.t).toBe(15)
+  expect(loss()).toHaveAttribute('hidden')
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+  paint()
+  expect(loss()).toHaveFocus()
+  loss().click()
+  at(60)
+  $('#sheet .x').click()
+  paint()
+  expect(loss()).toHaveAttribute('hidden')
+  expect(report()).toHaveFocus()
+  at(13)
+  expect(loss()).toHaveAccessibleName(/^925 to 438 staff/)
+  towns.get('halden').setupWeeks = 10
+  towns.grew('halden')
+  paint()
+  expect(loss()).toHaveTextContent('Setup is over. Town Food Co-op went from 925 to 438 staff.')
+})
