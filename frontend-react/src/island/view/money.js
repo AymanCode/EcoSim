@@ -20,6 +20,9 @@ const KINDS = {
 // Ten columns and two savings readings, each rounded to a dollar, can be this far apart and still agree.
 const ROUNDING = 6
 
+// The weeks between reading k and the one before it.
+export const spanOf = (k) => ({ from: k < 1 ? 1 : tickOfStep(k - 1) + 1, to: tickOfStep(k) })
+
 // -> { state, k, from, to, before, after, change, lines, lead }. `state` is
 //   'first'    the first reading, so there is no change yet
 //   'none'     nobody recorded where the money came from (recorded towns, older servers, a gap in the weeks)
@@ -29,8 +32,7 @@ const ROUNDING = 6
 export function moneyAt(town, h, k) {
   const after = h.c[k]
   if (k < 1) return { state: 'first', k, to: tickOfStep(0), after, lines: [] }
-  const from = tickOfStep(k - 1) + 1
-  const to = tickOfStep(k)
+  const { from, to } = spanOf(k)
   const before = h.c[k - 1]
   const change = after - before
   const base = { k, from, to, before, after, change, lines: [] }
@@ -56,7 +58,7 @@ export function moneyAt(town, h, k) {
 }
 
 export const labelOf = ({ kind, amount, firm }) =>
-  firm ? 'Payouts from their business' : KINDS[kind][amount < 0 ? 1 : 0]
+  firm ? 'Their business' : KINDS[kind][amount < 0 ? 1 : 0]
 const phraseOf = ({ kind, amount, firm }) => (firm ? `their business, ${firm.n}` : KINDS[kind][amount < 0 ? 3 : 2])
 
 export const dollars = (v) => `$${Math.abs(v).toLocaleString('en-US')}`
@@ -64,8 +66,9 @@ export const signed = (v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${dollars(v)}`
 
 const weekOfYear = (tick) => ((tick - 1) % 52) + 1
 const yearOf = (tick) => Math.floor((tick - 1) / 52) + 1
-// The weeks of one reading never cross a year: 52 divides by 4.
-export const weeksOf = ({ from, to }) => `year ${yearOf(to)}, weeks ${weekOfYear(from)} to ${weekOfYear(to)}`
+// The weeks of one reading never cross a year: 52 divides by 4. The year is said only when it is not the one on screen.
+export const weeksOf = ({ from, to }, t) =>
+  `weeks ${weekOfYear(from)} to ${weekOfYear(to)}${yearOf(to) === yearOf(Math.floor(t) + 1) ? '' : ` of year ${yearOf(to)}`}`
 
 // One short line for the card at rest.
 export function reason(money, town) {
@@ -76,7 +79,7 @@ export function reason(money, town) {
   }
   if (!money.change) return money.lines.length ? 'As much came in as went out' : 'No money came in or went out'
   if (!money.lead) return 'Too small to break down'
-  return `${money.change > 0 ? 'Largest source' : 'Largest cost'}: ${phraseOf(money.lead)}`
+  return `${money.change > 0 ? 'Main source' : 'Main cost'}: ${phraseOf(money.lead)}`
 }
 
 // Where each line starts and ends on a strip that runs from the savings before to the savings after, in per cent.

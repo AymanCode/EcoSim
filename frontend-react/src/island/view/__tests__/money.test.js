@@ -32,9 +32,9 @@ describe('why savings changed', () => {
     expect(money.lines.map(({ kind, amount }) => [kind, amount])).toEqual([
       ['share', 1546], ['hall', 178], ['paid', 7], ['once', 4], ['bank', 1], ['shop', -225], ['rent', -80],
     ])
-    expect(labelOf(money.lines[0])).toBe('Payouts from their business')
-    expect(reason(money, town)).toBe(`Largest source: their business, ${town.firms[0].n}`)
-    expect(weeksOf(money)).toBe('year 1, weeks 2 to 4')
+    expect(labelOf(money.lines[0])).toBe('Their business')
+    expect(reason(money, town)).toBe(`Main source: their business, ${town.firms[0].n}`)
+    expect(weeksOf(money, 3)).toBe('weeks 2 to 4')
     const { start, end, bars } = strip(money)
     expect(bars[0][0]).toBeCloseTo(start)
     expect(bars.at(-1)[1]).toBeCloseTo(end)
@@ -47,12 +47,12 @@ describe('why savings changed', () => {
     const town = townWith([900, 400], [{}, { paid: 100, shop: -200, rent: -80, own: -320 }])
     const money = moneyAt(town, town.hh[0], 1)
     expect(signed(money.change)).toBe('−$500')
-    expect(reason(money, town)).toBe('Largest cost: a new business')
+    expect(reason(money, town)).toBe('Main cost: a new business')
   })
 
   it('names a business only when one of theirs paid it all', () => {
     const several = townWith([0, 50], [{}, { share: 50 }])
-    expect(reason(moneyAt(several, several.hh[0], 1), several)).toBe('Largest source: business payouts')
+    expect(reason(moneyAt(several, several.hh[0], 1), several)).toBe('Main source: business payouts')
     // Opened and closed between two readings, so the town never drew it.
     const unknown = townWith([0, 50], [{}, { share: 50, firm: 999 }])
     expect(moneyAt(unknown, unknown.hh[0], 1).lines[0].firm).toBeUndefined()
@@ -99,7 +99,9 @@ describe('why savings changed', () => {
     expect(moneyAt(town, town.hh[0], 13)).toMatchObject({ state: 'ok', change: 0 })
     const money = moneyAt(town, town.hh[0], 14)
     expect(money).toMatchObject({ state: 'ok', change: 5 })
-    expect(weeksOf(money)).toBe('year 2, weeks 1 to 4')
+    expect(weeksOf(money, 55)).toBe('weeks 1 to 4')
+    // In the first weeks of a year the newest reading is still last year's.
+    expect(weeksOf(moneyAt(town, town.hh[0], 13), 54)).toBe('weeks 49 to 52 of year 1')
   })
 })
 

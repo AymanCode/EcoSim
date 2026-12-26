@@ -2,7 +2,7 @@
 // tap away a strip that walks from the savings before to the savings after, one kind of money at a time.
 import { $, ICON, RM, el } from './core.js'
 import { frame } from './lease.js'
-import { dollars, labelOf, moneyAt, reason, signed, strip, weeksOf } from './money.js'
+import { dollars, labelOf, moneyAt, reason, signed, spanOf, strip, weeksOf } from './money.js'
 
 // `open` is where the card remembers whether the list is out: it has to survive the card being built again on Back.
 export function moneyCard(open, onShop) {
@@ -68,7 +68,7 @@ export function moneyCard(open, onShop) {
   function draw(money) {
     const held = list.contains(document.activeElement)
     const { start, end, bars } = strip(money)
-    const week = (tick) => `Week ${((tick - 1) % 52) + 1}`
+    const week = (tick) => `Saved, week ${((tick - 1) % 52) + 1}`
     list.replaceChildren(
       row('at', week(money.from - 1), dollars(money.before), start, start),
       ...money.lines.map((line, i) => row(line.amount > 0 ? 'more' : 'less', labelOf(line), signed(line.amount), ...bars[i], line.firm)),
@@ -78,18 +78,19 @@ export function moneyCard(open, onShop) {
   }
 
   let was = ''
-  // k is the newest reading at or before the week on screen, or the last one before the person left.
+  // t is the week on screen, k the newest reading at or before it, or the last one before the person left.
   return {
     node,
-    update(town, h, k, version) {
-      const now = `${version}|${k}`
+    update(town, h, k, t, version) {
+      const weeks = weeksOf(spanOf(k), t)
+      const now = `${version}|${k}|${weeks}`
       if (was === now) return
       was = now
       const money = moneyAt(town, h, k)
       node.hidden = money.state === 'first'
       if (node.hidden) return
       put('b', money.change ? signed(money.change) : 'No change')
-      put('i', `in savings, ${weeksOf(money)}`)
+      put('i', `in savings, ${weeks}`)
       put('em', reason(money, town))
       const more = money.state === 'ok' && money.lines.length > 0
       if (more) draw(money)

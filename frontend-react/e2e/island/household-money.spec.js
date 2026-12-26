@@ -24,15 +24,17 @@ for (const [mode, width, height] of [['3d', 1366, 768], ['2d', 1280, 640]]) {
       await page.getByRole('button', { name: '1 year', exact: true }).click()
       await page.locator('.st-dock .st-go').click()
       const track = page.locator('.trk')
-      await expect(page.getByRole('button', { name: 'Add a year', exact: true })).toBeVisible({ timeout: 90_000 })
-      await track.press('ArrowLeft')
-      await expect(track).toHaveAttribute('aria-valuenow', '48')
+      const now = async () => Number(await track.getAttribute('aria-valuenow'))
+      await expect.poll(now, { timeout: 90_000 }).toBeGreaterThan(20)
 
       const card = page.locator('#sheet')
       const sum = card.locator('.gain .sum')
       const meet = page.getByRole('button', { name: /^Meet / }).first()
       await meet.press('Enter')
-      await expect(sum).toContainText('in savings, year 1, weeks 45 to 48')
+      // Opening a card stops the clock.
+      const week = await now()
+      const end = Math.floor(week / 4) * 4
+      await expect(sum).toContainText(`in savings, weeks ${end - 3} to ${end}`)
       // The made-up server pays every fifth household through a shop.
       const link = card.locator('[data-back="money-shop"]')
       for (let i = 0; i < 100 && !(await link.count()); i += 1) await card.getByRole('button', { name: 'Next resident' }).click()
@@ -57,15 +59,15 @@ for (const [mode, width, height] of [['3d', 1366, 768], ['2d', 1280, 640]]) {
       const shop = await link.innerText()
       await link.press('Enter')
       await expect(card.locator('h2')).toContainText(shop)
-      await expect(track).toHaveAttribute('aria-valuenow', '48')
+      expect(await now()).toBe(week)
       await page.keyboard.press('Escape')
       await expect(link).toBeFocused()
       await expect(sum).toHaveAttribute('aria-expanded', 'true')
       expect(await sum.innerText()).toBe(words)
 
-      await track.press('ArrowLeft')
-      await expect(track).not.toHaveAttribute('aria-valuenow', '48')
-      await expect(sum).toContainText('weeks 41 to 44')
+      // Into the four weeks before.
+      while (await now() >= end) await track.press('ArrowLeft')
+      await expect(sum).toContainText(`weeks ${end - 7} to ${end - 4}`)
       await page.keyboard.press('Escape')
       await expect(card).not.toHaveClass(/\bon\b/)
       await expect(meet).toBeFocused()

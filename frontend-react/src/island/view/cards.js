@@ -213,11 +213,12 @@ const build = () => {
         t_ = left ? weekOf(k) : t,
         m = householdValue(h, 'm', t_),
         v = hp(h, k),
-        sv = left ? h.c[k] : saved(h, t)
+        // the town can stop in the middle of a week; the card then says what that week's label says
+        sv = left ? h.c[k] : saved(h, clock.on ? t : Math.floor(t))
       tick()
       browse()
       const now2 = stamp(id, now_)
-      gain.update(town, h, Math.min(k, town.k), version(id))
+      gain.update(town, h, Math.min(k, town.k), t, version(id))
       if (seen_ !== now2) {
         seen_ = now2
         const f = !left && shopOf(h, k)

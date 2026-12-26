@@ -72,16 +72,19 @@ const rows = () => [...document.querySelectorAll('.steps li')].map(li => li.text
 test('the card says what changed at rest and lists the money one tap away', async () => {
   await open(townOf())
   expect(sum()).toHaveTextContent('+$300')
-  expect(sum()).toHaveTextContent('in savings, year 1, weeks 5 to 8')
-  expect(sum()).toHaveTextContent(`Largest source: their business, ${town.firms[0].n}`)
+  expect(sum()).toHaveTextContent('in savings, weeks 5 to 8')
+  expect(sum()).toHaveTextContent(`Main source: their business, ${town.firms[0].n}`)
   expect(sum()).toHaveAttribute('aria-expanded', 'false')
   expect(find('.steps').inert).toBe(true)
   sum().click()
   expect(sum()).toHaveAttribute('aria-expanded', 'true')
   expect(find('.steps').inert).toBe(false)
-  expect(rows()).toEqual(['Week 4$100', `Payouts from their business${town.firms[0].n}+$330`, 'Food and services−$30', 'Week 8$400'])
+  expect(rows()).toEqual(['Saved, week 4$100', `Their business${town.firms[0].n}+$330`, 'Food and services−$30', 'Saved, week 8$400'])
   sum().click()
   expect(sum()).toHaveAttribute('aria-expanded', 'false')
+  // Stopped in the middle of week 8, the card and the list still agree.
+  go(7.6)
+  expect(find('.who b')).toHaveTextContent('$400')
 })
 
 test('the shop opens from the list, and Back returns to the same open list and link', async () => {
@@ -106,7 +109,7 @@ test('it follows the week both ways, with the list out, and never shows a later 
   go(11)
   expect(sum()).toHaveTextContent('−$120')
   expect(sum()).toHaveTextContent('weeks 9 to 12')
-  expect(sum()).toHaveTextContent('Largest cost: rent')
+  expect(sum()).toHaveTextContent('Main cost: rent')
   expect(rows()).toHaveLength(4)
   go(10)
   expect(sum()).toHaveTextContent('+$300')
