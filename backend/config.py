@@ -758,7 +758,6 @@ class FirmBehaviorConfig:
     owner_profit_memory: float = 0.10  # weight of the newest week in the owner's view of profit
     owner_staff_hold_weeks_range: Tuple[int, int] = (4, 12)  # by patience and care together
     owner_hire_wait_weeks_range: Tuple[int, int] = (1, 3)  # by caution
-    owner_space_wait_weeks_range: Tuple[int, int] = (0, 4)  # by caution
     owner_space_growth_range: Tuple[float, float] = (0.10, 0.20)  # by ambition
     owner_raise_range: Tuple[float, float] = (0.01, 0.05)  # yearly raise by care
 

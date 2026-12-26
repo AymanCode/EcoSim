@@ -83,11 +83,6 @@ def short_staffed_weeks(firm: Any, cfg: Any) -> int:
     return round(between(cfg.owner_hire_wait_weeks_range, firm.owner.caution))
 
 
-def space_wait_weeks(firm: Any, cfg: Any) -> int:
-    """Extra full weeks an owner wants to see before asking for more space."""
-    return round(between(cfg.owner_space_wait_weeks_range, firm.owner.caution))
-
-
 def yearly_raise(firm: Any, cfg: Any) -> float:
     """The regular raise: more from an owner who cares, and more when the shop makes its goal."""
     low, high = cfg.owner_raise_range

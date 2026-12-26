@@ -108,12 +108,55 @@ def test_a_careful_owner_keeps_more_cash_and_waits_longer_to_hire_or_expand(fact
     wanted = [[shop._steady_staff_target(6, 5, hire_now=False, cut_now=False) for _ in range(3)] for shop in (careful, bold)]
     assert wanted == [[5, 5, 6], [6, 6, 6]]
     careful, bold = (_shop(factory, "Services", caution=c) for c in (1.0, 0.0))
-    for shop in (careful, bold):
-        shop.production_capacity_units, shop.employees, shop.last_units_produced = 2, [1, 2], 10.0
-        shop.service_full_utilization_streak, shop.service_unmet_demand_window = 5, [1.0] * 5
-    assert bold._service_space_expansion_supported() and not careful._service_space_expansion_supported()
-    careful.service_full_utilization_streak = 9
-    assert careful._service_space_expansion_supported()
+    assert careful._expansion_runway_gate_ticks() > bold._expansion_runway_gate_ticks()
+
+
+def _full_shop(factory, monkeypatch, *, worth_it=True, can_pay=False, owner=True, **traits):
+    """A town with one full Services shop; whether ten more places are worth it and affordable is given."""
+    shop = _shop(factory, "Services", **traits)
+    shop.owner = shop.owner if owner else None
+    shop.production_capacity_units, shop.employees, shop.last_units_produced = 2, [1, 2], 10.0
+    shop.service_full_utilization_streak, shop.service_unmet_demand_window = 5, [1.0] * 5
+    shop.price, shop.lost_sales_streak, shop.last_revenue, shop.revenue_ema = 30.0, 5, 5_000.0, 5_000.0
+    shop.needs_service_infrastructure_loan, shop.service_infrastructure_loan_amount = True, 7_000.0
+    economy = factory.economy(households=[factory.household()], firms=[shop], government=factory.government())
+    economy.payment_sequence, economy.in_warmup, economy.current_tick = "income_first", False, 40
+    bought = []
+
+    def fund(firm, cost, rate, term, subtype, slots):
+        if subtype == "long_term_capital" and not can_pay:
+            return None
+        bought.append(subtype)
+        return 0.0
+
+    monkeypatch.setattr(economy, "_screen_service_space_application",
+                        lambda firm, route, *_: (worth_it or route != "long_term_capital", {}))
+    monkeypatch.setattr(economy, "_fund_service_expansion", fund)
+    monkeypatch.setattr(economy, "_payment_record_capital_spend", lambda *_: None)
+    economy._maybe_offer_long_term_capital_loan(shop, SimpleNamespace(sell_through_rate=1.0), 0.5, 100)
+    economy._offer_service_infrastructure_loans()
+    return shop, bought
+
+
+def test_an_owner_saves_for_ten_places_instead_of_paying_more_for_one(factory, monkeypatch):
+    assert _full_shop(factory, monkeypatch, owner=False)[1] == ["service_infrastructure"]
+    shop, bought = _full_shop(factory, monkeypatch)
+    assert bought == [] and shop.saving_for_space and not shop.needs_service_infrastructure_loan
+    shop, bought = _full_shop(factory, monkeypatch, worth_it=False)
+    assert bought == ["service_infrastructure"] and not shop.saving_for_space  # only a little more is worth it
+    shop, bought = _full_shop(factory, monkeypatch, can_pay=True)
+    assert bought[0] == "long_term_capital" and not shop.saving_for_space
+
+
+def test_an_ambitious_owner_leaves_money_in_while_saving(factory):
+    def taken_home(ambition, saving):
+        shop = _shop(factory, "Services", ambition=ambition)
+        shop.saving_for_space = saving
+        shop.owners, shop.cash_balance, shop.last_tick_total_costs = [1], 50_000.0, 100.0
+        return shop.pay_out_spare_cash({1: factory.household(household_id=1)}, lambda _: False)
+
+    assert taken_home(1.0, True) == 0.0 < taken_home(0.5, True) < taken_home(0.0, True)
+    assert taken_home(1.0, False) == taken_home(0.0, False) == taken_home(0.0, True)
 
 
 # --- patience -----------------------------------------------------------------

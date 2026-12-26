@@ -7611,6 +7611,7 @@ class Economy:
         preserved.
         """
         cfg = CONFIG.firms
+        firm.saving_for_space = False
 
         if not bool(getattr(cfg, "long_term_capital_loans_enabled", True)):
             return False
@@ -7725,6 +7726,7 @@ class Economy:
                 "long_term_capital", quoted_gain,
             )
             if funded is None:
+                firm.saving_for_space = firm.owner is not None
                 return False
             borrowed = funded
             loan = None
@@ -8175,6 +8177,7 @@ class Economy:
                 not firm._service_space_expansion_supported()
                 or firm.survival_mode
                 or firm.zero_cash_streak > 0
+                or firm.saving_for_space  # ten places for $5,000 beat one or two for $7,000
                 or firm.service_infrastructure_loan_remaining > 1e-6
                 or (self.payment_sequence != "legacy" and firm.payment_wage_arrears > MONEY_EPS)
             ):

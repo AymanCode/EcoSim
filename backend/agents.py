@@ -42,7 +42,7 @@ from firm_research import PROJECT_MODELS, RESEARCH_CATEGORIES, ResearchBudget, R
 from household_banking import money_in_reach
 from household_liquidity import accessible_liquidity
 from owned_bank import lending_rate, savings_rate
-from owner_character import OwnerCharacter, short_staffed_weeks, space_wait_weeks, staff_hold_weeks
+from owner_character import OwnerCharacter, short_staffed_weeks, staff_hold_weeks
 from policy_schema import (
     LAND_TAX_DEFAULT, ORDERED_LEVERS as POLICY_ORDERED_LEVERS, SIMPLE_ENUM_LEVERS, TAX_LIMITS, VALID_LEVERS,
     normalize_food_credit_budget,
@@ -2273,6 +2273,7 @@ class FirmAgent(AgentMixin):
 
     # Long-term capital expansion loan tracking (services + housing only).
     last_long_term_loan_tick: int = -10000
+    saving_for_space: bool = False  # Its owner wants the big extension and cannot pay for it yet
     total_long_term_loans_received: float = 0.0
 
     # Housing-specific properties (only for housing firms)
@@ -2717,10 +2718,6 @@ class FirmAgent(AgentMixin):
             return slots
         return max(0, min(slots, int(self.service_staffing_target)))
 
-    def _full_weeks_before_expanding(self) -> int:
-        """Weeks in a row a Services shop must be full before it asks for space; careful owners want more."""
-        return 5 + (space_wait_weeks(self, self._firm_config()) if self.owner is not None else 0)
-
     def _service_space_expansion_supported(self) -> bool:
         """Common physical/sales evidence; subtype credit checks remain separate."""
         slots = max(0, int(self.production_capacity_units))
@@ -2729,7 +2726,7 @@ class FirmAgent(AgentMixin):
             and slots > 0
             and len(self.employees) >= slots
             and self.last_units_produced > 0.0
-            and self.service_full_utilization_streak >= self._full_weeks_before_expanding()
+            and self.service_full_utilization_streak >= 5
             and sum(value > 1e-9 for value in self.service_unmet_demand_window) >= 2
         )
 
@@ -5751,8 +5748,7 @@ class FirmAgent(AgentMixin):
             else:
                 self.service_unmet_demand_window.clear()
             if qualifying_week:
-                self.service_full_utilization_streak = min(
-                    self._full_weeks_before_expanding(), self.service_full_utilization_streak + 1)
+                self.service_full_utilization_streak = min(5, self.service_full_utilization_streak + 1)
             else:
                 self.service_full_utilization_streak = 0
             history = getattr(self, "service_space_history", None)
@@ -6004,6 +6000,8 @@ class FirmAgent(AgentMixin):
         if not self.owners or self.survival_mode or self.good_category.lower() == "healthcare":
             return 0.0
         share = self.spare_cash() / len(self.owners)
+        if self.saving_for_space:
+            share *= 1.0 - self.owner.ambition  # the keenest owners leave all of it in the shop
         if share <= 0.0:
             return 0.0
         paid = 0.0
