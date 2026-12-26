@@ -322,7 +322,14 @@ async function landed(id) {
 }
 async function past(row, note, id) {
   // there has to be something to look back at
-  if ((await state(id)).t < 24) await until('some weeks to look back at', 30000, async () => (await state(id)).t >= 24)
+  // A slow PC may take its time over it, as long as the weeks keep coming.
+  let seen = -1, since = Date.now()
+  await until('some weeks to look back at', 120000, async () => {
+    const { t } = await state(id)
+    if (t > seen) [seen, since] = [t, Date.now()]
+    if (Date.now() - since > 25000) throw new Error(`no new week for 25 s after week ${t.toFixed(1)}`)
+    return t >= 24
+  })
   const box = await where(PRESS.track).boundingBox(), y = box.y + box.height / 2
   const before = await state(id), end = before.horizon - 1
   const x = (t) => box.x + (t / end) * box.width
