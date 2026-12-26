@@ -28,6 +28,13 @@ for (const [mode, width, height, people] of [
       await page.locator('.st-dock .st-go').click()
       const track = page.locator('.trk')
       const now = async () => Number(await track.getAttribute('aria-valuenow'))
+      // The label follows a key press on a later frame, so each press waits for it.
+      const to = async (week) => {
+        for (let was = await now(); was !== week; was = await now()) {
+          await track.press(week - was >= 4 ? 'ArrowRight' : was - week >= 4 ? 'ArrowLeft' : was < week ? 'ArrowUp' : 'ArrowDown')
+          await expect.poll(now).not.toBe(was)
+        }
+      }
       const card = page.locator('#sheet')
       const back = card.locator('.shead .b')
       await expect.poll(now, { timeout: 60_000 }).toBeGreaterThan(4)
@@ -46,9 +53,10 @@ for (const [mode, width, height, people] of [
       await card.getByRole('tab', { name: 'Builds' }).click()
       await card.getByRole('radiogroup', { name: 'Town hall hires people' }).getByRole('radio', { name: 'On' }).click()
       await card.getByRole('button', { name: 'Start this rule' }).click()
-      await expect(card.getByRole('status')).toContainText('Starts soon')
-      await shot('1-starts-soon')
+      await expect(card.locator('[data-rule=public_works] .ru-note.ru-open')).toHaveText(/^(Starts in|Since) week \d+$/)
+      await shot('1-dated')
       await card.locator('.shead .x').click()
+      await expect(page.locator('#play')).toHaveAttribute('aria-label', 'Pause') // closing the card plays on
       await expect.poll(now, { timeout: 60_000 }).toBeGreaterThan(38)
 
       await hall()
@@ -56,7 +64,7 @@ for (const [mode, width, height, people] of [
       const list = async () => {
         await card.locator('[data-v="leader"]').click()
         await card.locator('.flip').click()
-        await card.locator('button.rul').first().click()
+        await card.locator('button.rul').filter({ hasText: 'hires' }).first().click()
       }
       await list()
       const came = card.locator('.came')
@@ -73,7 +81,7 @@ for (const [mode, width, height, people] of [
       // The headcount and all three amounts are there without scrolling, and nothing runs off the card.
       await expect(came).toBeInViewport({ ratio: 1 })
       expect(await card.evaluate((node) => node.scrollTop)).toBe(0)
-      expect(await card.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0)
+      await expect.poll(() => card.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0) // once it has slid in
       expect((await link.boundingBox()).height).toBeGreaterThanOrEqual(44)
       const rights = await amounts.evaluateAll((all) => all.map((n) => Math.round(n.getBoundingClientRect().right)))
       expect(new Set(rights).size).toBe(1)
@@ -101,17 +109,17 @@ for (const [mode, width, height, people] of [
       expect(await now()).toBe(week)
 
       // Back past the rule, where nothing of it is known, and forward again.
-      while (await now() >= start) await track.press('ArrowLeft')
+      await to(start - 1)
       await expect(came).toHaveText('')
       await expect(card).not.toContainText('$16,000')
       await shot('5-before')
-      while (await now() < start) await track.press('ArrowRight')
+      await to(start)
       await expect(dates.first()).toHaveText(`year 1, week ${start}`)
-      while (await now() < week) await track.press('ArrowRight')
+      await to(week)
       await expect.poll(() => came.innerText()).toBe(words)
 
       // The estimate leaves the transfer out and shows it with its own date for as long as it is among the weeks measured.
-      while (await now() > start + 2) await track.press('ArrowLeft')
+      await to(start + 2)
       await card.locator('[data-v="money"]').click()
       await expect(card.locator('.once')).toContainText('$16,000')
       await expect(card.locator('.once time')).toHaveText(`year 1, week ${start}`)
