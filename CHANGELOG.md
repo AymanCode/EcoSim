@@ -4,6 +4,12 @@ Notable changes and decisions for EcoSim, newest first. The project does not use
 
 ## Unreleased
 
+### 2026-12-26 - A rule chosen at the end of a year
+
+The simulator is a few weeks ahead of the screen, so a year can be finished while you still see week 49. A rule chosen
+then was refused with no way on. The town hall now says that the change can start next year, keeps your choice and
+offers to add a year and apply it in one press. The date shown is the week the change really starts.
+
 ### 2026-12-26 - What the hiring rule came to
 
 After you switch on **Town hall hires people**, the decision says how many people the crew has and leads to them. The
