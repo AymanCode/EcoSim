@@ -3142,12 +3142,14 @@ export function bootIsle(onReady) {
         page.q = 'all'
         drawAsk()
       }
+      showSizes(false)
       inside_ = false
       hero = { turn: 0, tilt: 0, zoom: 1 }
       tv = 0
       relabel()
     },
     unselect() {
+      showSizes(false)
       inside_ = false
       relabel()
     },
@@ -3343,6 +3345,15 @@ export function bootIsle(onReady) {
       })
       .join('')}</svg>`
   }
+  // A desktop card covers this button. A bottom card leaves the header available.
+  function showSizes(open) {
+    const sizes = $('#sizes')
+    if (!sizes) return
+    const button = $('#many')
+    button.hidden = wide && !!sel
+    sizes.hidden = button.hidden || !open
+    button.setAttribute('aria-expanded', !sizes.hidden)
+  }
   function crowdBtn() {
     const C = $('#corner'),
       N = route.v === 'place' ? T(route.a).hh.length : 0
@@ -3362,6 +3373,7 @@ export function bootIsle(onReady) {
         $('b', b).textContent = (size || N).toLocaleString('en-US')
       }
     lab()
+    showSizes(false)
     const opts = [...new Set([100, N, 2500, 10000])]
     S.innerHTML = opts
       .map(
@@ -3371,9 +3383,8 @@ export function bootIsle(onReady) {
       .join('')
     b.onclick = (e) => {
       e.stopPropagation()
-      S.hidden = !S.hidden
+      showSizes(S.hidden)
       if (!S.hidden) City.warm(isl[route.a])
-      b.setAttribute('aria-expanded', !S.hidden)
       $$('button', S).forEach((x) => x.setAttribute('aria-pressed', +x.dataset.n === (size || N)))
     }
     $$('button', S).forEach(
@@ -3381,25 +3392,24 @@ export function bootIsle(onReady) {
         (x.onclick = () => {
           setSize(+x.dataset.n === N ? 0 : +x.dataset.n)
           if (sel) shut()
-          S.hidden = true
-          b.setAttribute('aria-expanded', false)
+          showSizes(false)
           lab()
           words(true)
         }),
     )
   }
-  on(
-    window,
-    'pointerdown',
-    (e) => {
-      const S = $('#sizes')
-      if (S && !S.hidden && !e.target.closest('#corner')) {
-        S.hidden = true
-        $('#many').setAttribute('aria-expanded', false)
-      }
-    },
-    true,
-  )
+  const corner = $('#corner')
+  on(corner, 'keydown', (e) => {
+    if (e.key !== 'Escape' || !$('#sizes:not([hidden])')) return
+    e.stopPropagation()
+    showSizes(false)
+    $('#many').focus({ preventScroll: true })
+  })
+  const outside = (e) => {
+    if (!corner.contains(e.target) && $('#sizes:not([hidden])')) showSizes(false)
+  }
+  on(window, 'pointerdown', outside, true)
+  on(window, 'focusin', outside, true)
   const dock = $('#dock')
   watchSize(dock, () => player.dock(dock.offsetHeight))
   Isle = {
