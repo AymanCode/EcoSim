@@ -60,6 +60,9 @@ employer at the displayed reading. Only that route is highlighted. Reduced motio
 The map in `src/island/rush/` samples up to 64 households and has up to 42 business sites, depending on
 street space. The counts use the whole town. Food and Services shops grow with their share of sales in their
 own trade. Both maps use green for well, yellow for poorly but able to work and red for too ill to work.
+On the 3D Mood view and the street map, a blue downward mark means a resident's mood is below
+40. Select a mark to visit that resident. In 3D the camera checks the view of their head and
+torso against nearby buildings and keeps its angle as long as it can see them.
 Lower mood brings cooler colors and snow, using the island's four-week
 average. The street drawing is cached between weather changes. The camera skips buildings beyond the
 visible area, leaving room for shadows and lights. Moving scenes target 20 frames per second
