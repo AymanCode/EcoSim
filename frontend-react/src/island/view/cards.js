@@ -25,7 +25,7 @@ import { frame, onClose } from './lease.js'
 import { Folk } from './folk.js'
 import { GONE, LOOKING, NOT_WORKING, UNABLE } from '../codes.js'
 import { browseCard, rememberCardFocus } from './browse.js'
-import { comparison, joblessRule, matchedResident } from './resident.js'
+import { comparison, joblessRule, lastEmployer, matchedResident } from './resident.js'
 import { Graph } from './graph.js'
 import {
   HEALTH,
@@ -39,6 +39,7 @@ import {
   head,
   hp,
   moodWord,
+  openStaff,
   page,
   pair,
   householdValue,
@@ -107,7 +108,7 @@ const build = () => {
       if (!b) {
         b = el('button', '', `<canvas></canvas><span></span><em></em>`)
         men.set(h, b)
-        b.onclick = () => dig({ h, id })
+        b.onclick = () => dig({ h, id }, b)
         $('span', b).textContent = h.name
       }
       if (host.children[i] !== b) host.insertBefore(b, host.children[i] || null)
@@ -160,8 +161,7 @@ const build = () => {
       town = T(id),
       other = split_(id) && T('L_fixed').hh[h.i],
       across = route.v === 'compare' && pair.includes(id) ? pair.find((p) => p !== id) : null,
-      match = across && matchedResident(town, h, T(across)),
-      returning = document.activeElement === $('.shead .b', sheet)
+      match = across && matchedResident(town, h, T(across))
     frame_(
       h.name,
       `<div class="life"><div class="who">${Graph.ROWS(short())
@@ -183,21 +183,24 @@ const build = () => {
       benefit = $('.benefit', sheet),
       counterpart = $('.counterpart', sheet),
       employer = el('button', 'employer'),
+      previous = el('button', 'employer'),
       cv_ = $('.his', sheet),
       g = fit(cv_),
       tick = reel(),
       bi = $('.in', sheet)
     Graph.hands(cv_, g, `${h.name}, week by week`)
-    const focusEmployer = () => (employer.isConnected ? employer : $('.shead .x', sheet)).focus({ preventScroll: true })
     employer.onclick = () => {
       const k = stepOf(clock.t), f = shopOf(h, k)
       if (!f || !alive(f, k)) return
-      dig({ id, f })
-      sheet.scrollTop = 0
-      $('.shead .b', sheet).focus({ preventScroll: true })
+      dig({ id, f }, employer)
     }
-    let seen_ = '',
-      tale = ''
+    previous.onclick = () => {
+      const k = stepOf(clock.t)
+      if (sel?.h !== h || h.J[k] !== LOOKING) return
+      const f = lastEmployer(town, h, k)
+      if (f && previous.dataset.jobStaff === String(f.id)) openStaff(id, f)
+    }
+    let seen_ = ''
     page.upd = () => {
       const t = clock.t,
         now_ = stepOf(t),
@@ -214,7 +217,7 @@ const build = () => {
       if (seen_ !== now2) {
         seen_ = now2
         const f = !left && shopOf(h, k)
-        const held = document.activeElement === employer
+        const held = document.activeElement
         if (left) sub.textContent = `Left town ${dated(k + 1)}`
         else {
           sub.textContent = Math.floor(h.age + k / 13) + ', '
@@ -224,11 +227,19 @@ const build = () => {
           } else sub.append(doing(h, t))
           if (h.noHome(k)) sub.append(', no home')
         }
-        if (held) focusEmployer()
-        const owe = h.owe[k] * (T(id).recorded ? 2 : 1)
-        tale = left
-          ? 'These are the last numbers from before they left.'
-          : story(h, id, t) + (owe ? ` Owes ${money(owe)} in rent.` : '')
+        if (!other) {
+          const owe = h.owe[k] * (town.recorded ? 2 : 1)
+          const last = !left && lastEmployer(town, h, k)
+          cap.textContent = left ? 'These are the last numbers from before they left.' : story(h, t)
+          if (last) {
+            previous.textContent = last.n
+            previous.dataset.jobStaff = last.id
+            cap.append(' Last job: ', h.J[k] === LOOKING ? previous : last.n, '.')
+          }
+          if (!left && owe) cap.append(` Owes ${money(owe)} in rent.`)
+        }
+        if (held === employer || held === previous)
+          (held.isConnected ? held : $('.shead .x', sheet)).focus({ preventScroll: true })
       }
       const paid = h.J[k] < NOT_WORKING,
         W = [money(sv), left ? 'Left' : v ? HEALTH[v] : 'Too ill', moodWord(m), paid ? money(h.pay[k]) : 'No job']
@@ -245,7 +256,7 @@ const build = () => {
         const w2 = hp(other, k),
           f2 = FID.L_fixed[other.j[k]]
         cap.innerHTML = `Under fixed rules: <b>${money(saved(other, t))}</b>, ${w2 ? (f2 ? 'in work' : 'no job') + (w2 === 1 ? ', poorly' : '') : 'too ill to work'}`
-      } else if (cap.textContent !== tale) cap.textContent = tale
+      }
       detail(benefit, joblessRule(town, h.J[now_], t))
       if (match) detail(counterpart, left ? '' : comparison(T(across), match, now_))
       Graph.person(g, h, id, t, short())
@@ -254,7 +265,6 @@ const build = () => {
       bi.disabled = (left || h.noHome(k)) && !app.inside
     }
     upd()
-    if (returning) focusEmployer()
     bi.onclick = () => {
       app.enter(!app.inside)
       upd()
@@ -429,10 +439,11 @@ const build = () => {
     }
   }
   function shop() {
-    const { f, id } = sel,
+    const visit = sel,
+      { f, id } = visit,
       S = sells(f),
       col = Graph.hue(id, f),
-      pick_ = () => (V[view_] ? view_ : S ? 'sales' : 'staff')
+      pick_ = () => visit.staff ? visit.tab ?? 'staff' : V[view_] ? view_ : S ? 'sales' : 'staff'
     let state = null,
       V = views(f, id),
       end = lastDay(f),
@@ -448,7 +459,10 @@ const build = () => {
         `${open ? tabs_(V, pick_()) : ''}<p class="cut"><b></b><span></span>${PLAY}</p>${plot()}${S ? '<div class="flow"><p></p><div><canvas></canvas><div></div><time></time></div></div>' : ''}${open ? '' : '<div class="fate"></div>'}<p class="cap"></p><div class="crew"></div>`,
       )
       const browse = browseCard(sel, selectCard)
-      switch_(null, (v) => (view_ = v))
+      switch_(null, (v) => {
+        if (visit.staff) visit.tab = v
+        else view_ = v
+      })
       const sub = $('.dn_', sheet),
         B = $('.cut b', sheet),
         X = $('.cut span', sheet),
@@ -498,13 +512,13 @@ const build = () => {
         if (on !== state) return build(on)
         browse()
         tick()
-        const key = on ? pick_() : S ? 'sales' : 'staff',
+        const key = on ? pick_() : S && !visit.staff ? 'sales' : 'staff',
           v = V[key]
         // how the money was split says nothing yet in a town's first weeks
         const split = key === 'sales' && stepF(t) > 2.2
         room(split)
         Graph.line(g, v.s, t, { ...base(), ...v, key })
-        Graph.spoken(cv_, t, on ? `${v.n} ${v.unit(v.s[k])}` : 'Not open')
+        Graph.spoken(cv_, t, on ? `${v.n} ${v.unit(v.s[k])}` : visit.staff ? 'Staff history. Not open' : 'Not open')
         if (split) parts?.(t)
         // the words and the people change with a reading, not with every frame
         const now_ = stamp(id, k) + key
@@ -542,8 +556,13 @@ const build = () => {
           let a = end
           let men = at(a)
           while (!men.length && a > f.from_) men = at(--a)
-          put(B, S ? '$' + Math.round(Math.max(...f.sh) * 100) : '')
-          put(X, `of every $100 spent ${spent(f)}, at its best`)
+          if (visit.staff) {
+            put(B, V.staff.big(end))
+            put(X, 'staff at the last reading before it closed')
+          } else {
+            put(B, S ? '$' + Math.round(Math.max(...f.sh) * 100) : '')
+            put(X, `of every $100 spent ${spent(f)}, at its best`)
+          }
           const G_ = { work: [], beach: [], ill: [], gone: [] }
           men.forEach((h) =>
             G_[h.J[k] < NOT_WORKING ? 'work' : h.J[k] === LOOKING ? 'beach' : h.J[k] === UNABLE ? 'ill' : 'gone'].push(

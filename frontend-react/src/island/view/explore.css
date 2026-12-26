@@ -1,4 +1,5 @@
-.island .shead .employer {
+.island .shead .employer,
+.island .cap .employer {
   display: inline;
   margin: 0;
   width: auto;

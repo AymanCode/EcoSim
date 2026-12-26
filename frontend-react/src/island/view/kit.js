@@ -20,7 +20,6 @@ import {
   hv,
   kOf,
   lerp,
-  life,
   loop,
   mix,
   money,
@@ -41,7 +40,8 @@ import {
 } from './core.js'
 import { Cards } from './cards.js'
 import { explore } from './explore.js'
-import { FID, T, towns } from './towns.js'
+import { T, towns } from './towns.js'
+import { knownFirm } from './resident.js'
 import { GONE, UNABLE, tickOfStep } from '../codes.js'
 import { Person } from '../live/person.js'
 import { Graph } from './graph.js'
@@ -155,7 +155,13 @@ export function shut() {
   sheet.classList.remove('on')
   dock.classList.remove('side')
   if (trigger) frame(() => {
-    if (!isOn()) trigger.focus({ preventScroll: true })
+    if (isOn()) return
+    let target = trigger
+    if (!trigger.isConnected) {
+      if (trigger.matches('[data-jobless]')) target = $('#corner [data-jobless]')
+      else if ($('[data-n^="l:"]', trigger)) target = $('#labels button [data-n^="l:"]')?.closest('button')
+    }
+    target?.focus({ preventScroll: true })
   })
 }
 export const head = (a, b) =>
@@ -261,32 +267,18 @@ export const _mx = {},
 export const moodWord = (v) => (v >= 60 ? 'High' : v >= 40 ? 'Fair' : v >= 12 ? 'Low' : 'Very low'),
   coinWord = (v) => money(v)
 export let upd = null // refreshes the open card without rebuilding it, so a drag on the strip never breaks
-export const story = (h, id, t) => {
+export const story = (h, t) => {
   const k = Math.min(stepOf(t), h.P.k),
-    { s, j } = h, // a live person works these out each time they are asked for
-    R_ = life(h),
-    i = R_.findIndex((r) => k >= r.a && k < r.b),
-    r = R_[i],
+    { s, J } = h,
     yr = (a) => {
       const q_ = yearWeek(Math.max(0, a * 4 - 1))
       return `year ${q_.y}`
-    },
-    nm = (j) => FID[id][j]?.n,
-    n = k - r.a,
-    len = n < 1 ? 'since this month' : n < 13 ? `for ${n} month${n === 1 ? '' : 's'}` : `since ${yr(r.a)}`
-  let last = null
-  for (let z = r.a - 1; z >= 0; z--)
-    if (s[z] === 'w' && nm(j[z])) {
-      last = [nm(j[z]), z]
-      break
     }
-  if (r.s === 'w') {
-    let a = k
-    while (a > 0 && j[a - 1] === j[k] && s[a - 1] === 'w') a--
-    const m = k - a
-    return `Here ${a === 0 ? 'from the start' : m < 1 ? 'since this month' : m < 13 ? `for ${m} month${m === 1 ? '' : 's'}` : `since ${yr(a)}`}.`
-  }
-  return `${r.s === 'l' ? 'No job' : 'Ill'} ${r.a === 0 ? 'from the start' : len}.${last ? ` Last job: ${last[0]}.` : ''}`
+  let a = k
+  while (a > 0 && J[a - 1] === J[k]) a--
+  const n = k - a,
+    len = n < 1 ? 'since this month' : n < 13 ? `for ${n} month${n === 1 ? '' : 's'}` : `since ${yr(a)}`
+  return `${s[k] === 'w' ? 'Here' : s[k] === 'l' ? 'No job' : 'Ill'} ${a === 0 ? 'from the start' : len}.`
 }
 // Cards remember where you came from: back steps to the previous one with its own view, close goes all the way out.
 const trail = []
@@ -300,16 +292,50 @@ export function openFrom(button, open) {
   $('.shead .x', sheet).focus({ preventScroll: true })
 }
 const card = () => sel && Cards.open(sel)
-export function dig(z) {
+// Cards are rebuilt on Back. Resolve the same person or business in the new DOM.
+function returnTo(z, source) {
+  const buttons = () => $$('[data-job-staff]', sheet).filter(b => b.dataset.jobStaff === String(z.f.id))
+  const row = z.staff ? Math.max(0, buttons().indexOf(document.activeElement)) : 0
+  const top = sheet.scrollTop
+  const crewLeft = $('.crew', sheet)?.scrollLeft
+  const scroll = []
+  for (let node = source ?? buttons()[row]; node && node !== sheet; node = node.parentElement)
+    scroll.push(node.scrollTop)
+  return () => {
+    const crew = $('.crew', sheet)
+    if (crew && crewLeft != null) crew.scrollLeft = crewLeft
+    const target = z.h ? crew?.men?.get(z.h)
+      : z.staff ? buttons()[row] : $('.shead .employer', sheet)
+    let node = target
+    for (const y of scroll) {
+      if (!node || node === sheet) break
+      node.scrollTop = y
+      node = node.parentElement
+    }
+    sheet.scrollTop = top
+    const control = target ?? $('.shead .x', sheet)
+    control.focus({ preventScroll: true })
+  }
+}
+export function openStaff(id, f) {
+  if (sel?.id !== id || !knownFirm(T(id), f, stepOf(clock.t))) return
+  dig({ id, f, staff: true })
+}
+export function dig(z, source) {
   // the weeks that have arrived run ahead of the one on screen: a shop from a later week has nothing to show yet
   if (z.f?.from_ > stepOf(clock.t)) return
-  if (sel) trail.push({ sel, ...(app.was?.() || {}) })
+  const restore = sel && (source || z.staff) && returnTo(z, source)
+  if (sel) trail.push({ sel, restore, ...(app.was?.() || {}) })
   else {
     trail.length = 0
     ran = clock.on
     clock.on = false
   }
   selectCard(z)
+  if (restore) {
+    sheet.scrollTop = 0
+    $('.shead .b', sheet).focus({ preventScroll: true })
+  }
 }
 
 // Replacing a detail keeps its original opener, clock and Back destination.
@@ -325,6 +351,7 @@ function stepBack() {
   app.select?.()
   app.again?.(b)
   card()
+  b.restore?.()
 }
 
 // A decision as people read it: the rule, what it was, what it is now. Two changes make two rows.

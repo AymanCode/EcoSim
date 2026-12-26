@@ -4,6 +4,29 @@ import { money, when } from './core.js'
 
 const benefit = RULES.find(rule => rule.id === 'benefit_level')
 
+export function knownFirm(town, f, k) {
+  if (!town?.firms || f?.id == null || !f.n || !(f.from_ <= k && k <= town.k)) return false
+  if (!f.st?.length || !f.z?.length) return false
+  const matches = town.firms.filter(shop => shop?.id === f.id)
+  return matches.length === 1 && matches[0] === f
+}
+
+export function lastEmployer(town, h, k) {
+  if (!town?.folk || h?.P !== town.folk || k > town.k) return
+  const { J, P } = h
+  if (J[k] !== LOOKING && J[k] !== UNABLE) return
+  for (let i = k - 1; i >= 0; i--) {
+    const slot = J[i]
+    if (slot === LOOKING || slot === UNABLE || slot === GONE) continue
+    // An unresolved job still supersedes every older one.
+    const f = P.firms?.[slot]
+    if (!(slot < NOT_WORKING) || !knownFirm(town, f, i)) return
+    const j = i - f.from_
+    if (f.z?.[j] && f.z[j] !== 'x' && Number.isFinite(f.st?.[j])) return f
+    return
+  }
+}
+
 export function joblessRule(town, job, t) {
   if (job !== LOOKING && job !== UNABLE) return ''
   const policy = town.pt ? town.pt.findLast(([week]) => week <= t + 1)?.[1] : town.pol
