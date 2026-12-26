@@ -1,5 +1,26 @@
 import { expect, test } from '@playwright/test'
 
+test('the policy note fits on two lines above the sales figures on the shortest screen', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await page.goto('/')
+  await expect(page.locator('.island:not(.waiting) #dock')).toBeVisible({ timeout: 60_000 })
+  const notes = page.locator('#labels .isl .town-policy')
+  await expect(notes).toHaveCount(5)
+  const boxes = await notes.evaluateAll(nodes => nodes.map(n => {
+    const box = n.getBoundingClientRect()
+    const sales = n.nextElementSibling.getBoundingClientRect()
+    return { height: box.height, bottom: box.bottom, sales: sales.top, left: box.left, right: box.right }
+  }))
+  for (const box of boxes) {
+    // A policy is a sentence fragment. Allow two 14px lines, keeping the separate sales row on one.
+    expect(box.height).toBeGreaterThan(0)
+    expect(box.height).toBeLessThanOrEqual(30)
+    expect(box.bottom).toBeLessThanOrEqual(box.sales)
+    expect(box.left).toBeGreaterThanOrEqual(0)
+    expect(box.right).toBeLessThanOrEqual(320)
+  }
+})
+
 for (const [mode, width, height] of [['3d', 1280, 640], ['2d', 1366, 768]]) {
   test(`the policy follows a town from Places to Compare in ${mode}`, async ({ page }) => {
     await page.setViewportSize({ width, height })
