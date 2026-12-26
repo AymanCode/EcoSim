@@ -1,5 +1,7 @@
 import process from 'node:process'
 import { expect, test } from '@playwright/test'
+import { ExperimentRegister } from '../../scripts/island/made-up-rules.mjs'
+import { Session } from '../../scripts/island/made-up-server.mjs'
 
 const SHOTS = process.env.ISLAND_SHOTS
 
@@ -145,6 +147,62 @@ for (const mode of ['3d', '2d']) for (const [width, height] of [[1366, 768], [12
     await shot('longest', 40)
     expect(await fits()).toEqual([])
     expect(await edges()).toEqual(quiet)
+  })
+
+  test(`${size} says that setup is over when a town of mine lets its first staff go`, async ({ page }) => {
+    const sessions = []
+    await page.routeWebSocket(/\/ws$/, (ws) => {
+      const text = (data) => {
+        // The food co-op holds 227 people while the town sets up and 106 from week 12.
+        const message = JSON.parse(data)
+        const firm = message.firms?.find((f) => f.sector === 'Food' && f.isBaseline)
+        if (firm) firm.staff = message.tick < 12 ? 227 : 106
+        ws.send(JSON.stringify(message))
+        return true
+      }
+      const session = new Session({ text }, { speed: 12 }, new ExperimentRegister())
+      sessions.push(session)
+      ws.onMessage((data) => session.receive(data))
+      ws.onClose(() => session.end())
+    })
+    try {
+      await page.setViewportSize({ width, height })
+      await page.goto(`/?mode=${mode}`)
+      await page.locator('.island:not(.waiting) #begin').click({ timeout: 60_000 })
+      await page.getByRole('button', { name: '1 year', exact: true }).click()
+      await page.locator('.st-dock .st-go').click()
+      const track = page.locator('.trk'), loss = page.locator('[data-loss]'), card = page.locator('#sheet')
+      const now = async () => Number(await track.getAttribute('aria-valuenow'))
+      await expect(page).toHaveURL(/#live/, { timeout: 20_000 })
+      await expect.poll(now, { timeout: 60_000 }).toBeGreaterThan(24)
+      await page.locator('#play[aria-label=Pause]').click()
+      const at = async (week) => {
+        for (let i = 0; i < 60 && await now() !== week; i++) {
+          const was = await now()
+          await track.press(was < week ? 'ArrowUp' : 'ArrowDown')
+          await expect.poll(now).not.toBe(was)
+        }
+      }
+      const words = 'Setup is over. Town Food Co-op went from 227 to 106 staff.'
+      await at(12)
+      await expect(loss).toHaveAccessibleName(words)
+      if (SHOTS) await page.screenshot({ path: `${SHOTS}/headline-${size}-setup-over.png` })
+      await loss.click()
+      await expect(card.locator('[data-v="staff"]')).toHaveAttribute('aria-selected', 'true')
+      await expect(card.locator('.cut b')).toHaveText('106')
+      await expect(track).toHaveAttribute('aria-valuenow', '12')
+      await page.keyboard.press('Escape')
+      await expect(loss).toBeFocused()
+      // The week before, nobody can know it yet.
+      await at(11)
+      await expect(loss).toBeHidden()
+      await at(12)
+      await expect(loss).toHaveAccessibleName(words)
+      await at(20)
+      await expect(loss).toBeHidden()
+    } finally {
+      for (const session of sessions) session.end()
+    }
   })
 
   if (height === 640) test(`${size} fits the co-ops' words on a Places card`, async ({ page }) => {

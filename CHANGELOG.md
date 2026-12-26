@@ -4,6 +4,12 @@ Notable changes and decisions for EcoSim, newest first. The project does not use
 
 ## Unreleased
 
+### 2026-12-26 - A large loss of staff leads the town
+
+When one business loses at least one in twenty of the town's households between two readings, the town now leads with it
+and names the business and the weeks. Select it to open that business's staff at the same week. Before private shops
+open, the island says that the town co-ops make every sale and no longer that there are no shops.
+
 ### 2026-12-26 - The first weeks of a town
 
 You can now open every week of a town you run, starting from week 1. The slider marks the weeks the town spends setting
