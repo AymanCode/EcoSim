@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test'
 test.use({ launchOptions: { args: ['--disable-webgl'] } })
 
 for (const [width, height] of [[390, 844], [1280, 800]]) {
-  test(`without WebGL the two 2D routes open in this tab and Back restores the island at ${width}`, async ({ page }) => {
+  test(`without WebGL the island map and both Run links work by keyboard at ${width}`, async ({ page }, testInfo) => {
     const errors = []
     page.on('pageerror', (e) => errors.push(e.message))
     await page.setViewportSize({ width, height })
@@ -22,6 +22,7 @@ for (const [width, height] of [[390, 844], [1280, 800]]) {
     }
     await page.keyboard.press('Tab')
     await expect(island).toBeFocused()
+    await page.screenshot({ path: testInfo.outputPath(`fallback-${width}.png`) })
     await page.keyboard.press('Tab')
     await expect(demo).toBeFocused()
     await page.keyboard.press('Enter')
@@ -36,6 +37,10 @@ for (const [width, height] of [[390, 844], [1280, 800]]) {
     await expect(page).toHaveURL(here)
     await expect(demo).toBeVisible()
     await expect(run).toBeVisible()
+    await island.press('Enter')
+    await expect(page).toHaveURL(/\?view=island&mode=2d#halden$/)
+    await expect(page.locator('#h1')).toContainText('Halden')
+    await expect(page.getByRole('button', { name: '2D map' })).toBeFocused()
     expect(errors).toEqual([])
   })
 }

@@ -385,7 +385,7 @@ precision highp float;in vec2 q;out vec4 o;uniform vec3 uEye,uX,uY,uZ,uAir,uSun,
       if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
         for (const h of parts)
           if (!gl.getShaderParameter(h, gl.COMPILE_STATUS)) console.error('shader ' + gl.getShaderInfoLog(h))
-          throw new Error('WebGL link failed: ' + gl.getProgramInfoLog(p))
+        throw new Error('WebGL link failed: ' + gl.getProgramInfoLog(p))
       }
       u = {}
       const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS)

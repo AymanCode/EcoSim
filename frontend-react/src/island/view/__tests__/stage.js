@@ -37,10 +37,17 @@ export async function openStage() {
           getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
           createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
         })
-      : nothing({ canvas: this, getExtension: () => null, getProgramParameter: () => 0, getShaderParameter: () => 1, getProgramInfoLog: () => '', isContextLost: () => false })
+      : nothing({
+          canvas: this,
+          getExtension: () => null,
+          LINK_STATUS: 0x8b82,
+          getProgramParameter: (_, key) => key === 0x8b82 ? true : 0,
+          getShaderParameter: () => true,
+          isContextLost: () => false,
+        })
   })
   vi.spyOn(console, 'error').mockImplementation((...a) => {
-    if (!String(a[0]).startsWith('link')) throw new Error(a.join(' '))
+    throw new Error(a.join(' '))
   })
   const { mountIsland } = await import('../mount.js'),
     { towns } = await import('../towns.js'),

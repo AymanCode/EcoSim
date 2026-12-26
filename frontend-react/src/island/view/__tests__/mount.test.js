@@ -99,6 +99,24 @@ afterEach(() => {
 })
 
 describe('mountIsland', () => {
+  test('a failed shader link releases 3D and offers the same island in 2D', async () => {
+    const { mountIsland } = await import('../mount.js')
+    const host = document.body.appendChild(document.createElement('div'))
+    const messages = vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.spyOn(answers, 'getProgramParameter').mockImplementation((_, key) => key !== 'LINK_STATUS')
+    location.hash = '#salt'
+    const view = mountIsland(host)
+    try {
+      await settled(host)
+      expect(messages).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringMatching(/WebGL link failed/) }))
+      expect(host.querySelector('#open-map').href).toMatch(/mode=2d#salt$/)
+      expect(lost).toHaveBeenCalledOnce()
+      expect([frames.size, listeners, observers]).toEqual([0, 0, 0])
+    } finally {
+      view.dispose()
+    }
+  })
+
   test('2D opens the same town and cards without asking for a graphics context or spinning when still', async () => {
     const { mountIsland } = await import('../mount.js')
     const { eco } = await import('../kit.js')
