@@ -508,7 +508,7 @@ export const go = (h) => {
 }
 
 export function fit(cv) {
-  const d = Math.min(devicePixelRatio || 1, 2.5),
+  const d = Math.min(devicePixelRatio || 1, cv.matches?.('.rush #cv') ? 1.5 : 2.5),
     r = cv.getBoundingClientRect()
   cv.width = Math.round(r.width * d)
   cv.height = Math.round(r.height * d)

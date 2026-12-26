@@ -760,7 +760,8 @@ function run() {
     cw = -1,
     cw_ = null,
     tone_ = null
-  loop((dt, n) => {
+  const animate = app.loop ?? loop
+  animate((dt, n) => {
     now = n / 1000
     const c = G.c,
       s = stage()

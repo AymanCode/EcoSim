@@ -1,0 +1,150 @@
+.island.rush {
+  --bg: #102f39;
+  --dock: #0b2832;
+}
+.island.rush header {
+  align-items: center;
+  background: var(--bg);
+  padding-block: 10px;
+}
+.island.rush #back {
+  margin-block: 0;
+}
+.island.rush #begin,
+.island.rush .hall-link,
+.island.rush #more,
+.island.rush .trip {
+  min-height: 44px;
+  font: 650 17px/1.1 var(--f);
+  background: var(--acc);
+  color: var(--on);
+  padding: 0 14px;
+  margin: 0;
+  border-radius: 8px;
+}
+.island.rush #labels .map-link {
+  display: flex;
+  align-items: end;
+  text-align: left;
+  overflow: hidden;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px #ffffff28;
+}
+.island.rush .map-link strong {
+  display: block;
+  width: 100%;
+  padding: 40px 16px 14px;
+  background: linear-gradient(transparent, #081d28e8 46%, #081d28);
+  font-weight: 500;
+}
+.island.rush #labels .map-link b {
+  font-size: clamp(20px, 2.4vw, 32px);
+  margin-bottom: 4px;
+  overflow-wrap: anywhere;
+}
+.island.rush #labels .map-link span {
+  display: block;
+  font-size: clamp(15px, 1.45vw, 20px);
+  text-wrap: balance;
+}
+.island.rush #labels .switch-town {
+  background: var(--fill);
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 20px;
+  font-weight: 650;
+}
+.island.rush .switch-town svg {
+  color: var(--acc);
+}
+.island.rush #say {
+  gap: 12px;
+}
+.island.rush #say p {
+  flex: 1;
+}
+.island.rush #more {
+  display: flex;
+  align-items: center;
+  width: auto;
+  gap: 4px;
+}
+.island.rush #more::before {
+  content: 'Follow a commuter';
+}
+.island.rush .trip {
+  position: fixed;
+  z-index: 3;
+  translate: -50% 0;
+  background: var(--deep);
+  color: var(--ink);
+  border: 2px solid var(--acc);
+  max-width: 90%;
+  width: max-content;
+  box-shadow: 0 3px 10px #132e3866;
+}
+.island.rush #key {
+  color: var(--soft);
+  text-wrap: pretty;
+}
+@media (min-width: 900px) {
+  .island.rush:has(#sheet.on) header {
+    right: 420px;
+  }
+}
+@media (max-width: 899px) {
+  .island.rush h1 {
+    font-size: 24px;
+  }
+  .island.rush h1 small {
+    font-size: 15px;
+  }
+  .island.rush #more::before {
+    content: 'Follow';
+  }
+  .island.rush #labels .map-link strong {
+    padding: 25px 10px 10px;
+  }
+  .island.rush #labels .map-link span {
+    font-size: 14px;
+  }
+  .island.rush #more,
+  .island.rush #begin,
+  .island.rush .hall-link {
+    font-size: 16px;
+    padding: 0 10px;
+  }
+  .island.rush #key {
+    font-size: 14px;
+  }
+  .island.rush #say b {
+    font-size: 30px;
+  }
+  .island.rush #sheet {
+    max-height: 63dvh;
+  }
+}
+@media (max-height: 660px) {
+  .island.rush #labels .map-link b {
+    font-size: 18px;
+  }
+  .island.rush #labels .map-link strong {
+    padding: 14px 9px 6px;
+  }
+  .island.rush h1 small {
+    display: none;
+  }
+  .island.rush header {
+    padding-block: 4px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .island.rush *,
+  .island.rush *::before {
+    transition: none !important;
+    animation: none !important;
+  }
+}
