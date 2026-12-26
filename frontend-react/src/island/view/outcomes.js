@@ -1,5 +1,5 @@
-import { PEOPLE_EVERY } from '../codes.js'
-import { Cap, grow, money, when } from './core.js'
+import { PEOPLE_EVERY, tickOfStep } from '../codes.js'
+import { Cap, grow, money, stepOf, when } from './core.js'
 import { T } from './towns.js'
 
 // Repeating the population scales the hall balance. The same shops serve more people.
@@ -100,9 +100,24 @@ export function outcomes(id, d, t, end) {
   const town = T(id), weeks = t - d.t
   const jump = t < end ? `<button type="button">See through ${when(end)}</button>` : ''
   if (weeks < 0) return `<p>This decision is ahead of the slider.</p>${jump}`
-  const title = weeks ? `${weeks} week${weeks === 1 ? '' : 's'} later` : 'Decision week'
-  const dates = date(d.t) + (weeks ? ` → ${date(t)}` : '')
-  const keys = [...targets(town, d), 'out', 'mood', 'hall']
-  const rows = keys.map((key) => row(town, key, d.t, t)).join('')
-  return `<p>${title}</p><time>${dates}</time>${rows}${rows.includes('No reading') ? '<small>— No reading that week</small>' : ''}${jump}`
+  // The decision week already includes the new tax or wage. Once a later
+  // week is available, compare with the last observation under the old rule.
+  const before = weeks > 0 && !d.kept && d.t > 0
+  const from = before ? d.t - 1 : d.t
+  const jobsFrom = before && !town.recorded ? tickOfStep(stepOf(from)) - 1 : from
+  const title = weeks ? `${before ? 'Before → ' : ''}${weeks} week${weeks === 1 ? '' : 's'} later` : 'Decision week'
+  const dates = date(from) + (weeks ? ` → ${date(t)}` : '')
+  const targeted = targets(town, d)
+  const keys = [...targeted, 'out', 'mood', 'hall']
+  const rows = keys.map((key) => row(town, key, key === 'out' ? jobsFrom : from, t)).join('')
+  const notes = []
+  // Keep the price at the start of a cap visible alongside the comparison.
+  for (const key of targeted) {
+    if (before && Object.values(prices).includes(key) && Number.isFinite(town.w[key]?.[d.t])) {
+      notes.push(`${measures[key]} in ${when(d.t)} · ${cents(town.w[key][d.t])}`)
+    }
+  }
+  if (jobsFrom !== from) notes.push(`Jobs measured from ${when(jobsFrom)}`)
+  if (rows.includes('No reading')) notes.push('— No reading that week')
+  return `<p>${title}</p><time>${dates}</time>${rows}${notes.map(note => `<small>${note}</small>`).join('')}${jump}`
 }

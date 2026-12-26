@@ -209,8 +209,10 @@ run.pause() run.resume() run.setRules(i, changes) run.extend(weeks) run.finish()
 decisions shows what the player did in the same place as what a leader did.
 
 Diamonds on the week slider mark town hall decisions, including decisions to leave the rules
-alone. Up and Down move one week. In Town Hall, a decision shows the readings from its week
-through the week on screen or the next decision, whichever comes first. For example, a service
+alone. Up and Down move one week. In Town Hall, the decision week shows one reading.
+Once a later week is available, a changed rule compares the last reading before it took effect
+with the week on screen or the next decision, whichever comes first. Live job counts use the
+last actual household reading before the change and give its date. For example, a service
 price cap puts service prices beside the decision. Jobs, mood and the hall balance stay visible.
 A dash means there was no reading that week. Other changes can also affect these numbers.
 

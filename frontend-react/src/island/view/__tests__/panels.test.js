@@ -98,6 +98,8 @@ afterEach(() => {
   X.closeLease(lease)
   X.towns.remove('mine')
   X.towns.remove('quill')
+  X.towns.remove('brack')
+  X.towns.remove('verity')
   X.hall.provideRules(null)
   vi.restoreAllMocks()
 })
@@ -360,13 +362,13 @@ describe('weekly readings beside a decision', () => {
     X.clock.t = week - 1
     X.kit.upd()
   }
-  const quill = async (week) => {
+  const recorded = async (week, id = 'quill') => {
     const { fromFile } = await import('../recorded.js')
-    X.towns.add(fromFile(JSON.parse(readFileSync('public/island/quill.json', 'utf8'))))
+    X.towns.add(fromFile(JSON.parse(readFileSync('public/island/' + id + '.json', 'utf8'))))
     X.clock.live = 259
     X.clock.last = 259
     X.clock.t = week - 1
-    X.kit.dig({ hall: 1, id: 'quill' })
+    X.kit.dig({ hall: 1, id })
     tab('leader')
   }
   const apply = async (applied, effectiveTick = 16) => {
@@ -379,21 +381,50 @@ describe('weekly readings beside a decision', () => {
     card().querySelector('button.rul').click()
   }
   it('uses the service cap in force in Quillmoor, with tax second and the next decision as the limit', async () => {
-    await quill(157)
+    await recorded(157)
     card().querySelectorAll('button.rul')[4].click()
-    expect(outcome()).toHaveTextContent(/Year 3, week 16.*Year 3, week 42/)
+    expect(outcome()).toHaveTextContent(/Year 3, week 15.*Year 3, week 42/)
     expect(outcome()).toHaveTextContent('26 weeks later')
-    expect(rows()[0]).toHaveTextContent(/Service price.*\$47\.29.*\$30\.62.*▼ \$16\.67/)
-    expect(rows()[1]).toHaveTextContent(/Pay tax.*\$7\.90.*\$8\.60/)
-    expect(rows()[2]).toHaveTextContent(/want a job.*42.*34.*▼ 8/)
-    expect(rows()[3]).toHaveTextContent(/mood.*51.*48/)
-    expect(rows()[4]).toHaveTextContent(/hall money.*\$613k.*\$545k/)
+    expect(rows()[0]).toHaveTextContent(/Service price.*\$47\.27.*\$30\.62.*▼ \$16\.65/)
+    expect(outcome()).toHaveTextContent(/Service price.*year 3, week 16.*\$47\.29/)
+    expect(rows()[1]).toHaveTextContent(/Pay tax.*\$6\.10.*\$8\.60.*▲ \$2\.50/)
+    expect(rows()[2]).toHaveTextContent(/want a job.*41.*34.*▼ 7/)
+    expect(rows()[3]).toHaveTextContent(/mood.*52.*48.*▼ 4/)
+    expect(rows()[4]).toHaveTextContent(/hall money.*\$617k.*\$545k.*▼ \$72k/)
     expect(text()).toContain('Rules now')
     expect(text()).toContain('Service prices near five times normal')
     expect(X.clock.t).toBe(156)
   })
+  it('starts both tax rows before the Brackwater cuts, even when receipts then grow', async () => {
+    await recorded(157, 'brack')
+    card().querySelectorAll('button.rul')[5].click()
+    expect(outcome()).toHaveTextContent(/Year 3, week 41.*Year 4, week 1/)
+    expect(rows()[0]).toHaveTextContent(/Pay tax.*\$3\.20.*\$1\.90.*▼ \$1\.30/)
+    expect(rows()[1]).toHaveTextContent(/Hall income.*\$15\.90.*\$14\.30.*▼ \$1\.60/)
+  })
+  it('includes the first week of a pay tax cut alongside a wage change', async () => {
+    await recorded(157, 'brack')
+    card().querySelectorAll('button.rul')[2].click()
+    expect(rows()[1]).toHaveTextContent(/Pay tax.*\$3\.60.*\$2\.40.*▼ \$1\.20/)
+  })
+  it('shows the drop to zero in Port Verity', async () => {
+    await recorded(157, 'verity')
+    card().querySelectorAll('button.rul')[1].click()
+    expect(outcome()).toHaveTextContent(/Year 1, week 41.*Year 2, week 16/)
+    expect(outcome()).toHaveTextContent(/Pay tax.*\$0\.90.*\$0\.00.*▼ \$0\.90/)
+  })
+  it('compares a live tax cut with the last week before it took effect', async () => {
+    await apply({ wage_tax_rate: 0 }, 11)
+    town.w.wtax[9] = 6.7
+    town.w.wtax.fill(0, 10)
+    showWeek(20)
+    expect(outcome()).toHaveTextContent(/Year 1, week 10.*Year 1, week 20/)
+    expect(rows()[0]).toHaveTextContent(/Pay tax.*\$6\.70.*\$0\.00.*▼ \$6\.70/)
+    expect(rows()[1]).toHaveTextContent(/want a job.*0.*0.*same/)
+    expect(outcome()).toHaveTextContent(/Jobs.*year 1, week 8/)
+  })
   it('honors a rewind, offers a deliberate seek and never reads beyond the played week', async () => {
-    await quill(123)
+    await recorded(123)
     X.clock.live = 128.7
     card().querySelectorAll('button.rul')[4].click()
     expect(outcome()).toHaveTextContent('3 weeks later')
@@ -408,7 +439,7 @@ describe('weekly readings beside a decision', () => {
     expect(outcome()).not.toHaveTextContent(/later|▼|▲|same/)
   })
   it('keeps only context for a decision that changed nothing', async () => {
-    await quill(260)
+    await recorded(260)
     ;[...card().querySelectorAll('button.rul')].at(-1).click()
     expect(text()).toContain('No rule changed')
     expect(rows()).toHaveLength(3)
@@ -416,11 +447,12 @@ describe('weekly readings beside a decision', () => {
     expect(outcome()).not.toHaveTextContent(/Service price|Typical pay|Starts/)
   })
   it('keeps the notice board on the original decision when seeking to the next boundary', async () => {
-    await quill(120)
+    await recorded(120)
     X.hall.Hall.to('leader', 'now')
     outcome().querySelector('button').click()
     expect(X.clock.t).toBe(145)
-    expect(rows()[0]).toHaveTextContent(/Service price.*\$47\.29.*\$30\.62/)
+    expect(rows()[0]).toHaveTextContent(/Service price.*\$47\.27.*\$30\.62/)
+    expect(outcome()).toHaveTextContent(/year 3, week 16.*\$47\.29/)
     expect(outcome()).toHaveTextContent('26 weeks later')
     card().querySelector('[aria-label="Later decision"]').click()
     expect(outcome()).toHaveTextContent('Decision week')
@@ -428,7 +460,8 @@ describe('weekly readings beside a decision', () => {
   })
   it('measures typical weekly pay, independent of the floor and future readings', async () => {
     await apply({ minimum_wage_policy: 'high' })
-    town.w.pay[15] = 38.2
+    town.w.pay[14] = 38.2
+    town.w.pay[15] = 50
     town.w.pay[16] = 51.4
     town.w.pay[17] = 800
     showWeek(17.8)
@@ -439,12 +472,12 @@ describe('weekly readings beside a decision', () => {
   it('uses housing prices even with arrears, and distinguishes zero from a missing endpoint', async () => {
     await apply({ rent_stabilization_level: 'strict' })
     expect(rows()[0]).toHaveTextContent(/Weekly rent.*\$10\.00.*\$10\.00.*same/)
-    town.w.ph[15] = null
+    town.w.ph[14] = null
     town.w.ph[19] = 0
     showWeek(20)
     expect(rows()[0]).toHaveTextContent(/—.*\$0\.00/)
     expect(rows()[0]).not.toHaveTextContent(/same|▼|▲/)
-    town.w.ph[15] = 10
+    town.w.ph[14] = 10
     town.w.ph[20] = Infinity
     showWeek(21)
     expect(rows()[0]).toHaveTextContent(/\$10\.00.*—/)
