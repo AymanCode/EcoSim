@@ -36,7 +36,7 @@ for (const [mode, width, height, people] of [
       const hall = async () => {
         if (mode === '2d') await page.locator('.hall-link').click()
         else {
-          for (let i = 0; i < 6 && !/town hall/i.test(await page.locator('#explore').innerText()); i += 1) await page.getByRole('button', { name: 'Next stop' }).click()
+          for (let i = 0; i < 6 && !/hall|rules/i.test(await page.locator('#explore-action').innerText()); i += 1) await page.getByRole('button', { name: 'Next stop' }).click()
           await page.locator('#explore-action').click()
         }
         await expect(card.locator('h2')).toContainText('Town hall')
@@ -44,7 +44,7 @@ for (const [mode, width, height, people] of [
       await hall()
       await card.locator('[data-v="leader"]').click()
       await card.getByRole('tab', { name: 'Builds' }).click()
-      await card.getByRole('radiogroup', { name: 'Town hall hires people' }).getByText('On', { exact: true }).click()
+      await card.getByRole('radiogroup', { name: 'Town hall hires people' }).getByRole('radio', { name: 'On' }).click()
       await card.getByRole('button', { name: 'Start this rule' }).click()
       await expect(card.getByRole('status')).toContainText('Starts soon')
       await shot('1-starts-soon')
