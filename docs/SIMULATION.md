@@ -158,6 +158,33 @@ Baseline firms are protected from bankruptcy and provide a safety-net floor. Pub
 - **The weakest fit goes first**, by the same comparison without the misjudgement. Each year at the shop counts 5% in a person's favor, up to 25%. The same order applies when a shop cannot fund its payroll.
 - These are the owner's beliefs. What people actually produce has not changed, and extra skill still adds nothing in a Food shop that is at its headcount limit.
 
+**Owners have a character** (`CONFIG.firms.owners_have_character`, default on, `income_first` only). Every private Food and Services shop is run by a person. They draw four traits from 0 to 1, each on its own: ambition, caution, patience and care for staff. How productive a Food shop's staff are is drawn apart from all four. This replaces the aggressive, moderate and conservative labels for those shops.
+
+- **A profit goal.** The most ambitious owner is happy with 4% of sales after every cost, the most contented wants 14% (`owner_profit_goal_range`). US restaurants keep about 9% and grocers less. Above the goal, a Food owner stops raising prices, and cuts them while there is food left to sell and cash to spare. Well under it, they try a higher price. A Services owner builds the goal into the price. The shop's own costs set its lowest price.
+- **Ambition** also hires faster, adds more space at a time, and leaves money in the shop while saving for it. **Caution** keeps a bigger cushion and waits longer to hire. **Patience** moves prices slowly, looks back further and gives beginners a chance. **Care** keeps staff longer, lets fewer go at once and gives bigger raises in good years.
+- **Saving up for space.** A full Services shop can buy ten places for $5,000 or one or two for $7,000. An owner who sees that ten are worth it but cannot pay yet saves for them and does not buy the dearer upgrade.
+- **Short of cash but busy.** A shop that turned customers away, is not losing money, and earns more from its last worker than they cost keeps everyone, even with under four weeks of cash. It stops paying for quality until it has about four weeks of pay again.
+
+**Owners learn about people** (`CONFIG.firms.owners_learn_people`, default on, `income_first` only). First impressions get sharper with every hire: half as far off after 20, and at best a quarter of the usual error. A Food owner compares what the staff made with what the same people would have made with no years in the trade, and trusts experience less when it adds nothing. They always keep at least half their trust in it.
+
+**Owners learn about their trade** (`CONFIG.firms.owners_learn_trade`, default on, `income_first` only).
+
+- **Near misses.** A week in survival mode or without cash makes an owner more careful. It wears off over about a year.
+- **Price rises that backfire.** The owner checks a rise of 2% or more after 4 to 8 weeks of sales. If it lost customers and more than 3% of weekly takings, they go back to the old price and do not raise it for 13 weeks. They do not blame the price when the shop sold out anyway or when the other shops emptied as much.
+- **Rivals.** Every 13 to 26 weeks the owner looks at the other shops' prices, quality and staff. If their own sales fell while a cheaper shop of similar quality grew, they settle for one point less profit, up to five points below where they started. The goal recovers when sales do.
+
+**The public grocer steps back** (`CONFIG.firms.starter_shops_step_back`, default on, `income_first` only). After warm-up it keeps staff for the orders it gets. Once private grocers sell half the town's food over 8 weeks, it shrinks to one person per 200 households, at least two. It grows back when they sell less than 40% or none is left. From its first look at the trade on, the treasury pays the part of its wages that its own cash cannot (`gov_public_grocer_pay_this_tick`), and promises nothing when it is empty. The other public shops keep the earlier rules.
+
+**People open and close shops for a reason** (`CONFIG.firms.founders_have_reasons`, default on, `income_first` only).
+
+- **Who and what.** One person with money to spare thinks about it each week, more likely someone with years in Food or Services. They pick the trade they know, or the one where more shops have a queue at the door.
+- **Why.** They work out what a shop like the usual one would leave them, with a personal guess at sales from 40% too low to 40% too high. They open it if that beats their wage or benefit.
+- **Money.** Next to a bank loan the founder puts in 10%. Without one they pay it all. Every shop has an owner.
+- **Running it.** The founder is the manager and takes no more pay than the shop made last week. They do not take home money the shop still owes the bank.
+- **Closing.** After the first year, an owner whose shop leaves them less than an ordinary wage for 13 to 52 weeks in a row, longer for patient owners, pays everyone in full and closes it. The event is `firm_closed` with the reason `closed_by_owner`, and it does not count as a bankruptcy.
+
+With all five switches off, and on `income_late` and `legacy`, runs match the earlier behavior exactly.
+
 ## Labor Market
 
 The default matcher is `fast`; the legacy matcher remains available for comparison.
