@@ -6013,7 +6013,10 @@ class FirmAgent(AgentMixin):
         self.usual_costs = max(self.last_tick_total_costs + manager_pay, self.usual_costs * config.owner_cost_memory)
         if not self.owners or self.survival_mode or self.good_category.lower() == "healthcare":
             return 0.0
-        share = self.spare_cash() / len(self.owners)
+        spare = self.spare_cash()
+        if config.founders_have_reasons and self.ceo_household_id in self.owners:
+            spare = max(0.0, spare - self.bank_loan_remaining)  # a founder does not take home the bank's money
+        share = spare / len(self.owners)
         if self.saving_for_space:
             share *= 1.0 - self.owner.ambition  # the keenest owners leave all of it in the shop
         if share <= 0.0:
