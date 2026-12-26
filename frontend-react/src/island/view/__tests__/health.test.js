@@ -6,7 +6,7 @@ import { kOf } from '../core.js'
 import { fromFile } from '../recorded.js'
 import { towns } from '../towns.js'
 import { Reading } from '../everyone.js'
-import { healthCode, healthKey, healthSigns } from '../health.js'
+import { healthCode, healthKey, healthSigns, pickHealth } from '../health.js'
 import { bootCity } from '../city.js'
 
 vi.mock('../land.js', () => ({ Land: {} }))
@@ -47,7 +47,7 @@ it.each([5, 35, 250])('keeps screen-facing marks legible at %i pixels per unit, 
   const folk = ['home', 'lie', 'go', 'wait', 'work'].map((st, n) => ({
     st, n, home: 0, on: true, size: n ? 1 : 0, x: n, y: 0, z: 0,
   }))
-  const cam = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1], scale: () => scale }
+  const cam = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1], s: scale, d: 1, px: ([x]) => [scale * x, 100, 1] }
   const stamps = []
   const marks = {
     put(kind, frame, x, y, z, w, h, depth, col, angle, { uv }) {
@@ -57,11 +57,22 @@ it.each([5, 35, 250])('keeps screen-facing marks legible at %i pixels per unit, 
     },
   }
   const homes = [{ x: 10, y: 0, tall: 1.3 }]
-  healthSigns({ cam, folk, homes, marks, now, p: 0.2, look: 1 }, 1, HEALTH_COLORS, 1)
+  const I = { cam, folk, homes, marks, now, p: 0.2, look: 1 }
+  healthSigns(I, 1, HEALTH_COLORS, 1)
+  expect(I.healthHits.map((hit) => hit.state)).toEqual([2, 1, 0, 0])
   expect(stamps.map(([color, id]) => [color, id])).toEqual([
     ['#16e05a', 3], ['#ffdf00', 4], ['#ff3426', 10], ['#ff3426', 1],
   ])
   expect(stamps.every(([, , width]) => width >= 8)).toBe(true)
+})
+
+it('picks the visible foreground symbol and leaves the spaces around the cross for the map', () => {
+  const marks = [2, 1, 0].map((state) => ({ x: 80, y: 120, radius: 10, state, h: { i: state } }))
+  expect(pickHealth(marks, 80, 120)).toBe(marks[2].h)
+  expect(pickHealth(marks, 86, 125)).toBe(marks[1].h)
+  expect(pickHealth(marks, 86, 115)).toBe(marks[0].h)
+  expect(pickHealth(marks, 90, 110)).toBeUndefined()
+  expect(pickHealth(marks, 96, 120)).toBeUndefined()
 })
 
 it('packs three window colours, skips absent residents and preserves job, mood and rent bits', () => {

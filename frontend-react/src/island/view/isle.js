@@ -82,7 +82,7 @@ import { Geo } from '../land/geo.js'
 import { Hall } from './hall.js'
 import { LEADERS, PLACES } from './recorded.js'
 import { GONE, LOOKING, NOT_WORKING, UNABLE } from '../codes.js'
-import { HEALTH_COLORS, healthKey, healthMark, healthSigns } from './health.js'
+import { HEALTH_COLORS, healthKey, healthMark, healthSigns, pickHealth } from './health.js'
 import { Land } from './land.js'
 import { People } from './people.js'
 import { Planet } from './planet.js'
@@ -1932,6 +1932,7 @@ export function bootIsle(onReady) {
     cots(I, lens)
     const M = I.marks.clear()
     if (I.health && lensA > 0) healthSigns(I, U, healthUV, Math.min(1, lensA * 1.6))
+    else if (I.healthHits) I.healthHits.length = 0
     if (lens === 'mood')
       for (const p of I.folk) {
         if (p.i >= lim || p.size < 0.05 || p.st === 'in') continue
@@ -2573,6 +2574,10 @@ export function bootIsle(onReady) {
           id: split() && z.h ? route.a : I.id,
           ...(split() && z.h ? { h: T(route.a).hh[z.h.i] } : {}),
         })
+      if (q === 'health' && I.healthHits && lensA > 0.15) {
+        const h = pickHealth(I.healthHits, x, y)
+        if (h && h.J[k] !== GONE) return tag({ h, kind: 'person' })
+      }
       let bt = 1e9,
         bz = null
       for (const [lo, hi, z] of solids(I, cam)) {

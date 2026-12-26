@@ -279,10 +279,30 @@ describe('cards of a growing town', () => {
     expect(X.kit.sel.f).toBe(town.firms[0])
     expect(X.kit.eco.trail).toHaveLength(0)
   })
+  it('matches the resident health label and chart to the work status, including on rewind', async () => {
+    await weeks(16)
+    const h = town.hh[8]
+    h.he[3] = 49
+    h.he[4] = 50
+    X.kit.dig({ id: 'mine', h })
+    const status = (state) => {
+      const v = card().querySelector('.who [data-health]')
+      expect(v).toHaveAttribute('title', X.kit.HEALTH_LABELS[state])
+      expect(v).toHaveStyle({ color: X.kit.HEALTH_COLORS[state] })
+      expect(card().querySelector('.his').getAttribute('aria-valuetext')).toContain(X.kit.HEALTH_LABELS[state])
+    }
+    status(2)
+    X.clock.set(12, false)
+    X.kit.upd()
+    status(1)
+    X.kit.dig({ id: 'mine', h: town.hh[5] })
+    status(0)
+  })
   it('keeps the numbers of a person who left', async () => {
     await weeks(12)
     X.kit.dig({ h: town.hh[7], id: 'mine' })
     expect(text()).toContain('Left town year 1, week 12')
+    expect(card().querySelector('.who [data-health]')).toHaveAttribute('data-health', '-1')
     expect(text()).toContain('$800')
   })
   it('writes the name of a town as text', () => {

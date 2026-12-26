@@ -201,11 +201,16 @@ export const lensSay = (id, t) => {
     return `<b>${said(id, a + b)}</b>of ${said(id, crowdOf(id).length)} in poor health, ${said(id, a)} too ill to work`
   }
   if (q === 'biz') {
+    if (route.v === 'place') {
+      const count = T(id).firms.filter((f) => sells(f) && alive(f, k)).length
+      return count
+        ? `<b>${count}</b>${count === 1 ? 'business open' : 'businesses open'} this week`
+        : 'No businesses open this week'
+    }
     const g = giant(id, k)
-    const count = T(id).firms.filter((f) => sells(f) && alive(f, k)).length
-    if (route.v === 'place' || !g)
-      return count ? `<b>${count}</b>${count === 1 ? 'business open' : 'businesses open'} this week` : 'No businesses open this week'
-    return g.sh[k] >= GIANT
+    return !g
+      ? 'No shops yet'
+      : g.sh[k] >= GIANT
         ? `<b>$${Math.round(g.sh[k] * 100)}</b>of every $100 ${spent(g)} goes to ${esc(g.n)}`
         : `<b>$${Math.round(g.sh[k] * 100)}</b>of every $100 ${spent(g)} is the most any shop gets`
   }

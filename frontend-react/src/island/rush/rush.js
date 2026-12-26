@@ -228,7 +228,13 @@ export function bootRush(ready) {
     more() {
       return route.v === 'place' && focus()?.people.some((p) => p.way) ? ['Follow a commuter', follow] : null
     },
-    at: pick,
+    at(x, y) {
+      for (const map of maps.values()) {
+        const person = map.marked(x, y)
+        if (person) return person
+      }
+      return pick(x, y)
+    },
     select,
     unselect(trigger) {
       if (report.getAttribute('aria-expanded') === 'true') {

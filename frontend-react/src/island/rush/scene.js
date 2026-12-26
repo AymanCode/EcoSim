@@ -1,6 +1,6 @@
 import { clamp, lerp } from '../view/core.js'
 import { G, hits, mixh, rnd, sel } from '../view/kit.js'
-import { healthMark } from '../view/health.js'
+import { healthMark, pickHealth } from '../view/health.js'
 import { paint, house, shop, traveller, lights, dark } from './art.js'
 import { streets } from './streets.js'
 import { district, commute, weather } from './commute.js'
@@ -52,12 +52,18 @@ export function scene(town, portrait, mini) {
   const read = district(town, map)
   const { id } = town
   let base, band, reading, last, camera
+  const signs = []
   return {
+    marked(x, y) {
+      const h = pickHealth(signs, x, y)
+      if (h) return { id, h, kind: 'person' }
+    },
     get sample() {
       return reading
     },
     draw(c, box, k, day, dt, inside, time, RM) {
       const { x, y, w, h } = box
+      signs.length = 0
       if (w < 2 || h < 2) return
       const selected = sel?.id === id ? sel : null
       const key = [k, town.folk.v, selected?.h?.i, selected?.f?.id].join()
@@ -180,24 +186,31 @@ export function scene(town, portrait, mini) {
       // Keep the same symbol above a doorstep, pedestrian, bicycle or car,
       // even under the night tint. Co-workers share a mark per health state.
       const atWork = new Map()
+      function mark(p, px, py) {
+        healthMark(c, p.health, px, py, radius)
+        if (mini) return
+        const sx = left + px * scale, sy = top + py * scale
+        if (sx >= x && sx <= x + w && sy >= y && sy <= y + h)
+          signs.push({ x: sx, y: sy, h: p.h, state: p.health, radius: radius * scale })
+      }
       const radius = (mini ? clamp(scale * 7, 1.65, 3) : clamp(scale * 7, 4, 7)) / scale
       people.forEach((p, i) => {
         const a = states[i]
         if (a.at === 'work') {
-          const group = atWork.get(p.lot) || new Set()
-          group.add(p.health)
+          const group = atWork.get(p.lot) || new Map()
+          if (!group.has(p.health) || p === me) group.set(p.health, p)
           atWork.set(p.lot, group)
           return
         }
         const { x, y } = target(p, a)
         if (outside(x, y, z + radius * 2)) return
         const lift = a.at === 'home' ? 3 : (a.mode === 2 ? z * 0.5 : z) + radius
-        healthMark(c, p.health, x, y - lift, radius)
+        mark(p, x, y - lift)
       })
       for (const [lot, states] of atWork) {
         let x = lot.cx - (states.size - 1) * radius * 1.25
-        for (const state of states) {
-          healthMark(c, state, x, lot.cy - 8, radius)
+        for (const p of states.values()) {
+          mark(p, x, lot.cy - 8)
           x += radius * 2.5
         }
       }

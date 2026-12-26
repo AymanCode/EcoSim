@@ -28,6 +28,8 @@ import { browseCard } from './browse.js'
 import { Graph } from './graph.js'
 import {
   HEALTH,
+  HEALTH_COLORS,
+  HEALTH_LABELS,
   SICK,
   TRADES,
   alive,
@@ -190,7 +192,12 @@ const build = () => {
           : story(h, id, t) + (owe ? ` Owes ${money(owe)} in rent.` : '')
       }
       const paid = h.J[k] < NOT_WORKING,
-        W = [money(sv), v ? HEALTH[v] : 'Too ill', moodWord(m), paid ? money(h.pay[k]) : 'No job']
+        W = [money(sv), left ? 'Left' : v ? HEALTH[v] : 'Too ill', moodWord(m), paid ? money(h.pay[k]) : 'No job']
+      if (B[1].dataset.health !== String(left ? -1 : v)) {
+        B[1].dataset.health = left ? -1 : v
+        B[1].style.color = left ? '' : HEALTH_COLORS[v]
+        B[1].title = left ? 'Left town' : HEALTH_LABELS[v]
+      }
       if (S4.hidden === paid) S4.hidden = !paid
       W.forEach((w, i) => {
         if (B[i].textContent !== w) B[i].textContent = w
@@ -201,7 +208,7 @@ const build = () => {
         cap.innerHTML = `Under fixed rules: <b>${money(saved(other, t))}</b>, ${w2 ? (f2 ? 'in work' : 'no job') + (w2 === 1 ? ', poorly' : '') : 'too ill to work'}`
       } else if (cap.textContent !== tale) cap.textContent = tale
       Graph.person(g, h, id, t, short())
-      Graph.spoken(cv_, t, `${W[0]} saved, health ${W[1]}, mood ${W[2]}, ${paid ? W[3] + ' a week' : 'no job'}`)
+      Graph.spoken(cv_, t, `${W[0]} saved, health ${left ? 'last recorded as ' : ''}${HEALTH_LABELS[v]}, mood ${W[2]}, ${paid ? W[3] + ' a week' : 'no job'}`)
       bi.textContent = app.inside ? 'Back outside' : 'See their home'
       bi.disabled = (left || h.noHome(k)) && !app.inside
     }

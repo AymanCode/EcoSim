@@ -354,7 +354,9 @@ precision highp float;void main(){}`,
     // pictures on flat cards: people and painted signs
     SV = `#version 300 es
 precision highp float;layout(location=0)in vec3 aP;layout(location=2)in vec4 i0;layout(location=3)in vec4 i1;layout(location=4)in vec4 i2;layout(location=5)in vec4 iC;layout(location=6)in vec4 iE;uniform mat4 uVP,uM;out vec3 vP,vN;out vec2 vU;out vec4 vE;
-void main(){vec4 q=uM*vec4(dot(i0.xyz,aP)+i0.w,dot(i1.xyz,aP)+i1.w,dot(i2.xyz,aP)+i2.w,1.);vP=q.xyz;vN=mat3(uM)*vec3(i0.y,i1.y,i2.y);vU=vec2(mix(iC.x,iC.z,aP.x+.5),mix(iC.w,iC.y,aP.y));vE=iE;gl_Position=uVP*q;}`,
+void main(){vec4 q=uM*vec4(dot(i0.xyz,aP)+i0.w,dot(i1.xyz,aP)+i1.w,dot(i2.xyz,aP)+i2.w,1.);vP=q.xyz;vN=mat3(uM)*vec3(i0.y,i1.y,i2.y);vU=vec2(mix(iC.x,iC.z,aP.x+.5),mix(iC.w,iC.y,aP.y));vE=iE;gl_Position=uVP*q;
+ // The clickable health marks sit over roofs, in the same order as their hit targets.
+ if(iE.x>1.5)gl_Position.z=0.;}`,
     SF = `#version 300 es
 precision highp float;in vec3 vP,vN;in vec2 vU;in vec4 vE;out vec4 o;uniform sampler2D uTex;${LIGHT}
 void main(){vec4 t=texture(uTex,vU,-.9);if(t.a<.06)discard;

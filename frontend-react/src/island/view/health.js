@@ -41,12 +41,27 @@ export function healthMark(c, state, x, y, radius) {
   c.fill()
 }
 
+// Test the painted silhouettes in reverse draw order. In particular the
+// corners of a cross belong to whatever is visible behind it.
+export function pickHealth(hits, x, y) {
+  for (let i = hits.length - 1; i >= 0; i--) {
+    const mark = hits[i]
+    const dx = Math.abs(x - mark.x), dy = y - mark.y, r = mark.radius
+    if (dx > r || Math.abs(dy) > r) continue
+    if (mark.state === 0 ? Math.min(dx, Math.abs(dy)) <= r * 0.4
+      : mark.state === 1 ? dy <= 0.9 * r && dx * 1.9 <= dy + r
+        : dx * dx + dy * dy <= r * r * 0.81) return mark.h
+  }
+}
+
 // Use the existing sprite batch for screen-facing marks. A flat decal on
 // the ground disappears beneath a coat or bed, especially at low angles.
 // Draw less common states last so a cluster of green cannot cover a cross.
 export function healthSigns(I, unit, uv, opacity) {
   const { cam, marks, now } = I
   const frame = { x: cam.x, y: cam.y, z: cam.z, o: [0, 0, 0] }
+  const hits = I.healthHits ||= []
+  let written = 0
   const height = I.p * I.look
   for (const state of [2, 1, 0]) {
     const min = [15, 12, 8][state]
@@ -62,10 +77,21 @@ export function healthSigns(I, unit, uv, opacity) {
       o[0] = (home ?? p).x * unit
       o[1] = p.z + (home ? home.tall || I.hs * 1.5 : height * rise * p.size)
       o[2] = (home ?? p).y * unit
-      const scale = cam.scale(o)
-      if (scale <= 0) continue
-      const size = Math.max(min, Math.min(min + 6, height * scale * 0.58)) / scale
-      marks.put('wall', frame, 0, -size * 0.15, height * 0.12, size, size, 1, '', 0, options)
+      const [x, y, depth] = cam.px(o)
+      if (depth <= 0) continue
+      const scale = cam.s * cam.d / depth
+      const width = Math.max(min, Math.min(min + 6, height * scale * 0.58))
+      const size = width / scale
+      marks.put('wall', frame, 0, -size * 0.15, 0, size, size, 1, '', 0, options)
+      // The wall's base is 0.15 below the anchor. Its atlas cell has
+      // 124 pixels of artwork including a 46-pixel symbol radius.
+      const mark = hits[written++] ||= {}
+      mark.x = x
+      mark.y = y - 0.35 * width
+      mark.radius = width * 46 / 124
+      mark.state = state
+      mark.h = p.h
     }
   }
+  hits.length = written
 }

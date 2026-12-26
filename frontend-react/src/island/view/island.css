@@ -108,6 +108,23 @@
   color: var(--ink);
   white-space: nowrap;
 }
+.island .who [data-health]:not([data-health="-1"])::before {
+  content: '';
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 5px;
+  background: currentColor;
+}
+.island .who [data-health="2"]::before {
+  border-radius: 50%;
+}
+.island .who [data-health="1"]::before {
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+.island .who [data-health="0"]::before {
+  clip-path: polygon(33% 0, 67% 0, 67% 33%, 100% 33%, 100% 67%, 67% 67%, 67% 100%, 33% 100%, 33% 67%, 0 67%, 0 33%, 33% 33%);
+}
 .island .who span {
   font-size: 15px;
   line-height: 1.1;
