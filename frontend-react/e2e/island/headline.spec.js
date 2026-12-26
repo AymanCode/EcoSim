@@ -1,0 +1,161 @@
+import process from 'node:process'
+import { expect, test } from '@playwright/test'
+
+const SHOTS = process.env.ISLAND_SHOTS
+
+for (const mode of ['3d', '2d']) for (const [width, height] of [[1366, 768], [1280, 640]]) {
+  const size = `${mode}-${width}x${height}`
+
+  // Brackwater's food co-op goes from 105 to 70 staff in weeks 36 to 40, exactly one in twenty households.
+  async function open(page, change) {
+    if (change) await page.route('**/island/brack.json', async (route) => {
+      const response = await route.fetch()
+      const town = await response.json()
+      change(town)
+      await route.fulfill({ response, json: town })
+    })
+    await page.setViewportSize({ width, height })
+    await page.goto(`/?mode=${mode}#brack`)
+    const track = page.locator('.island:not(.waiting) .trk')
+    await expect(track).toBeVisible({ timeout: 90_000 })
+    await track.press('Home')
+    const at = async (week) => {
+      const box = await track.boundingBox()
+      await page.mouse.click(box.x + (box.width * (week - 1)) / 259, box.y + box.height / 2)
+      for (let i = 0; i < 6; i++) {
+        const now = Number(await track.getAttribute('aria-valuenow'))
+        if (now === week) break
+        await track.press(now < week ? 'ArrowUp' : 'ArrowDown')
+      }
+      await expect(track).toHaveAttribute('aria-valuenow', String(week))
+    }
+    // Everything a player can press or read stays on the screen, in its own place.
+    const fits = () => page.evaluate(() => {
+      const shown = (s) => [...document.querySelectorAll(s)].filter((n) => n.offsetWidth && getComputedStyle(n).visibility !== 'hidden')
+      const nodes = shown('#h1, #corner > *, #back, #explore, #say > *, #key, #ask, #tb, #dock nav')
+      const wrong = []
+      const box = nodes.map((n) => n.getBoundingClientRect())
+      nodes.forEach((n, i) => {
+        const a = box[i], name = n.id || n.className || n.tagName + JSON.stringify(n.dataset)
+        if (a.left < -1 || a.right > innerWidth + 1 || a.bottom > innerHeight + 1 || a.top < -1) wrong.push(name + ' leaves the screen')
+        if (n.scrollWidth > n.clientWidth + 1 && n.matches('[data-loss], #h1')) wrong.push(name + ' is cut')
+        nodes.slice(i + 1).forEach((m, j) => {
+          const b = box[i + 1 + j]
+          if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1)
+            wrong.push(`${name} over ${m.id || m.className || m.tagName + JSON.stringify(m.dataset)}`)
+        })
+      })
+      return wrong
+    })
+    const edges = () => page.evaluate(() => [document.querySelector('header').offsetHeight, document.querySelector('#dock').offsetTop])
+    const shot = (name) => SHOTS && page.screenshot({ path: `${SHOTS}/headline-${size}-${name}.png` })
+    return { track, at, fits, edges, shot, loss: page.locator('[data-loss]'), card: page.locator('#sheet') }
+  }
+
+  test(`${size} leads with a loss of staff and opens its chart`, async ({ page }) => {
+    const { track, at, fits, edges, shot, loss, card } = await open(page)
+    const jobless = page.locator('#corner [data-jobless]')
+    const place = async () => mode === '2d' && Math.round((await jobless.boundingBox()).x + (await jobless.boundingBox()).width)
+    await at(36)
+    await expect(loss).toBeHidden()
+    const quiet = await edges()
+    const beside = await place()
+    await shot('quiet')
+
+    await at(40)
+    await expect(loss).toHaveAccessibleName('105 to 70 staff at Town Food Co-op, weeks 36 to 40')
+    const words = await loss.textContent()
+    if (mode === '3d') await expect(page.locator('#say p')).toContainText('of every $100')
+    await page.waitForTimeout(400)
+    await shot('loss')
+    expect(await fits()).toEqual([])
+    expect(await edges()).toEqual(quiet)
+    expect(await place()).toBe(beside)
+
+    const staff = async () => {
+      await expect(card.locator('h2')).toContainText('Town Food Co-op')
+      await expect(card.locator('[data-v="staff"]')).toHaveAttribute('aria-selected', 'true')
+      await expect(card.locator('.cut b')).toHaveText('70')
+      await expect(track).toHaveAttribute('aria-valuenow', '40')
+    }
+    await loss.click()
+    await staff()
+    await page.waitForTimeout(600)
+    await shot('staff')
+    // The dock under an open card keeps its height, whether or not a loss is in it.
+    const open_ = await edges()
+    await track.press('ArrowDown')
+    await expect(track).toHaveAttribute('aria-valuenow', '39')
+    await expect(loss).toBeHidden()
+    expect(await edges()).toEqual(open_)
+    await track.press('ArrowUp')
+    await expect(track).toHaveAttribute('aria-valuenow', '40')
+    await card.locator('.shead .x').click()
+    await expect(loss).toBeFocused()
+    await loss.press('Enter')
+    await staff()
+    await page.keyboard.press('Escape')
+    await expect(loss).toBeFocused()
+
+    await at(39)
+    await expect(loss).toBeHidden()
+    await at(40)
+    expect(await loss.textContent()).toBe(words)
+    await at(48)
+    await expect(loss).toBeHidden()
+    expect(await edges()).toEqual(quiet)
+
+    if (mode === '3d') {
+      await at(40)
+      for (const lens of ['Health', 'Business', 'Mood']) {
+        await page.locator('#ask').getByRole('button', { name: lens, exact: true }).click()
+        await expect(loss).toBeHidden()
+      }
+    }
+  })
+
+  test(`${size} has room for the longest name and the largest numbers`, async ({ page }) => {
+    const { at, fits, edges, shot, loss } = await open(page, (town) => {
+      const f = town.firms.find((firm) => firm.n === 'Town Food Co-op')
+      f.n = 'Town Healthcare Co-op'
+      f.st[9 - f.from_] = 9250
+      f.st[10 - f.from_] = 4380
+      f.st[11 - f.from_] = 4380
+      f.st[12 - f.from_] = 4380
+    })
+    await at(36)
+    const quiet = await edges()
+    await at(40)
+    await expect(loss).toHaveAccessibleName('9,250 to 4,380 staff at Town Healthcare Co-op, weeks 36 to 40')
+    await page.waitForTimeout(400)
+    await shot('longest')
+    expect(await fits()).toEqual([])
+    expect(await edges()).toEqual(quiet)
+  })
+
+  if (height === 640) test(`${size} fits the co-ops' words on a Places card`, async ({ page }) => {
+    // A town whose private shops have not opened.
+    await page.route('**/island/brack.json', async (route) => {
+      const response = await route.fetch()
+      const town = await response.json()
+      for (const f of town.firms) if (!f.b) f.z = 'x'.repeat(f.z.length)
+      await route.fulfill({ response, json: town })
+    })
+    await page.setViewportSize({ width, height })
+    await page.goto(`/?mode=${mode}#places`)
+    const card = page.locator('.island:not(.waiting) #labels [data-town="brack"]').first()
+    await expect(card).toBeVisible({ timeout: 90_000 })
+    if (mode === '3d') await expect(card).toContainText('The town co-ops make every sale')
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/headline-${size}-places.png` })
+    const over = await page.evaluate(() => {
+      const box = [...document.querySelectorAll('#labels [data-town] :is(b, span)')].map((n) => {
+        const r = document.createRange()
+        r.selectNodeContents(n)
+        return [n.closest('[data-town]').dataset.town, r.getBoundingClientRect()]
+      })
+      return box.flatMap(([id, a], i) => box.slice(i + 1).filter(([other, b]) => other !== id &&
+        Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1).map(([other]) => id + other))
+    })
+    expect(over).toEqual([])
+  })
+}

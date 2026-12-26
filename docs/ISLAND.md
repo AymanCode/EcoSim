@@ -25,6 +25,18 @@ resident you opened in this town on this map. Select their employer to visit it,
 **Back** to return to the same person. For someone without a job, the jobless pay line shows
 the local rule. The town may pay less when money runs short.
 
+When one business loses staff equal to at least 5% of the town's households between two readings, that
+leads the town: "72 → 0 staff at Town Food Co-op, weeks 16 to 20". The sentence that is there in other
+weeks stays under it in 3D. On the street map the loss is a button beside the people who want a job, on
+screens at least 900 pixels wide. Select it to open that business's Staff chart at the same week, and close
+the chart to return to it. The newest loss on screen counts, for eight weeks, and later weeks are never read
+(`headlineLoss` in `view/staffing.js`). News keeps its own limit of 1%. If the town says how long setup was
+(`town.setupWeeks`), the loss in the reading that spans the end of setup says that setup is over. The other
+views, Compare, Leaders and a town shown at another size do not lead with a loss.
+
+While a public Food or Services provider is open and no private shop is, the island says that the town
+co-ops make every sale. "No shops yet" means that nothing is open.
+
 **New town** shows the starting rules, household count, duration and seed. Choose **Custom policy**
 to edit the rules directly. The slider goes from 0 to 10,000 households in steps of one. You can also
 type the exact number. Starting a town takes at least 3 households.
