@@ -1,82 +1,122 @@
-// Start a town: your island in the middle of the sea, and under it what makes it different, how many
-// people live there and how long it runs. Every choice changes the island.
-//
-//   onStart(plan)  the plan of src/next/live/plan.js, with a name and a rule for each town
-//   onClose()      after the screen has left
-//   status         null while choosing, then what the run says: 'connecting', 'running', 'unreachable', 'full',
-//                  'lost', 'failed' (the words of live/experiment.js work too)
-//   onCancel()     the wait was stopped, or a problem was put aside to change the town
-//   onDone()       after the screen has left because the run is 'running'; without it onClose is called
+// Start a town. The same size, seed and duration apply to both islands.
+// Only the selected town receives an edit to its starting rules.
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
+import { Check, ChevronLeft, Dices, Pencil, Plus, RotateCw, Shuffle, Unplug, X } from 'lucide-react'
 import { DEFAULT_POLICY } from '../../next/catalog.js'
+import { rollSeed } from '../../next/live/plan.js'
 import { artFor } from './art.js'
 import { Hall, IdeaPic, Tree } from './drawings.jsx'
 import { RuleBoard } from './Rules.jsx'
-import { IDEAS, NAME_MAX, YEARS, ideaOf, initSetup, pickName, planOf, ruleOf, sameRules, setupReducer, sizesFor, tagOf, troubleOf } from './town.js'
+import {
+  IDEAS, MAX_SEED, NAME_MAX, YEARS, ideaOf, initSetup, pickName, planOf, ruleOf, sameRules,
+  setupReducer, sizesFor, tagOf, troubleOf, validSeed,
+} from './town.js'
 import './start.css'
 
-const LEAVE_MS = 300
+const LEAVE_MS = 260
 const still = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
 const count = n => n.toLocaleString('en-US')
-const PANES = [['rules', 'Rules', 'Its rules'], ['people', 'People', 'How many people'], ['years', 'Years', 'How long']]
+const PANES = ['Rules', 'People', 'Years', 'Seed']
+const SHORT = { usual: 'Usual', wage: 'Wages', notax: 'No tax', net: 'Safety net', jobs: 'Jobs', limits: 'Limits', loans: 'Loans', own: 'Custom' }
 
-const Icon = ({ d, size = 24 }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={d} /></svg>
-)
-const BACK = 'M15 4l-8 8 8 8'
-const CLOSE = 'M5 5l14 14M19 5L5 19'
-const AGAIN = 'M20 11a8 8 0 1 0-2.3 6.200M20 4v7h-7'
-
-// The island at every size on top of each other, so a bigger place grows out of the smaller one.
-function Island({ sizes, households, children }) {
-  const at = Math.max(0, sizes.findIndex(size => size.n === households))
+// All four views share a frame. Keep the last shore until the new one has loaded.
+// The flag is planted on the dome of the town hall in each drawing.
+function Island({ sizes, households, idea }) {
   const [ready, setReady] = useState([])
   const loaded = n => setReady(list => (list.includes(n) ? list : [...list, n]))
-  // The one on screen loads first; the rest follow, so the next size is there when it is picked.
-  const first = ready.length > 0
   const shown = ready.includes(households) ? households : ready.at(-1)
   return (
-    <div className={`st-isle s${at}${first ? ' in' : ''}`}>
-      {sizes.map(({ n }) => ((first || n === households) && (
-        <img key={n} src={artFor(n)} alt="" draggable="false" className={n === shown ? 'on' : ''} ref={img => { if (img?.complete && img.naturalWidth) loaded(n) }} onLoad={() => loaded(n)} />
-      )))}
-      {children}
-    </div>
+    <span className="st-isle" data-size={shown} aria-hidden="true">
+      {sizes.map(({ n }) => (ready.length > 0 || n === households) && (
+        <img key={n} src={artFor(n)} alt="" draggable="false" className={n === shown ? 'on' : ''} onLoad={() => loaded(n)} />
+      ))}
+      <span className="st-mast">
+        <span className="st-flag" key={idea}><IdeaPic id={idea} size={26} /></span>
+      </span>
+    </span>
   )
 }
 
 function TownName({ town, index, dispatch, others, disabled }) {
+  const name = town.name
   return (
     <div className="st-name">
-      <span className="st-grow" data-text={town.name || ' '}>
+      <label className="st-grow">
+        <span aria-hidden="true">{name || ' '}</span>
         <input
-          value={town.name} maxLength={NAME_MAX} size={1} aria-label={`Name of town ${index + 1}`} spellCheck="false" autoComplete="off" enterKeyHint="done" disabled={disabled}
+          value={name} maxLength={NAME_MAX} size={1} aria-label={`Name of town ${index + 1}`}
+          spellCheck="false" autoComplete="off" enterKeyHint="done" disabled={disabled}
           onFocus={() => dispatch({ type: 'select', index })}
           onChange={event => dispatch({ type: 'name', index, name: event.target.value })}
-          onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur() }}
-          onBlur={() => { if (!town.name.trim()) dispatch({ type: 'name', index, name: pickName(others) }) }}
+          onBlur={() => { if (!name.trim()) dispatch({ type: 'name', index, name: pickName(others) }) }}
         />
-      </span>
-      <button type="button" className="st-again" aria-label="Another name" disabled={disabled} onClick={() => dispatch({ type: 'name', index, name: pickName([town.name, ...others]) })}><Icon d={AGAIN} size={18} /></button>
+        <Pencil size={16} aria-hidden="true" />
+      </label>
+      <button type="button" className="st-again" aria-label="Another name" disabled={disabled} onClick={() => {
+        dispatch({ type: 'select', index })
+        dispatch({ type: 'name', index, name: pickName([name, ...others]) })
+      }}><Shuffle size={19} aria-hidden="true" /></button>
     </div>
   )
 }
 
+function Choices({ options, value, choose, children, kind }) {
+  return (
+    <div className={`st-options ${kind}`}>
+      {options.map((option, index) => {
+        const selected = option === value
+        return (
+          <button key={option} type="button" aria-haspopup={option === 'own' ? 'dialog' : undefined} aria-pressed={selected} onClick={() => choose(option)}>
+            {children(option, index)}
+            {selected && <Check size={14} strokeWidth={3} aria-hidden="true" />}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+function News({ trouble, two, names, households, change, retry, onCancel }) {
+  if (trouble) return (
+    <div className="st-news" role="alert">
+      <Unplug size={36} aria-hidden="true" />
+      <h2>{trouble.title}</h2>
+      <p>{trouble.fix}</p>
+      <div className="st-pair">
+        <button type="button" className="st-second" onClick={change}>{two ? 'Change the towns' : 'Change the town'}</button>
+        <button type="button" className="st-go" onClick={retry}><RotateCw size={18} aria-hidden="true" />Try again</button>
+      </div>
+    </div>
+  )
+  return (
+    <div className="st-news" role="status">
+      <Crossing />
+      <h2>Getting {names} ready</h2>
+      <p><strong>{count(households)}</strong> people{two ? ' each' : ''} are moving in.</p>
+      {onCancel && <button type="button" className="st-second" onClick={onCancel}>Stop</button>}
+    </div>
+  )
+}
+
+// onStart gets a next/live plan with names and rules. The caller keeps us here until
+// the first week is ready, or sends a problem that can be retried with the same plan.
 export default function StartTown({ onStart, onClose, onCancel, onDone, status = null, random }) {
   const [state, dispatch] = useReducer(setupReducer, random, initSetup)
-  const [pane, setPane] = useState('rules')
+  const [pane, setPane] = useState('Rules')
   const [board, setBoard] = useState(false)
-  // The rules are drawn the first time they are opened, and kept so they can slide away.
   const [opened, setOpened] = useState(false)
   const [leaving, setLeaving] = useState(false)
-  // A problem that was read and put aside, until the run says something new.
   const [aside, setAside] = useState(null)
+  const [draft, setDraft] = useState(null)
   const root = useRef(null)
+  const opener = useRef(null)
   const done = useRef(null)
-  const ownRef = useRef(null)
   const doneRef = useRef(null)
+  const seedRef = useRef(null)
+  const sent = useRef(null)
+  const previousIsland = useRef(null)
 
-  const { towns, on, households, years } = state
+  const { towns, on, households, years, seed } = state
   const town = towns[on]
   const two = towns.length > 1
   const sizes = sizesFor(towns.length)
@@ -84,13 +124,15 @@ export default function StartTown({ onStart, onClose, onCancel, onDone, status =
   const waiting = status === 'connecting'
   const trouble = aside === status ? null : troubleOf(status)
   const busy = waiting || Boolean(trouble) || status === 'running'
+  const invalid = draft !== null && !validSeed(draft)
+  const names = two ? 'both towns' : town.name.trim() || 'your town'
+  const values = [SHORT[town.idea], count(households), years, invalid ? 'Check' : seed]
 
   if (aside !== null && aside !== status) setAside(null)
 
   const leave = then => {
     if (done.current) return
     done.current = then
-    setBoard(false)
     setLeaving(true)
   }
   useEffect(() => {
@@ -103,33 +145,66 @@ export default function StartTown({ onStart, onClose, onCancel, onDone, status =
   useEffect(() => { finish.current = () => leave(() => (onDone ?? onClose)?.()) })
   useEffect(() => { if (status === 'running') finish.current() }, [status])
 
-  // Keyboard focus comes in with the screen and goes back to where it was.
+  // Put focus back after the island beneath us is no longer inert.
   useLayoutEffect(() => {
-    const before = document.activeElement
-    root.current?.focus({ preventScroll: true })
-    return () => before?.focus?.({ preventScroll: true })
+    const dialog = root.current
+    opener.current ??= document.activeElement
+    const before = opener.current
+    dialog.focus({ preventScroll: true })
+    return () => queueMicrotask(() => {
+      if (!dialog.isConnected) before?.focus?.({ preventScroll: true })
+    })
   }, [])
 
-  useEffect(() => { if (board) doneRef.current?.focus({ preventScroll: true }) }, [board])
+  useLayoutEffect(() => {
+    const dialog = root.current
+    if (board) doneRef.current.focus({ preventScroll: true })
+    else if (opened && dialog.querySelector('.st-board').contains(document.activeElement)) {
+      dialog.querySelector('[aria-haspopup="dialog"]')?.focus({ preventScroll: true })
+    } else if (!dialog.contains(document.activeElement)) dialog.focus({ preventScroll: true })
+  }, [board, opened, busy, trouble, two])
 
-  const closeBoard = () => {
-    setBoard(false)
-    ownRef.current?.focus({ preventScroll: true })
+  // Keep the island that survives a comparison under the eye as it moves
+  // between the centre of the sea and its half of the map.
+  const compare = action => {
+    const keep = action.index === 0 ? 1 : 0
+    previousIsland.current = root.current.querySelectorAll('.st-isle')[keep].getBoundingClientRect()
+    dispatch(action)
   }
+  useLayoutEffect(() => {
+    const from = previousIsland.current
+    previousIsland.current = null
+    if (!from?.width || still()) return
+    const island = root.current.querySelector('.st-isle')
+    const to = island.getBoundingClientRect()
+    if (!to.width) return
+    const x = from.left - to.left + (from.width - to.width) / 2
+    const y = from.top - to.top + (from.height - to.height) / 2
+    island.animate([
+      { transform: `translate(${x}px, ${y}px) scale(${from.width / to.width})` },
+      { transform: 'none' },
+    ], { duration: 340, easing: 'cubic-bezier(.23, 1, .32, 1)' })
+  }, [two])
+
   const back = () => {
-    if (board) closeBoard()
+    if (board) setBoard(false)
     else if (waiting) onCancel?.()
     else leave(() => onClose?.())
   }
   const onKeyDown = event => {
-    if (event.key === 'Escape') {
-      event.stopPropagation()
-      // In the name, Escape only leaves the name.
-      if (event.target.matches('.st-name input')) event.target.blur()
-      else back()
+    // The island beneath also listens for Space and Escape on the window.
+    if (event.key === ' ' || event.key === 'Escape') event.stopPropagation()
+    if (event.nativeEvent.isComposing) return
+    if ((event.key === 'Escape' || event.key === 'Enter') && event.target.matches('.st-name input, .st-seed input')) {
+      event.preventDefault()
+      root.current.focus({ preventScroll: true })
+    } else if (event.key === 'Escape') {
+      back()
     } else if (event.key === 'Tab') {
-      const inside = [...root.current.querySelectorAll('button, input')].filter(node => !node.disabled && !node.closest('[inert]') && node.getClientRects().length)
-      const [first, last] = [inside[0], inside.at(-1)]
+      const inside = [...root.current.querySelectorAll('button, input')].filter(node =>
+        !node.disabled && node.tabIndex >= 0 && !node.closest('[inert]') && node.getClientRects().length &&
+        getComputedStyle(node).visibility === 'visible' && (node.type !== 'radio' || node.checked))
+      const first = inside[0], last = inside.at(-1)
       const at = document.activeElement
       if (event.shiftKey ? at === first || at === root.current : at === last) {
         event.preventDefault()
@@ -146,135 +221,127 @@ export default function StartTown({ onStart, onClose, onCancel, onDone, status =
     }
   }
   const start = () => {
-    setBoard(false)
+    if (invalid) {
+      setPane('Seed')
+      requestAnimationFrame(() => seedRef.current?.focus())
+      return
+    }
     setAside(null)
-    onStart?.(planOf(state, random))
+    if (!trouble || !sent.current) sent.current = planOf(state, random)
+    onStart?.(sent.current)
   }
   const change = () => {
     setAside(status)
-    if (status === 'full') setPane('people')
+    if (status === 'full') setPane('People')
     onCancel?.()
   }
-
-  const names = two ? 'both towns' : town.name.trim() || 'your town'
-  const ideaAt = IDEAS.findIndex(idea => idea.id === town.idea)
-  const sizeAt = sizes.findIndex(size => size.n === households)
-  const paneAt = PANES.findIndex(([id]) => id === pane)
+  const editSeed = value => {
+    setDraft(value)
+    if (validSeed(value)) dispatch({ type: 'seed', value })
+  }
+  const reroll = () => {
+    const next = rollSeed(random)
+    setDraft(null)
+    dispatch({ type: 'seed', value: next === seed ? next + 1 : next })
+  }
 
   return (
-    <div className={`start-town${two ? ' two' : ''}${board ? ' board' : ''}${busy ? ' busy' : ''}${trouble ? ' off' : ''}${leaving ? ' leaving' : ''}`} role="dialog" aria-modal="true" aria-label="Start a town" tabIndex={-1} ref={root} onKeyDown={onKeyDown}>
-      <div className="st-sea" onClick={board ? closeBoard : undefined} />
-      <header className="st-top">
-        <button type="button" className="st-back" aria-label={waiting ? 'Stop' : 'Back'} onClick={back}><Icon d={BACK} /></button>
-        <h1>{two ? 'Start two towns' : 'Start a town'}<small>{two ? 'Same people, different rules' : 'Give it rules and see what happens'}</small></h1>
+    <div className={`start-town${two ? ' two' : ''}${board ? ' board' : ''}${busy ? ' busy' : ''}${trouble ? ' off' : ''}${leaving ? ' leaving' : ''}`}
+      role="dialog" aria-modal="true" aria-label="Start a town" tabIndex={-1} ref={root} onKeyDown={onKeyDown}>
+      <div className="st-sea" />
+      <header className="st-top" inert={board || leaving}>
+        <button type="button" className="st-back" aria-label={waiting ? 'Stop' : 'Back'} onClick={back}>
+          <ChevronLeft size={26} aria-hidden="true" />
+        </button>
+        <h1>{two ? 'Start two towns' : 'Start a town'}</h1>
+        {!two && !busy && (
+          <button type="button" className="st-add" aria-label="Add a second town to compare" onClick={() => compare({ type: 'add' })}>
+            <Plus size={19} aria-hidden="true" />Compare
+          </button>
+        )}
+        {two && <p className={same ? 'same' : ''}>{same ? 'Both towns have the same rules.' : 'Same people, different rules'}</p>}
       </header>
 
-      <div className="st-stage" inert={board}>
+      <div className="st-stage" inert={board || leaving || busy}>
         {towns.map((each, i) => {
           const tag = tagOf(each)
+          const rule = ruleOf(each)
           return (
             <section key={i} className={`st-town t${i}${i === on ? ' on' : ''}`} aria-label={each.name}>
-              <div className="st-words">
-                <TownName town={each} index={i} dispatch={dispatch} disabled={busy} others={towns.filter((_, j) => j !== i).map(other => other.name)} />
-                <p key={ruleOf(each)}>{ruleOf(each)}</p>
+              <TownName town={each} index={i} dispatch={dispatch} disabled={busy} others={towns.filter((_, j) => j !== i).map(other => other.name)} />
+              <label className="st-rule" key={rule} title={rule} htmlFor={two ? `st-map-${i}` : undefined}>{each.idea === 'own' ? rule : tag || rule}</label>
+              <div className="st-view">
+                <Island sizes={sizes} households={households} idea={each.idea} />
+                {two && <button type="button" id={`st-map-${i}`} className="st-hit" aria-pressed={i === on}
+                  aria-label={`Set the rules of ${each.name}`} onClick={() => dispatch({ type: 'select', index: i })} />}
               </div>
-              <Island sizes={sizes} households={households}>
-                {tag && (
-                  <span className="st-tag" key={each.idea + tag}>
-                    <IdeaPic id={each.idea} size={24} />{!two && <span>{tag}</span>}
-                  </span>
-                )}
-              </Island>
-              {two && <button type="button" className="st-hit" aria-pressed={i === on} aria-label={`Set the rules of ${each.name}`} disabled={busy} onClick={() => dispatch({ type: 'select', index: i })} />}
-              {two && !busy && <button type="button" className="st-drop" onClick={() => dispatch({ type: 'remove', index: i })} aria-label={`Remove ${each.name}`}><Icon d={CLOSE} size={18} /></button>}
+              {two && <button type="button" className="st-drop" onClick={() => compare({ type: 'remove', index: i })}
+                aria-label={`Remove ${each.name}`}><X size={18} aria-hidden="true" /></button>}
             </section>
           )
         })}
-        {!two && !busy && (
-          <button type="button" className="st-add" onClick={() => dispatch({ type: 'add' })}>
-            <img src={artFor(100)} alt="" draggable="false" />
-            <span><b>+</b> Add a second town<br />to compare</span>
-          </button>
-        )}
       </div>
 
-      <div className="st-dock" inert={board}>
+      <div className="st-dock" inert={board || leaving}>
         {busy ? (
-          <div className="st-news" role={trouble ? 'alert' : 'status'} key={trouble ? trouble.title : 'wait'}>
-            {trouble ? (
-              <>
-                <h2>{trouble.title}</h2>
-                <p>{trouble.fix}</p>
-                <div className="st-pair">
-                  <button type="button" className="st-second" onClick={change}>{two ? 'Change the towns' : 'Change the town'}</button>
-                  <button type="button" className="st-go" onClick={start}>Try again</button>
-                </div>
-              </>
-            ) : (
-              <>
-                <Crossing />
-                <h2>Getting {names} ready</h2>
-                <p>{count(households)} people{two ? ' each' : ''} are moving in.</p>
-                {onCancel && <button type="button" className="st-second" onClick={onCancel}>Stop</button>}
-              </>
-            )}
-          </div>
+          <News trouble={trouble} two={two} names={names} households={households} change={change} retry={start} onCancel={onCancel} />
         ) : (
           <>
-            <div className="st-ask" style={{ '--at': paneAt }}>
-              <i />
-              {PANES.map(([id, label]) => <button key={id} type="button" aria-pressed={id === pane} onClick={() => setPane(id)}>{label}</button>)}
+            <div className="st-ask">
+              {PANES.map((label, i) => (
+                <button key={label} type="button" aria-label={label} aria-description={String(values[i])}
+                  aria-pressed={label === pane} onClick={() => setPane(label)}>
+                  {label}<b className={label === 'Seed' && String(seed).length > 7 ? 'long' : ''}>{values[i]}</b>
+                </button>
+              ))}
             </div>
             <div className="st-panes">
-              <section className={`st-pane${pane === 'rules' ? ' on' : ''}`} aria-label={two ? `Rules of ${town.name}` : 'Its rules'}>
-                <h2>{two ? `Rules of ${town.name}` : 'Its rules'}</h2>
-                <div className="st-ideas" style={{ '--x': ideaAt % 4, '--y': Math.floor(ideaAt / 4) }}>
-                  <i />
-                  {IDEAS.map(idea => (
-                    <button key={idea.id} type="button" ref={idea.id === 'own' ? ownRef : null} aria-pressed={idea.id === town.idea} aria-haspopup={idea.id === 'own' ? 'dialog' : undefined} onClick={() => chooseIdea(idea.id)}>
-                      <IdeaPic id={idea.id} size={42} /><span>{idea.label}</span>
-                    </button>
-                  ))}
-                </div>
+              <section className={`st-pane${pane === 'Rules' ? ' on' : ''}`} aria-label={`Rules of ${town.name}`}>
+                <h2>{two ? <>Rules of <em>{town.name}</em></> : 'Starting rules'}</h2>
+                <Choices kind="ideas" options={IDEAS.map(idea => idea.id)} value={town.idea} choose={chooseIdea}>
+                  {id => <><IdeaPic id={id} size={42} /><span>{ideaOf(id).label}</span></>}
+                </Choices>
               </section>
-              <section className={`st-pane${pane === 'people' ? ' on' : ''}`} aria-label="How many people">
-                <h2>How many people{two && ' in each'}</h2>
-                <div className="st-four sizes" style={{ '--x': sizeAt }}>
-                  <i />
-                  {sizes.map(({ n, word }, i) => (
-                    <button key={i} type="button" aria-pressed={n === households} onClick={() => dispatch({ type: 'households', value: n })}>
-                      <img src={artFor(n)} alt="" draggable="false" /><b>{count(n)}</b>{' '}<span>{word}</span>
-                    </button>
-                  ))}
-                </div>
+              <section className={`st-pane${pane === 'People' ? ' on' : ''}`} aria-label="How many people">
+                <h2>{two ? 'People in each town' : 'How many people'}</h2>
+                <Choices kind="sizes" options={sizes.map(size => size.n)} value={households} choose={value => dispatch({ type: 'households', value })}>
+                  {(n, i) => <><img src={artFor(n)} alt="" draggable="false" /><b>{count(n)}</b>{' '}<span>{sizes[i].word}</span></>}
+                </Choices>
               </section>
-              <section className={`st-pane${pane === 'years' ? ' on' : ''}`} aria-label="How long">
+              <section className={`st-pane${pane === 'Years' ? ' on' : ''}`} aria-label="How long">
                 <h2>How long</h2>
-                <div className="st-four years" style={{ '--x': YEARS.indexOf(years) }}>
-                  <i />
-                  {YEARS.map((n, i) => (
-                    <button key={n} type="button" aria-pressed={n === years} onClick={() => dispatch({ type: 'years', value: n })}>
-                      <Tree age={i} /><b>{n}</b>{' '}<span>{n === 1 ? 'year' : 'years'}</span>
-                    </button>
-                  ))}
-                </div>
+                <Choices kind="years" options={YEARS} value={years} choose={value => dispatch({ type: 'years', value })}>
+                  {(n, i) => <><Tree age={i} /><b>{n}</b>{' '}<span>{n === 1 ? 'year' : 'years'}</span></>}
+                </Choices>
+              </section>
+              <section className={`st-pane st-seed${pane === 'Seed' ? ' on' : ''}`} aria-label="Starting seed">
+                <label>
+                  {two ? 'Shared seed' : 'Seed'}
+                  <input ref={seedRef} type="text" inputMode="numeric" autoComplete="off" enterKeyHint="done"
+                    value={draft ?? seed} aria-invalid={invalid} aria-describedby="st-seed-note"
+                    onFocus={event => event.target.select()}
+                    onChange={event => editSeed(event.target.value)}
+                    onBlur={() => { if (!invalid) setDraft(null) }} />
+                </label>
+                <button type="button" className="st-again" aria-label="Another seed" onClick={reroll}>
+                  <Dices size={24} aria-hidden="true" />
+                </button>
+                <p id="st-seed-note">{invalid ? `Enter a whole number from 0 to ${count(MAX_SEED)}.` : 'Use the same seed and size to start with the same people.'}</p>
               </section>
             </div>
-            <p className={`st-sum${same ? ' same' : ''}`}>
-              {same ? 'Both towns have the same rules.' : <><b>{count(households)}</b> people{two && ' each'}, <b>{years}</b> {years === 1 ? 'year' : 'years'}</>}
-            </p>
-            <button type="button" className="st-go" onClick={start}>Start {names}</button>
+            <button type="button" className="st-go" onClick={start}>{invalid ? 'Check seed' : `Start ${names}`}</button>
           </>
         )}
       </div>
 
+      <div className="st-shade" onClick={() => setBoard(false)} />
       <div className="st-board" role="dialog" aria-label={`Rules of ${town.name}`} inert={!board} aria-hidden={!board}>
         <div className="st-bhead">
           <Hall size={44} />
-          <h2>{town.name}<small>{ideaOf(town.idea).id === 'own' && ruleOf(town) !== ideaOf('usual').rule ? ruleOf(town) : 'Change what you like'}</small></h2>
-          <button type="button" className="st-go" ref={doneRef} onClick={closeBoard}>Done</button>
+          <h2>{town.name}<small>{tagOf(town) || 'Change what you like'}</small></h2>
+          <button type="button" className="st-go" ref={doneRef} onClick={() => setBoard(false)}>Done</button>
         </div>
-        {opened && <RuleBoard rules={DEFAULT_POLICY} draft={town.policy} onChange={patch => dispatch({ type: 'policy', patch })} />}
+        {opened && <RuleBoard rules={DEFAULT_POLICY} draft={town.policy} people={households} onChange={patch => dispatch({ type: 'policy', patch })} />}
       </div>
     </div>
   )

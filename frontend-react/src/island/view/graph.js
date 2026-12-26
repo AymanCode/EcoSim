@@ -613,7 +613,7 @@ const build = () => {
             .slice(0, /^(Mill|Old|Elm)$/.test(f.n.split(' ')[0]) ? 2 : 1)
             .join(' '),
     hue = (id, f) => {
-      const b = Planet.brand(id, f)
+      const b = app.brand ? app.brand(id, f) : Planet.brand(id, f)
       return f.b ? '#b9b2a4' : lum(b.awn) > 0.7 ? '#6cb2c6' : b.awn
     },
     bright = (c) => {

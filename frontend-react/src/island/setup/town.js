@@ -25,6 +25,9 @@ export const NAMES = [
   'Kestrel Bay', 'Northam', 'Winslow', 'Copperidge', 'Sandry', 'Elmsport', 'Harrowgate', 'Finmark', 'Mistley', 'Juniper Point',
 ]
 export const NAME_MAX = 18
+// Same range as the town Run screen. Keep the random default until a number is chosen.
+export const MAX_SEED = 2147483647
+export const validSeed = text => /^\d+$/.test(text) && Number(text) <= MAX_SEED
 
 export function pickName(taken = [], random = Math.random) {
   const free = NAMES.filter(name => !taken.includes(name))
@@ -77,6 +80,8 @@ export function setupReducer(state, action) {
       return { ...state, households: fitSize(action.value, state.towns.length) }
     case 'years':
       return YEARS.includes(action.value) ? { ...state, years: action.value } : state
+    case 'seed':
+      return validSeed(action.value) ? { ...state, seed: Number(action.value) } : state
     default:
       return state
   }

@@ -4,16 +4,15 @@ import { cv, now } from './kit.js'
 import { onClose } from './lease.js'
 
 export let GX = null
-export const bootGX = () => (GX = build())
+export const bootGX = () => {
+  GX = build()
+  onClose(() => { GX = null })
+}
 const build = () => {
   const canvas = document.createElement('canvas')
   canvas.id = 'gl'
   canvas.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none'
   cv.before(canvas)
-  onClose(() => {
-    gl?.getExtension('WEBGL_lose_context')?.loseContext()
-    canvas.remove()
-  })
   const gl = canvas.getContext('webgl2', {
     alpha: true,
     antialias: true,
@@ -21,6 +20,10 @@ const build = () => {
     powerPreference: 'high-performance',
   })
   if (!gl) return null
+  onClose(() => {
+    gl.getExtension('WEBGL_lose_context')?.loseContext()
+    canvas.remove()
+  })
   const F32 = Float32Array,
     sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]],
     add = (a, b, s = 1) => [a[0] + b[0] * s, a[1] + b[1] * s, a[2] + b[2] * s],
@@ -382,7 +385,7 @@ precision highp float;in vec2 q;out vec4 o;uniform vec3 uEye,uX,uY,uZ,uAir,uSun,
       if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
         for (const h of parts)
           if (!gl.getShaderParameter(h, gl.COMPILE_STATUS)) console.error('shader ' + gl.getShaderInfoLog(h))
-        console.error('link ' + gl.getProgramInfoLog(p))
+        throw new Error('WebGL link failed: ' + gl.getProgramInfoLog(p))
       }
       u = {}
       const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS)

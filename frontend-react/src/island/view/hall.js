@@ -67,18 +67,15 @@ import { Land } from './land.js'
 import { Record } from './record.js'
 
 export let Hall = null
-export const bootHall = () => (Hall = build())
+export const bootHall = (panelOnly = false) => (Hall = build(panelOnly))
 
 // Puts the controls for the rules inside the town hall of a town the player runs.
 // mountRules(host, town) fills `host`, an empty element as wide as the card, and returns how to take it out again.
 // Returning nothing means the rules cannot be changed now: the card then lists the rules in force.
 let mountRules = null
 export const provideRules = (fn) => (mountRules = fn)
-const build = () => {
-  const { U, HALL, lands } = Land,
-    { midY } = Geo,
-    { add, mul } = GX,
-    INK = '#fdf8ea',
+const build = (panelOnly) => {
+  const INK = '#fdf8ea',
     SOFT = '#cfe3df',
     DARK = '#0f3743',
     GOLD = '#f7cf6b',
@@ -921,7 +918,11 @@ const build = () => {
   }
 
   // ---- on the island. Everything is placed against the hall itself, so it grows and shrinks with it.
-  const [VAULT, BOARD] = Land.ANNEX,
+  if (panelOnly) return { open, to, PLAY, reel }
+  const { U, HALL, lands } = Land,
+    { midY } = Geo,
+    { add, mul } = GX,
+    [VAULT, BOARD] = Land.ANNEX,
     frame = (I) => Land.hallAt(I),
     on = (I) => sel?.hall && sel.id === I.id && !I.quiet
   const at = (F, x, y, z) => add(add(add(F.o, F.x, x), F.y, y), F.z, z)

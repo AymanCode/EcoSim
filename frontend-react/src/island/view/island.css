@@ -36,6 +36,18 @@
   font-size: 19px;
   margin-right: 4px;
 }
+.island #labels .isl u:empty { margin-right: 0; }
+@media (max-width: 374px) {
+  .island #labels .isl [data-n^='share:'] { font-size: 14px; }
+  .island #labels .isl [data-n^='share:'] u { font-size: 16px; }
+  .island[data-v='places'] h1 { font-size: 22px; }
+  .island[data-v='places'] h1 small { font-size: 14px; }
+  .island[data-v='places'] #begin { padding-inline: 9px; gap: 4px; }
+  .island[data-v='places'] #labels .key { font-size: 14px; margin-bottom: 4px; }
+}
+@media (max-width: 349px) {
+  .island[data-v='places'] #begin svg { display: none; }
+}
 .island #labels .key {
   display: block;
   font-size: 15px;
@@ -1350,6 +1362,7 @@
   text-decoration: none;
 }
 .island .no-gl a.own-run {
+  margin-top: 16px;
   background: var(--dock);
   color: var(--ink);
 }
@@ -1409,6 +1422,15 @@
   bottom: 24%;
   font-size: 17px;
   color: var(--soft);
+  text-align: center;
+}
+.island.waiting .water a {
+  display: block;
+  pointer-events: auto;
+  margin-top: 8px;
+  color: var(--acc);
+  padding: 12px;
+  font-weight: 600;
 }
 @keyframes island-swell {
   from {
@@ -1435,8 +1457,12 @@
 .island.waiting #labels {
   opacity: 0;
   pointer-events: none;
+  visibility: hidden;
 }
 @media (prefers-reduced-motion: reduce) {
+  .island .maps button, .island .water, .island #dock, .island header, .island #labels {
+    transition: none;
+  }
   .island .water path {
     animation: none;
   }

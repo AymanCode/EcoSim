@@ -113,7 +113,7 @@ export let G = null,
   now = 0
 const isOn = () => sheet.classList.contains('on')
 // The part of the screen the picture may use right now.
-export const stage = () => ({
+export const stage = () => app.stage?.() ?? ({
   x0: 0,
   y0: $('header').offsetHeight * (app.under ? 0 : 1),
   x1: isOn() && wide ? G.w - 420 : G.w,
@@ -555,11 +555,13 @@ export function words(force) {
   const t = clock.t
   $$('[data-n]', labels).forEach((n) => {
     const [k, id] = n.dataset.n.split(':')
+    if (k === 'share') return app.share(n, id)
     n.textContent = app.num(k, id, t)
   })
-  const s = one(app.say(t))
+  const s = one(app.say(t)),
+    text = app.summaryText ?? say
   $('#say').style.display = s ? '' : 'none'
-  if (s && say.innerHTML !== s) say.innerHTML = s
+  if (s && text.innerHTML !== s) text.innerHTML = s
   app.corner && ($('#corner').innerHTML = app.corner(t) || '')
   const K = app.key?.() || '',
     kb = $('#key')
@@ -571,8 +573,9 @@ export function words(force) {
   if (mo) {
     M.setAttribute('aria-label', mo[0])
     M.onclick = mo[1]
-    say.onclick = mo[1]
-  } else say.onclick = null
+  }
+  // A summary with its own button keeps its action separate from More.
+  if (!app.summaryText) say.onclick = mo?.[1] ?? null
 }
 export const swap = (i) => ({
   go: () =>
@@ -598,6 +601,12 @@ function view() {
   $('#back').hidden = !(v === 'place' || (v === 'leaders' && route.a))
   $('header').style.visibility = heading() ? '' : 'hidden'
   root.dataset.v = v + (route.a && v === 'leaders' ? '1' : '')
+  const classic = $('#classic')
+  if (classic) {
+    // Keep this page (and its server connection) alive while visiting Classic.
+    classic.target = player.mine().length ? '_blank' : '_self'
+    classic.title = classic.target === '_blank' ? 'Open Classic in a new tab and keep this town' : 'Open the classic dashboard'
+  }
   drawAsk()
   if (v === 'leaders' && route.a) Lead.open()
   app.view?.()
@@ -735,19 +744,27 @@ export function start(ready, a) {
   app = a
   tb = timebar($('#tb'))
   $('#back').onclick = () => go(route.v === 'leaders' ? 'leaders' : 'places')
-  clock.t = clock.live
+  // Changing the drawing keeps the current week, even when looking back.
+  const resume = clock.ids.length ? clock.on : null
+  if (resume === null) clock.t = clock.live
   pointers()
   const first = () => {
-    if (!RM && route.v === 'places') clock.on = true
+    if (resume !== null) clock.on = resume
+    else if (!RM && route.v === 'places') clock.on = true
     run()
     ready?.()
   }
-  on(window, 'hashchange', () => arrive())
+  on(window, 'hashchange', () => arrive(seen_ ? undefined : first))
   on(window, 'resize', () => {
     G = fit(cv)
     wide = innerWidth >= 900
-    app.resize?.()
-    if (seen_) view()
+    if (!seen_) return
+    if (!app.resize) return view()
+    // A map can reflow in place. Keep the current week, card and Back path.
+    dock.classList.toggle('side', wide && isOn())
+    app.resize()
+    if (sel && !sel.hall) card()
+    relabel()
   })
   const { signal } = lease
   document.fonts?.ready.then(() => !signal.aborted && seen_ && relabel())
@@ -760,7 +777,8 @@ function run() {
     cw = -1,
     cw_ = null,
     tone_ = null
-  loop((dt, n) => {
+  const animate = app.loop ?? loop
+  animate((dt, n) => {
     now = n / 1000
     const c = G.c,
       s = stage()
@@ -831,7 +849,7 @@ export function bootKit() {
   wide = innerWidth >= 900
   app = sel = upd = tb = grab = _w = null
   head_ = ''
-  pair = ['halden', 'verity']
+  if (!clock.ids.length) pair = ['halden', 'verity']
   q = ''
   hits = []
   now = going = 0
