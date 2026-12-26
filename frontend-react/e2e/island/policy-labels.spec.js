@@ -17,6 +17,17 @@ for (const [mode, width, height] of [['3d', 1280, 640], ['2d', 1366, 768]]) {
       const swap = labels.getByRole('button', { name: 'Change ' + name })
       await expect(swap).toContainText(policy)
       await expect(swap).toHaveAccessibleDescription(new RegExp(policy))
+      if (mode === '2d') {
+        await expect(swap.locator('.switch-town')).toHaveCSS('font-size', '20px')
+        const fits = await swap.evaluate((button) => {
+          const box = button.getBoundingClientRect()
+          return [...button.children].every(child => {
+            const r = child.getBoundingClientRect()
+            return r.top >= box.top && r.bottom <= box.bottom && r.left >= box.left && r.right <= box.right
+          })
+        })
+        expect(fits).toBe(true)
+      }
       await expect(swap.getByText(policy, { exact: true })).toBeInViewport({ ratio: 1 })
       await swap.getByText(policy, { exact: true }).click()
       await expect(page.getByRole('dialog', { name: 'Choose a place' })).toBeVisible()

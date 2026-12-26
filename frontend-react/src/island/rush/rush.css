@@ -62,6 +62,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  color: inherit;
+  font: inherit;
 }
 .island.rush #labels .town-choice .town-policy {
   font-size: 15px;
