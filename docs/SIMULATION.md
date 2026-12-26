@@ -164,6 +164,7 @@ Baseline firms are protected from bankruptcy and provide a safety-net floor. Pub
 - **Ambition** also hires faster, adds more space at a time, and leaves money in the shop while saving for it. **Caution** keeps a bigger cushion and waits longer to hire. **Patience** moves prices slowly, looks back further and gives beginners a chance. **Care** keeps staff longer, lets fewer go at once and gives bigger raises in good years.
 - **Saving up for space.** A full Services shop can buy ten places for $5,000 or one or two for $7,000. An owner who sees that ten are worth it but cannot pay yet saves for them and does not buy the dearer upgrade.
 - **Short of cash but busy.** A shop that turned customers away, is not losing money, and earns more from its last worker than they cost keeps everyone, even with under four weeks of cash. It stops paying for quality until it has about four weeks of pay again.
+- **Losing money.** An owner pays for quality only while there is some left to gain, and a Services price then no longer includes it. A Services shop that has been losing money and sells less than 90% of what it could lets one person a week go.
 
 **Owners learn about people** (`CONFIG.firms.owners_learn_people`, default on, `income_first` only). First impressions get sharper with every hire: half as far off after 20, and at best a quarter of the usual error. A Food owner compares what the staff made with what the same people would have made with no years in the trade, and trusts experience less when it adds nothing. They always keep at least half their trust in it.
 
@@ -178,9 +179,9 @@ Baseline firms are protected from bankruptcy and provide a safety-net floor. Pub
 **People open and close shops for a reason** (`CONFIG.firms.founders_have_reasons`, default on, `income_first` only).
 
 - **Who and what.** One person with money to spare thinks about it each week, more likely someone with years in Food or Services. They pick the trade they know, or the one where more shops have a queue at the door.
-- **Why.** They work out what a shop like the usual one would leave them, with a personal guess at sales from 40% too low to 40% too high. They open it if that beats their wage or benefit.
+- **Why.** They work out what a shop like the usual one would leave them, with a personal guess at sales from 40% too low to 40% too high. A new Services shop has five places for staff, so there they judge a shop of that size. They open it if that beats their wage or benefit.
 - **Money.** Next to a bank loan the founder puts in 10%. Without one they pay it all. Every shop has an owner.
-- **Running it.** The founder is the manager and takes no more pay than the shop made last week. They do not take home money the shop still owes the bank.
+- **Running it.** The founder is the manager and takes no more pay than the shop made last week. They leave the profit in the shop when the cash behind it is still owed to the bank.
 - **Closing.** After the first year, an owner whose shop leaves them less than an ordinary wage for 13 to 52 weeks in a row, longer for patient owners, pays everyone in full and closes it. The event is `firm_closed` with the reason `closed_by_owner`, and it does not count as a bankruptcy.
 
 With all five switches off, and on `income_late` and `legacy`, runs match the earlier behavior exactly.
