@@ -32,6 +32,15 @@
   color: var(--ink);
   font-size: 15px;
 }
+.island #labels .isl .town-policy {
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.05;
+}
+/* The extra line can put sales figures over a snowy roof. */
+.island #labels .isl [data-n^='share:'] {
+  text-shadow: 0 1px 2px var(--dock), 0 0 4px var(--dock), 0 0 9px var(--dock);
+}
 .island #labels .isl u {
   font-size: 19px;
   margin-right: 4px;
@@ -601,6 +610,21 @@
   }
   .island #labels .isl span {
     font-size: 17px;
+  }
+  .island #labels .isl .town-policy,
+  .island #labels .isl .town-policy + span {
+    width: max-content;
+    max-width: 100%;
+    line-height: 1.05;
+  }
+  .island #labels .isl .town-policy {
+    font-size: 15px;
+    font-weight: 500;
+  }
+  .island #labels .ch + .town-policy {
+    margin-top: 3px;
+    font-weight: 500;
+    color: var(--ink);
   }
   .island #labels .isl u {
     font-size: 25px;

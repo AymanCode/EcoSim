@@ -175,6 +175,23 @@ describe('the clock of a live town', () => {
     expect([clock.last, clock.on]).toEqual([103, true])
     expect(clock.t).toBeGreaterThan(51)
   })
+  test.each([
+    ['at the last week', ['mine'], 51, true],
+    ['looking back', ['mine'], 47, false],
+    ['in a paused comparison', ['mine', 'other'], 51, false],
+  ])('adding a year while %s', (_, ids, week, resume) => {
+    const t = towns.add(town('mine', 52, 51))
+    t.done = true
+    towns.add(town('other', 104, 55))
+    clock.watch(ids)
+    clock.set(week, true)
+    longer(t, 52)
+    upTo(t, 55)
+    play(1)
+    expect(clock.on).toBe(resume)
+    if (resume) expect(clock.t).toBeGreaterThan(week)
+    else expect(clock.t).toBe(week)
+  })
   test('keeps its place while other towns are on screen', () => {
     const t = towns.add(town('mine', 104, 20))
     clock.watch(['mine'])

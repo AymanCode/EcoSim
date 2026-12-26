@@ -4,8 +4,10 @@ import { GONE } from '../codes.js'
 import { frame, on, watchSize } from '../view/lease.js'
 import { player } from '../view/player.js'
 import { T } from '../view/towns.js'
+import { policyLabel } from '../view/policyLabels.js'
 import { schedule } from './loop.js'
 import { brand, scene } from './scene.js'
+import { lowMoodKey } from '../view/mood.js'
 import { healthKey } from '../view/health.js'
 import './rush.css'
 
@@ -202,7 +204,8 @@ export function bootRush(ready) {
       return boxes(s, ids).flatMap(({ x, y, w, h, id }, i) => {
         const name = esc(P(id).name),
           lead = route.v === 'leaders'
-        const detail = compare ? '<span data-n="jobs:' + id + '"></span>' : '<span>' + esc(ruleNow(id)) + '</span>'
+        const policy = `<span class="town-policy" data-n="policy:${id}"></span>`
+        const detail = compare ? `<span data-n="jobs:${id}"></span>` : lead ? '<span>' + esc(ruleNow(id)) + '</span>' : policy
         const open = {
           x,
           y,
@@ -217,12 +220,17 @@ export function bootRush(ready) {
         return compare
           ? [
               { ...open, y: y + 46, h: h - 46, html: '<strong>' + detail + '</strong>' },
-              { ...swap(i), x, y, w, h: 44, cls: 'switch-town', html: name + ICON.down },
+              { ...swap(i), x, y, w, h: 44, cls: 'town-choice', html: `<span class="switch-town">${name}${ICON.down}</span>${policy}` },
             ]
           : [open]
       })
     },
     num(key, id, t) {
+      if (key === 'policy') {
+        const town = T(id)
+        const week = route.v === 'places' && !town.recorded ? Math.min(town.live, clock.fronts.get(id) ?? town.live) : t
+        return policyLabel(id, week)
+      }
       return number(count(id, t, 'w')) + ' in work · Mood ' + Math.round(wk(id, 'mood', t)) + '/100'
     },
     say(t) {
@@ -236,7 +244,7 @@ export function bootRush(ready) {
     },
     key() {
       const r = focus()
-      const cues = '<span>Cooler colors mean lower mood</span>' + healthKey
+      const cues = healthKey + '<span>Cooler colors mean lower town mood</span>' + lowMoodKey
       if (route.v !== 'place' || !r) return cues
       const shops = r.shops.length < r.open ? ' · ' + r.shops.length + ' of ' + r.open + ' businesses' : ''
       return (
@@ -282,6 +290,7 @@ export function bootRush(ready) {
       settling = following = false
       let caption = ''
       const rows = boxes(s, ids)
+      let complete = true
       for (const box of rows) {
         const { id } = box,
           t = T(id)
@@ -293,7 +302,10 @@ export function bootRush(ready) {
         }
         const time = route.v === 'places' && !t.recorded ? (clock.fronts.get(id) ?? 0) : clock.t
         const drawn = map.draw(c, box, kOf(id, time), day, dt, inside, time, RM)
-        if (!drawn) continue
+        if (!drawn) {
+          complete = false
+          continue
+        }
         settling ||= drawn.settling
         const { me, a } = drawn
         if (me?.way && !inside) {
@@ -308,6 +320,7 @@ export function bootRush(ready) {
         trip.style.top = s.y0 + (route.v === 'compare' ? 64 : 8) + 'px'
         trip.style.left = (s.x0 + s.x1) / 2 + 'px'
       }
+      if (complete && !gallery()) player.onDraw?.((id) => ids.includes(id))
       if (first) {
         first = false
         ready()

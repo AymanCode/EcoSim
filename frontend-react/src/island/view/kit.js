@@ -587,6 +587,11 @@ export function relabel() {
     if (l.town) n.dataset.town = l.town
     if (l.hit) n.dataset.hit = l.hit
     if (l.aria) n.setAttribute('aria-label', l.aria)
+    const policy = n.querySelector('.town-policy')
+    if (policy) {
+      policy.id = 'town-policy-' + labels.childElementCount
+      n.setAttribute('aria-describedby', policy.id)
+    }
     labels.append(n)
   }
   words(true)
@@ -616,6 +621,8 @@ export function words(force) {
     if (k === 'share') return app.share(n, id)
     n.textContent = app.num(k, id, t)
   })
+  // Replay changes the visible week without advancing the server's clock.
+  player.atEnd(route.v === 'place' && clock.feed && t >= clock.last ? route.a : null)
   const s = one(app.say(t)),
     text = app.summaryText ?? say
   $('#say').style.display = s ? '' : 'none'
@@ -682,11 +689,11 @@ function heading() {
   if (s !== head_) $('#h1').innerHTML = head_ = s
   return h
 }
-// The weeks on the slider in which a rule changed.
+// A decision can also leave the rules alone.
 const mark = () =>
   tb.marks(
     (route.v === 'leaders' || route.v === 'place') && route.a
-      ? decisionsOf(route.a).map((d) => ({ t: d.t, c: 'var(--ink)' }))
+      ? decisionsOf(route.a)
       : [],
   )
 // New weeks of a town on screen: the words and the marks follow, everything else stays where it is.

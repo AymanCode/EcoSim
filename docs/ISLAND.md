@@ -3,6 +3,9 @@
 The island view draws a town as a small 3D island. A shop's land is its share of sales, everyone in the town
 walks on it, and anything can be tapped to look inside. Both `/` and `/?view=island` open Places. The
 percentage under each name is the largest shop's share of sales in its own trade for that week.
+Places and Compare show the starting rules of recorded towns. A town you run shows its starting
+rules until you make a change, then its latest change in effect at the week on screen. If two
+towns show the same rounded value, the headline names the measure they have in common.
 
 On either map, use the arrows in Places to pick a town by name and see its typical weekly pay.
 The middle button enters that town. Inside, the arrows lead to a resident, a shop if one is open,
@@ -47,7 +50,8 @@ they run. Both are the same object, so nothing that draws needs to know which it
 
 The 3D view prepares one town per frame and lifts the loading screen after drawing the first complete
 scene. While **New town** covers Places, the clock keeps stepping and the server can deliver readings.
-The first frame of a new town can draw as soon as the route changes.
+The first week for each town starts the route change. Setup stays in front until the map has drawn
+every town in the new view in the same frame. If drawing fails, setup gets out of the way of the recovery controls.
 
 For a machine running WebGL in software, open `/?mode=2d` to skip 3D startup altogether.
 
@@ -70,6 +74,9 @@ employer at the displayed reading. Only that route is highlighted. Reduced motio
 The map in `src/island/rush/` samples up to 64 households and has up to 42 business sites, depending on
 street space. The counts use the whole town. Food and Services shops grow with their share of sales in their
 own trade. Both maps use green for well, yellow for poorly but able to work and red for too ill to work.
+On the 3D Mood view and the street map, a blue downward mark means a resident's mood is below
+40. Select a mark to visit that resident. In 3D the camera checks the view of their head and
+torso against nearby buildings and keeps its angle as long as it can see them.
 Lower mood brings cooler colors and snow, using the island's four-week
 average. The street drawing is cached between weather changes. The camera skips buildings beyond the
 visible area, leaving room for shadows and lights. Moving scenes target 20 frames per second
@@ -217,6 +224,14 @@ run.pause() run.resume() run.setRules(i, changes) run.extend(weeks) run.finish()
 
 `setRules` lands within those few weeks. Its receipt becomes an entry in `ai` with `mine: true`, so the list of
 decisions shows what the player did in the same place as what a leader did.
+
+Diamonds on the week slider mark town hall decisions, including decisions to leave the rules
+alone. Up and Down move one week. In Town Hall, the decision week shows one reading.
+Once a later week is available, a changed rule compares the last reading before it took effect
+with the week on screen or the next decision, whichever comes first. Live job counts use the
+last actual household reading before the change and give its date. For example, a service
+price cap puts service prices beside the decision. Jobs, mood and the hall balance stay visible.
+A dash means there was no reading that week. Other changes can also affect these numbers.
 
 `run.kind` says what went wrong: `full`, `unreachable`, `setup`, `dropped`, `lost`, `crashed` or `unreadable`. A run that
 ends on a week that does not divide by 4 stays at its last full reading. A leader's decision comes without a short

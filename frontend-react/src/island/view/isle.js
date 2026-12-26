@@ -28,6 +28,7 @@ import {
   stepOf,
   wk,
 } from './core.js'
+import { comparisonStat, comparisonText, policyLabel } from './policyLabels.js'
 import { City } from './city.js'
 import { Crowd } from './crowd.js'
 import { FID, T } from './towns.js'
@@ -82,6 +83,8 @@ import { Geo } from '../land/geo.js'
 import { Hall } from './hall.js'
 import { LEADERS, PLACES } from './recorded.js'
 import { GONE, LOOKING, NOT_WORKING, UNABLE } from '../codes.js'
+import { clearAngle, nearbyBuildings, turnBy, viewReach } from './sightline.js'
+import { lowMoodKey, lowMoodMark, lowMoodSigns, pickMood } from './mood.js'
 import { HEALTH_COLORS, healthKey, healthMark, healthSigns, pickHealth } from './health.js'
 import { Land } from './land.js'
 import { People } from './people.js'
@@ -1446,53 +1449,30 @@ export function bootIsle(onReady) {
   // ---- where the camera wants to be
   const rowH = (s) => (s.y1 - s.y0) / Math.max(3, Math.ceil(placesNow().length / 2))
   // the lowest, straightest angle from which nothing stands between you and the person; kept until something does
-  const ANGLES = [
-    [0.42, 0],
-    [0.42, 0.5],
-    [0.42, -0.5],
-    [0.62, 0],
-    [0.62, 0.7],
-    [0.62, -0.7],
-    [0.85, 0],
-    [0.85, 0.8],
-    [0.85, -0.8],
-    [0.5, 1.25],
-    [0.5, -1.25],
-    [0.6, 1.9],
-    [0.6, -1.9],
-    [0.55, 2.7],
-    [0.55, -2.7],
-    [1.1, 0],
-    [1.25, 0],
-  ]
   function clearView(I, p) {
-    const free = ([el, az]) => {
-      const o = [p.x * U, p.z + I.p * 0.3, p.y * U],
-        d = [Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)]
-      for (const [lo, hi, z] of I.walls) {
-        if (z.tents || Math.abs(lo[0] - o[0]) > 5 || Math.abs(lo[2] - o[2]) > 5) continue
-        const t = boxHit([o, d], lo, hi)
-        if (t != null && t > 0.02) return false
-      }
-      return true
+    const last = I.vw?.p === p ? I.vw : null
+    if (last && last.pose === p.st && last.key === I.key && last.farm === I.farmV) {
+      if (now - last.t < 0.25 || (last.x === p.x && last.y === p.y && last.z === p.z)) return last.a
     }
-    if (I.vw?.p === p && now - I.vw.t < 0.35) return I.vw.a
-    if (!I.walls || now - (I.wt || 0) > 0.8) {
-      I.wt = now
-      I.walls = solids(I, { s: 1e4 })
-      for (const b of I.yardL || []) {
-        const t = { glass: 0.4, sheets: 0.5, orchard: 0.7 }[b.kd]
-        if (!t || Math.abs(b.x - p.x) > 9 || Math.abs(b.y - p.y) > 9 || !Solid.shown(I, b)) continue
-        const r = b.d < 0 ? (0.27 * I.zc) / U : 0,
-          X = r || Math.abs(b.w * b.c) + Math.abs(b.d * b.s),
-          Y = r || Math.abs(b.w * b.s) + Math.abs(b.d * b.c),
-          h = Land.height(I, b.x, b.y)
-        I.walls.push([[(b.x - X) * U, h, (b.y - Y) * U], [(b.x + X) * U, h + t * I.zc, (b.y + Y) * U], {}])
-      }
+    const origin = [p.x * U, p.z, p.y * U]
+    const walls = solids(I, { s: 1e4 })
+    for (const b of I.yardL || []) {
+      const t = { glass: 0.4, sheets: 0.5, orchard: 0.7 }[b.kd]
+      if (!t || !Solid.shown(I, b)) continue
+      const r = b.d < 0 ? (0.27 * I.zc) / U : 0,
+        X = r || Math.abs(b.w * b.c) + Math.abs(b.d * b.s),
+        Y = r || Math.abs(b.w * b.s) + Math.abs(b.d * b.c),
+        h = Land.height(I, b.x, b.y)
+      walls.push([[(b.x - X) * U, h, (b.y - Y) * U], [(b.x + X) * U, h + t * I.zc, (b.y + Y) * U], {}])
     }
-    const old = I.vw?.p === p && !p.fade ? I.vw.a : null,
-      a = old && free(old) ? old : ANGLES.find(free) || ANGLES.at(-1)
-    I.vw = { p, t: now, a }
+    const nearby = walls.filter(([lo, hi, z]) => {
+      const r = viewReach(hi[1] - p.z, I.p)
+      return !z.tents && hi[0] >= origin[0] - r && lo[0] <= origin[0] + r &&
+        hi[2] >= origin[2] - r && lo[2] <= origin[2] + r
+    })
+    for (const bag of [I.still, I.farm, I.tops_]) nearbyBuildings(nearby, bag, origin, I.p)
+    const a = clearAngle(origin, I.p, p.st, nearby, !p.fade && last?.a)
+    I.vw = { p, pose: p.st, x: p.x, y: p.y, z: p.z, key: I.key, farm: I.farmV, t: now, a }
     return a
   }
   function aim(I, z) {
@@ -1727,6 +1707,7 @@ export function bootIsle(onReady) {
   function duck(I) {
     const w = I.want,
       d = RM ? 1 : Math.min(0.1, now - (I.duckT ?? now)) / 0.4
+    if (!w) I.vw = null
     I.duckT = now
     if (w && (!I.duckU || I.duckP === w.p)) {
       I.duckP = w.p
@@ -1774,8 +1755,7 @@ export function bootIsle(onReady) {
     } else c.L = c.L.map((v, i) => lerp(v, z.L[i], z.live && !drag ? 1 - Math.exp(-dt * 7) : e))
     c.s = s1
     for (const n of ['el', 'd', 'ax', 'ay']) c[n] = lerp(c[n], z[n], e)
-    let a = z.az - c.az
-    c.az += a * e
+    c.az += turnBy(c.az, z.az) * e
     Object.assign(c, { clip: z.clip, hero: z.hero, far: z.far, full: z.full })
   }
   const HAZE = rgb('#588c9c')
@@ -1799,18 +1779,13 @@ export function bootIsle(onReady) {
       (p ||= (() => {
         const g = GX.picture(640, 128),
           c = g.c
-        ;[
-          ['255,214,120', '255,180,70'],
-          ['120,176,255', '70,120,230'],
-        ].forEach(([a, b], i) => {
-          const x = 64 + i * 128,
-            G_ = c.createRadialGradient(x, 64, 0, x, 64, 62)
-          G_.addColorStop(0, `rgba(${a},.95)`)
-          G_.addColorStop(0.35, `rgba(${a},.55)`)
-          G_.addColorStop(1, `rgba(${b},0)`)
-          c.fillStyle = G_
-          c.fillRect(i * 128, 0, 128, 128)
-        })
+        const glow = c.createRadialGradient(64, 64, 0, 64, 64, 62)
+        glow.addColorStop(0, 'rgba(255,214,120,.95)')
+        glow.addColorStop(0.35, 'rgba(255,214,120,.55)')
+        glow.addColorStop(1, 'rgba(255,180,70,0)')
+        c.fillStyle = glow
+        c.fillRect(0, 0, 128, 128)
+        lowMoodMark(c, 192, 64, 46)
         for (const i of [0, 1, 2]) healthMark(c, i, 64 + (i + 2) * 128, 64, 46)
         g.send()
         return g
@@ -1933,20 +1908,19 @@ export function bootIsle(onReady) {
     const M = I.marks.clear()
     if (I.health && lensA > 0) healthSigns(I, U, healthUV, Math.min(1, lensA * 1.6))
     else if (I.healthHits) I.healthHits.length = 0
-    if (lens === 'mood')
+    if (lens === 'mood' && lensA > 0) {
       for (const p of I.folk) {
-        if (p.i >= lim || p.size < 0.05 || p.st === 'in') continue
-        const m = p.h.m[k],
-          g = m >= 60 ? 0 : m < 40 ? 1 : -1
-        if (g < 0 || !see(p.x, p.y)) continue
+        if (!p.on || p.size < 0.05 || p.st === 'in' || I.now.J[p.n] === GONE || I.now.M[p.n] < 60) continue
         const gz = I.p * 2.3 * big
         M.put('wall', flat3([p.x * U, p.z + 0.035, p.y * U]), 0, -gz / 2, 0, gz, gz, 1, '', 0, {
-          uv: UVS[g],
+          uv: UVS[0],
           e: 1,
           keep: 1,
           a: Math.min(1, lensA * 1.6) * 0.9,
         })
       }
+      lowMoodSigns(I, U, UVS[1], Math.min(1, lensA * 2))
+    } else if (I.moodHits) I.moodHits.length = 0
     const ringed =
       touched?.id === I.id && touched.h ? I.folk[idx(touched.h)] : star >= 0 && !inside_ ? I.folk[star] : null
     if (ringed && ringed.st !== 'in')
@@ -2577,6 +2551,10 @@ export function bootIsle(onReady) {
           id: split() && z.h ? route.a : I.id,
           ...(split() && z.h ? { h: T(route.a).hh[z.h.i] } : {}),
         })
+      if (q === 'mood' && I.moodHits && lensA > 0.15) {
+        const h = pickMood(I.moodHits, x, y)
+        if (h && h.J[k] !== GONE && h.m[k] < 40) return tag({ h, kind: 'person' })
+      }
       if (q === 'health' && I.healthHits && lensA > 0.15) {
         const h = pickHealth(I.healthHits, x, y)
         if (h && h.J[k] !== GONE) return tag({ h, kind: 'person' })
@@ -2813,6 +2791,7 @@ export function bootIsle(onReady) {
         })
       for (const [I, on] of L) draw(I, clamp(I.a, 0, 1), route.v === 'places' ? stepOf(weekOf(I.id)) : k, dt, !!I.c.full)
       over(c, s, L)
+      player.onDraw?.((id) => L.some(([I, on]) => on && I.id === id && I.c.full && I.ready))
       if (opening) {
         opening = false
         onReady?.()
@@ -2836,10 +2815,14 @@ export function bootIsle(onReady) {
         const Z = camsFor(s),
           L = v === 'places' ? placesNow() : LEADERS,
           H = v === 'places' ? rowH(s) : h / 2,
+          // The islands shrink on short laptops. Keep the policy readable
+          // within the horizontal space between adjacent island centers.
+          gallery = wide && v === 'places',
+          spacing = (w * 0.64) / (Math.ceil(L.length / 2) - 1),
           out = L.map((l, i) => {
             const z = Z[l.id],
               r = z.s * 11.6,
-              W = wide ? r * 2 : w * 0.47,
+              W = gallery ? Math.min(spacing - 8, Math.max(260, r * 2)) : wide ? r * 2 : w * 0.47,
               top = wide ? z.ay - r * 0.66 - 66 : s.y0 + H * (i >> 1)
             return {
               x: wide ? z.ax - W / 2 : s.x0 + (i % 2 ? w * 0.515 : 14),
@@ -2849,10 +2832,11 @@ export function bootIsle(onReady) {
               cls: 'isl',
               town: l.id,
               hit: v === 'places' ? 'place' : 'leader',
-              css: 'text-align:left;display:flex;flex-direction:column;justify-content:flex-start',
+              css: 'display:flex;flex-direction:column;justify-content:flex-start;' +
+                (gallery ? 'align-items:center;text-align:center' : 'text-align:left'),
               html: `<b${l.own ? ' class="own"' : ''}>${esc(l.name)}</b>` +
                 (v === 'places'
-                  ? `<span data-n="share:${l.id}"><u></u><em></em></span>`
+                  ? `<small class="town-policy" data-n="policy:${l.id}"></small><span data-n="share:${l.id}"><u></u><em></em></span>`
                   : `<span><u data-n="n:${l.id}"></u><em data-n="x:${l.id}"></em></span>`),
               go: () => go(v === 'places' ? l.id : 'leaders-' + l.id.slice(2)),
             }
@@ -2874,7 +2858,7 @@ export function bootIsle(onReady) {
               w: wide ? 320 : 210,
               ...swap(i),
               css: 'text-align:left',
-              html: `<b class="ch" style="font-size:${wide ? 32 : 23}px">${esc(P(id).name)}${ICON.down}</b><span style="color:var(--ink)"><u data-n="n:${id}"></u><em data-n="x:${id}"></em></span>`,
+              html: `<b class="ch" style="font-size:${wide ? 32 : 23}px">${esc(P(id).name)}${ICON.down}</b><span class="town-policy" data-n="policy:${id}"></span><span style="color:var(--ink)"><u data-n="n:${id}"></u><em data-n="x:${id}"></em></span>`,
             })))
       if (split()) {
         const X = s.x0 + w * seam,
@@ -2946,10 +2930,14 @@ export function bootIsle(onReady) {
       const detail = shop ? `Top shop takes ${percent} of ${sector} sales` : label
       node.parentElement.setAttribute('aria-label', `${P(id).name}. ${detail}`)
     },
-    num: (k, id, t_, t = weekOf(id)) =>
-      route.v === 'compare' && 'nx'.includes(k) && !settled(id, t)
-        ? (k === 'x' ? `joins in week ${SETTLED + 1}` : '')
-        : k === 'l'
+    num(k, id) {
+      const t = weekOf(id)
+      if (k === 'policy') return policyLabel(id, t)
+      if (route.v === 'compare' && (k === 'n' || k === 'x')) {
+        if (!settled(id, t)) return k === 'x' ? `joins in week ${SETTLED + 1}` : ''
+        return comparisonStat(k, id, q, t)
+      }
+      return k === 'l'
         ? times(id, onShore(id, t, LOOKING))
         : k === 'o'
           ? times(id, onShore(id, t, UNABLE))
@@ -2968,7 +2956,8 @@ export function bootIsle(onReady) {
                     ? Math.round(avg(id, 'mood', t))
                     : route.v === 'leaders' && q !== 'biz'
                       ? per(id, count(id, t, 'w'))
-                      : '$' + topS(id, t),
+                      : '$' + topS(id, t)
+    },
     say(t) {
       const v = route.v,
         k = stepOf(t)
@@ -2999,24 +2988,9 @@ export function bootIsle(onReady) {
               )
       }
       if (v === 'compare') {
-        const [a, b] = pair,
-          f =
-            q === 'health'
-              ? (x) => poorHealthPercent(x, t)
-              : q === 'mood'
-                ? (x) => Math.round(avg(x, 'mood', t))
-                : (x) => topS(x, t),
-          d = f(a) - f(b),
-          n = P(d > 0 ? a : b).name,
-          late = pair.find((x) => !settled(x, t))
+        const late = pair.find((x) => !settled(x, t))
         if (late) return `${esc(P(late).name)} can be compared from week ${SETTLED + 1}`
-        return !d
-          ? 'The same on both, this week'
-          : q === 'health'
-            ? `<b>${Math.abs(d)}</b>more of 100 in poor health in ${esc(n)}`
-            : q === 'mood'
-              ? `<b>${Math.abs(d)}</b>points warmer in ${esc(n)}`
-              : `<b>$${Math.abs(d)}</b>more of every $100 goes to one shop in ${esc(n)}`
+        return comparisonText(pair[0], pair[1], q, t)
       }
       if (!route.a) {
         if (t < 16) return 'Four copies of one island. Nobody has decided anything yet.'
@@ -3068,7 +3042,7 @@ export function bootIsle(onReady) {
               : i('fd', 'More sales, more land') + i('sn', 'Snow: mood under 40'),
           health: healthKey,
           biz: i('gd', v === 'place' ? 'Selected' : 'Biggest') + i('up', 'Hiring') + i('dn', 'Struggling'),
-          mood: i('go', '60 or more') + i('bl', 'Under 40') + i('sn', 'Snow: town under 40'),
+          mood: i('go', '60 or more') + lowMoodKey + i('sn', 'Snow: town under 40'),
           old: i('fd', 'One field, one shop. More sales, more land'),
         }[q] || ''
       )
@@ -3157,12 +3131,14 @@ export function bootIsle(onReady) {
         page.q = 'all'
         drawAsk()
       }
+      showSizes(false)
       inside_ = false
       hero = { turn: 0, tilt: 0, zoom: 1 }
       tv = 0
       relabel()
     },
     unselect() {
+      showSizes(false)
       inside_ = false
       relabel()
     },
@@ -3358,6 +3334,15 @@ export function bootIsle(onReady) {
       })
       .join('')}</svg>`
   }
+  // A desktop card covers this button. A bottom card leaves the header available.
+  function showSizes(open) {
+    const sizes = $('#sizes')
+    if (!sizes) return
+    const button = $('#many')
+    button.hidden = wide && !!sel
+    sizes.hidden = button.hidden || !open
+    button.setAttribute('aria-expanded', !sizes.hidden)
+  }
   function crowdBtn() {
     const C = $('#corner'),
       N = route.v === 'place' ? T(route.a).hh.length : 0
@@ -3377,6 +3362,7 @@ export function bootIsle(onReady) {
         $('b', b).textContent = (size || N).toLocaleString('en-US')
       }
     lab()
+    showSizes(false)
     const opts = [...new Set([100, N, 2500, 10000])]
     S.innerHTML = opts
       .map(
@@ -3386,9 +3372,8 @@ export function bootIsle(onReady) {
       .join('')
     b.onclick = (e) => {
       e.stopPropagation()
-      S.hidden = !S.hidden
+      showSizes(S.hidden)
       if (!S.hidden) City.warm(isl[route.a])
-      b.setAttribute('aria-expanded', !S.hidden)
       $$('button', S).forEach((x) => x.setAttribute('aria-pressed', +x.dataset.n === (size || N)))
     }
     $$('button', S).forEach(
@@ -3396,25 +3381,24 @@ export function bootIsle(onReady) {
         (x.onclick = () => {
           setSize(+x.dataset.n === N ? 0 : +x.dataset.n)
           if (sel) shut()
-          S.hidden = true
-          b.setAttribute('aria-expanded', false)
+          showSizes(false)
           lab()
           words(true)
         }),
     )
   }
-  on(
-    window,
-    'pointerdown',
-    (e) => {
-      const S = $('#sizes')
-      if (S && !S.hidden && !e.target.closest('#corner')) {
-        S.hidden = true
-        $('#many').setAttribute('aria-expanded', false)
-      }
-    },
-    true,
-  )
+  const corner = $('#corner')
+  on(corner, 'keydown', (e) => {
+    if (e.key !== 'Escape' || !$('#sizes:not([hidden])')) return
+    e.stopPropagation()
+    showSizes(false)
+    $('#many').focus({ preventScroll: true })
+  })
+  const outside = (e) => {
+    if (!corner.contains(e.target) && $('#sizes:not([hidden])')) showSizes(false)
+  }
+  on(window, 'pointerdown', outside, true)
+  on(window, 'focusin', outside, true)
   const dock = $('#dock')
   $('#more').prepend(el('span', 'trends', 'Town trends'))
   watchSize(dock, () => player.dock(dock.offsetHeight))
