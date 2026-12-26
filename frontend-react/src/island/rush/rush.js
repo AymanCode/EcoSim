@@ -248,6 +248,7 @@ export function bootRush(ready) {
       settling = following = false
       let caption = ''
       const rows = boxes(s, ids)
+      let complete = true
       for (const box of rows) {
         const { id } = box,
           t = T(id)
@@ -259,7 +260,10 @@ export function bootRush(ready) {
         }
         const time = route.v === 'places' && !t.recorded ? (clock.fronts.get(id) ?? 0) : clock.t
         const drawn = map.draw(c, box, kOf(id, time), day, dt, inside, time, RM)
-        if (!drawn) continue
+        if (!drawn) {
+          complete = false
+          continue
+        }
         settling ||= drawn.settling
         const { me, a } = drawn
         if (me?.way && !inside) {
@@ -274,6 +278,7 @@ export function bootRush(ready) {
         trip.style.top = s.y0 + 8 + 'px'
         trip.style.left = (s.x0 + s.x1) / 2 + 'px'
       }
+      if (complete && !gallery()) player.onDraw?.((id) => ids.includes(id))
       if (first) {
         first = false
         ready()

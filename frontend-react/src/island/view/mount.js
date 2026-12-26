@@ -102,7 +102,7 @@ function navigation(root, flat, draw) {
 
 let open = null
 
-export function mountIsland(host, { onReady } = {}) {
+export function mountIsland(host, { onReady, onFailed } = {}) {
   open?.()
   clock.reset()
   let close, first = true
@@ -151,6 +151,7 @@ export function mountIsland(host, { onReady } = {}) {
         noGraphics(root, draw)
       }
       if (switching) root.querySelector('button, a')?.focus()
+      onFailed?.()
     }
     lease.onError = failed
     const water = root.querySelector('.water')

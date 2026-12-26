@@ -17,7 +17,8 @@ they run. Both are the same object, so nothing that draws needs to know which it
 
 The 3D view prepares one town per frame and lifts the loading screen after drawing the first complete
 scene. While **New town** covers Places, the clock keeps stepping and the server can deliver readings.
-The first frame of a new town can draw as soon as the route changes.
+The first week for each town starts the route change. Setup stays in front until the map has drawn
+every town in the new view in the same frame. If drawing fails, setup gets out of the way of the recovery controls.
 
 For a machine running WebGL in software, open `/?mode=2d` to skip 3D startup altogether.
 

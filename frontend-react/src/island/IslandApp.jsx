@@ -16,17 +16,15 @@ const idsNow = () => session.current().towns.map((t) => t.id)
 // What the start screen calls the states of a run.
 const SAID = { connecting: 'connecting', offline: 'unreachable', full: 'full', failed: 'failed', lost: 'lost' }
 
-// The screen where a town is made. It stays until the town has its first week, so nobody ever sees an empty island.
-function Start({ onClose }) {
+// Keep the map inert under setup until the new town has actually been drawn.
+function Start({ onClose, drawn }) {
   const now = useSyncExternalStore(session.subscribe, session.current)
   const [before] = useState(() => idsNow()[0]) // the town that was running when this opened
   const [sent, setSent] = useState(false)
   const first = now.towns[0]?.id
   const isNew = Boolean(first) && first !== before
-  // The first week arrives in the registry, which the session does not announce.
-  const born = useSyncExternalStore(towns.on, () => isNew && now.towns.every((t) => towns.get(t.id)))
-  const said = isNew && (now.state === 'running' || now.state === 'paused') ? 'connecting' : SAID[now.state]
-  const status = !sent || now.ask ? null : born ? 'running' : (said ?? null)
+  const waiting = SAID[now.state] ?? (isNew ? 'connecting' : null)
+  const status = !sent || now.ask ? null : isNew && drawn === first ? 'running' : waiting
   return (
     <StartTown
       status={status}
@@ -35,6 +33,7 @@ function Start({ onClose }) {
         session.start(plan)
       }}
       onCancel={() => {
+        player.onDraw = null
         setSent(false)
         // The town that was running before is only let go once a new one was really on its way.
         if (status) session.end()
@@ -49,8 +48,13 @@ export default function IslandApp() {
   const host = useRef(null)
   const status = useRef(null)
   const [setup, setSetup] = useState(false)
+  const [drawn, setDrawn] = useState(null)
   const openSetup = useCallback(() => setSetup(true), [])
-  const closeSetup = useCallback(() => setSetup(false), [])
+  const closeSetup = useCallback(() => {
+    player.onDraw = null
+    setDrawn(null)
+    setSetup(false)
+  }, [])
 
   useEffect(() => {
     const fresh = new Set()
@@ -68,27 +72,38 @@ export default function IslandApp() {
       history.replaceState(null, '', '#places')
       session.missing()
     }
-    const view = mountIsland(host.current)
-    // A new town is shown as soon as all of its towns have a first week.
+    const view = mountIsland(host.current, { onFailed: closeSetup })
+    // First weeks let the map start drawing. A comparison needs both towns in the same frame.
     let shown = idsNow().filter((id) => towns.get(id))
     const stop = towns.on((what, id) => {
       const ids = idsNow()
       if (what !== 'add' || shown.includes(id) || !ids.includes(id) || !ids.every((x) => towns.get(x))) return
       shown = ids
       ids.forEach((x) => fresh.add(x))
+      player.onDraw = (visible) => {
+        if (!ids.every(visible)) return
+        player.onDraw = null
+        setDrawn(ids[0])
+      }
       view.go(addressOf(ids))
     })
+    // Back can take us off the new map before it draws. Leave pausing to session.at.
+    const navigated = () => {
+      if (player.onDraw && location.hash.slice(1) !== addressOf(shown)) closeSetup()
+    }
+    window.addEventListener('hashchange', navigated)
     // The server is held just ahead of the week that has been shown.
     const quiet = view.clock.onWeek((week) => session.shown(week))
     const detach = session.attach()
     return () => {
+      window.removeEventListener('hashchange', navigated)
       stop()
       quiet()
       detach()
       view.dispose()
       resetPlayer()
     }
-  }, [openSetup])
+  }, [openSetup, closeSetup])
 
   return (
     <>
@@ -98,7 +113,7 @@ export default function IslandApp() {
       </div>
       {setup && (
         <div className="island start-host">
-          <Start onClose={closeSetup} />
+          <Start onClose={closeSetup} drawn={drawn} />
         </div>
       )}
     </>
