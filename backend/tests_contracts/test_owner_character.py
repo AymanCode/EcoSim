@@ -10,10 +10,13 @@ import pytest
 
 from config import CONFIG, clone_config, use_config
 from firm_hiring import pick_applicants
-from owner_character import TRAITS, OwnerCharacter, draw_character, give_character, review_profit, yearly_raise
+from owner_character import (
+    TRAITS, OwnerCharacter, draw_character, give_character, markup_for_goal, price_for_goal, review_profit, yearly_raise,
+)
 from sim_setup import build_economy_from_setup
 
 MIDDLE = OwnerCharacter(0.5, 0.5, 0.5, 0.5)
+MIDDLE_GOAL = sum(CONFIG.firms.owner_profit_goal_range) / 2
 
 
 def _shop(factory, category="Food", firm_id=8, **traits):
@@ -64,6 +67,9 @@ def test_an_ambitious_owner_settles_for_less_profit_and_grows_faster(factory):
     keen, content = (_shop(factory, ambition=a) for a in (1.0, 0.0))
     assert keen.profit_goal < content.profit_goal and keen.max_hires_per_tick > content.max_hires_per_tick
     keen, content = (_shop(factory, "Services", ambition=a) for a in (1.0, 0.0))
+    for shop in (keen, content):
+        shop.employees = list(range(40))  # big enough that the goal, not the owner's own wage, sets the price
+        price_for_goal(shop, CONFIG.firms)
     assert keen.service_target_markup_after_tax < content.service_target_markup_after_tax
     economy = factory.economy(households=[factory.household()], firms=[keen, content], government=factory.government())
     keen.production_capacity_units = content.production_capacity_units = 40
@@ -274,6 +280,19 @@ def test_an_owner_pays_only_for_quality_there_is_left_to_gain(factory):
     assert spent(10.0) == (0.0, 10.0)
     assert spent(9.99) == (pytest.approx(10.0), pytest.approx(10.0))
     assert spent(10.0, wears_off=0.02) == (pytest.approx(20.0), pytest.approx(10.0))  # what keeps it there
+
+
+def test_the_owner_of_a_small_services_shop_prices_in_a_wage_for_themselves(factory):
+    def left(staff, quality=10.0):
+        """What a week leaves the owner, in wages, when every seat sells at the price they aim for."""
+        shop = _shop(factory, "Services")
+        shop.employees, shop.quality_level = list(range(staff)), quality
+        price_for_goal(shop, CONFIG.firms)
+        return staff * shop.service_target_markup_after_tax
+
+    assert left(5) == pytest.approx(1.0) and left(8) == pytest.approx(1.0)
+    assert left(40) == pytest.approx(40 * markup_for_goal(MIDDLE_GOAL, 0.0)) and left(40) > 1.0  # a big shop: the owner's own goal
+    assert left(1) < 0.5  # no such luck with one or two people
 
 
 def test_a_services_owner_with_top_quality_does_not_charge_for_more(factory):

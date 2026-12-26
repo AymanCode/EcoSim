@@ -14,6 +14,7 @@ from typing import Any, Sequence
 
 TRAITS = ("ambition", "caution", "patience", "care")
 LOWEST_PRICE = 0.50
+FIRST_SERVICES_PLACES = 5  # places for staff in a new Services shop
 
 
 @dataclass(frozen=True)
@@ -41,10 +42,15 @@ def markup_for_goal(goal: float, quality_share: float) -> float:
 
 
 def price_for_goal(firm: Any, cfg: Any) -> None:
-    """Build the owner's profit goal into a Services price, with quality spending while there is quality to gain."""
+    """Build what the owner wants to be left with into a Services price.
+
+    That is their profit goal, or in a small shop one more wage for themselves
+    next to the staff's. Quality spending is on top while there is quality to gain.
+    """
     if firm._is_generic_services_firm():
+        own_wage = 1.0 / (max(FIRST_SERVICES_PLACES, len(firm.employees)) + 1)
         quality_share = cfg.rd_max_rate if firm.quality_level < 10.0 else 0.0
-        firm.service_target_markup_after_tax = markup_for_goal(firm.profit_goal, quality_share)
+        firm.service_target_markup_after_tax = markup_for_goal(max(firm.profit_goal, own_wage), quality_share)
 
 
 def give_character(firm: Any, cfg: Any, seed: int) -> None:

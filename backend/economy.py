@@ -65,10 +65,10 @@ from food_credit import WEEKLY_GRANT, eligible_count, fund_basket, goods_quotes,
 from inflation import ConsumerPriceIndex, WageReview
 from household_banking import everyday_banking, money_in_reach, money_to_bank, savings_held
 from firm_hiring import pick_applicants, weakest_first
-from owner_character import between, give_character, review_profit, yearly_raise
+from owner_character import FIRST_SERVICES_PLACES, between, give_character, review_profit, yearly_raise
 from owner_lessons import count_hires, learn_experience_worth
 from owner_trade_lessons import learn_from_last_week
-from founders import FIRST_SERVICES_PLACES, TRADES, bank_money, fund_opening, owners_closing, plan_opening
+from founders import TRADES, bank_money, fund_opening, owners_closing, plan_opening
 from household_cushion import comfort_shares, cushion_budgets, cushion_gap, cushion_target, hard_times_worry, own_job_worry, trait_position, worry_level
 from firm_research import PROJECT_MODELS, RESEARCH_CATEGORIES, ResearchState, sample_entry_quality
 from owned_bank import close_bank_week

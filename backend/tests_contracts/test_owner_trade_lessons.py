@@ -10,7 +10,7 @@ import pytest
 import owner_character
 import owner_trade_lessons as lessons
 from config import CONFIG, clone_config, use_config
-from owner_character import OwnerCharacter, give_character, short_staffed_weeks
+from owner_character import OwnerCharacter, give_character, markup_for_goal, short_staffed_weeks
 from owner_trade_lessons import PriceTrial, TradeMemory, learn_from_last_week
 from sim_setup import build_economy_from_setup
 
@@ -235,9 +235,9 @@ def _goal_change(factory, sold, *, category="Food", rival_price=4.0, rival_quali
 def test_an_owner_losing_to_a_cheaper_shop_settles_for_less(factory):
     shop, change = _goal_change(factory, 80.0)
     assert change == pytest.approx(-0.01)
-    shop, change = _goal_change(factory, 80.0, category="Services")
+    shop, change = _goal_change(factory, 80.0, category="Services", staff=40)  # big enough for the goal to set the price
     assert change == pytest.approx(-0.01)
-    assert shop.service_target_markup_after_tax < _shop(factory, "Services").service_target_markup_after_tax
+    assert shop.service_target_markup_after_tax == pytest.approx(markup_for_goal(shop.profit_goal, CONFIG.firms.rd_max_rate))
 
 
 @pytest.mark.parametrize("case", [

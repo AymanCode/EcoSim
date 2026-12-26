@@ -14,13 +14,12 @@ from statistics import median
 from typing import Any, Dict, Optional, Sequence, Set, Tuple
 
 from config import CONFIG
-from owner_character import between, left_last_week
+from owner_character import FIRST_SERVICES_PLACES, between, left_last_week
 from payment_payroll import is_private_payroll_firm
 from payments import MONEY_EPS
 
 TRADES = ("Food", "Services")
 SMALLEST_SHOP = 5_000.0  # what a founder needs to open without a loan
-FIRST_SERVICES_PLACES = 5  # places for staff in a new Services shop
 
 
 @dataclass(frozen=True)
