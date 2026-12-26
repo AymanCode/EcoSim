@@ -470,6 +470,7 @@
   top: 27px;
   font-size: 15px;
   line-height: 20px;
+  background: var(--dock);
   color: var(--ink);
   white-space: nowrap;
   pointer-events: none;
