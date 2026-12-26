@@ -202,9 +202,11 @@ export function createSession({ startRun, towns, clock = globalThis, storage }) 
 
   // The year will not come: the choices that were to start in it go back to the player.
   function dropYear(g) {
-    const then = g.year?.then
+    const then = g.year?.then ?? NONE
     g.year = null
-    then?.forEach((changes, i) => changes && setRulesOf(g, i, g.waiting[i], { ...g.rules[i].failed, ...changes }))
+    g.rules.forEach(({ failed, later }, i) => {
+      if (later || then[i]) setRulesOf(g, i, g.waiting[i], { ...failed, ...later, ...then[i] })
+    })
   }
 
   // A choice that starts once the year is added. One that is already waiting stays as it is.

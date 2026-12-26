@@ -190,3 +190,14 @@ it('keeps one snapshot while nothing changes', () => {
   run.week(103)
   expect(now()).toBe(before)
 })
+
+it('gives back a change that crossed the end when the run is then lost', () => {
+  for (const addFirst of [true, false]) {
+    const { session, now, run } = play()
+    session.setRules(0, { tax: 0.2 })
+    run.done()
+    if (addFirst) session.addYear() // from the notice, without the change
+    run.drop()
+    expect(now().rules[0]).toEqual({ pending: null, failed: { tax: 0.2 } })
+  }
+})
