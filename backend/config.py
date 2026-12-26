@@ -762,6 +762,26 @@ class FirmBehaviorConfig:
     owner_space_growth_range: Tuple[float, float] = (0.10, 0.20)  # by ambition
     owner_raise_range: Tuple[float, float] = (0.01, 0.05)  # yearly raise by care
 
+    # owners_learn_people (income_first only; needs owners_choose_staff). Owners
+    #   judge applicants better the more people they have hired, and Food owners
+    #   learn what experience really adds in their own shop.
+    owners_learn_people: bool = True
+
+    # owners_learn_trade (income_first only; needs owners_have_character). Owners
+    #   grow careful after a near miss, take back a price rise that cost them
+    #   customers, and look at their rivals a few times a year.
+    owners_learn_trade: bool = True
+
+    # starter_shops_step_back (income_first only). The public starter shops staff
+    #   for the orders they get, and the public grocer shrinks to a small
+    #   fallback once private grocers sell most of the food.
+    starter_shops_step_back: bool = True
+
+    # founders_have_reasons (income_first only). A new shop is opened by someone
+    #   who expects it to pay, with their own money in it, and they run it. An
+    #   owner can also close a shop that keeps losing money.
+    founders_have_reasons: bool = True
+
     # Feature 1: Emergency Restructuring (Anti-Zombie Firm)
     survival_mode_runway_weeks: float = 2.0  # Trigger survival mode when cash < run_rate * this
     survival_mode_min_layoff_fraction: float = 0.0  # No floor on layoffs in survival mode
