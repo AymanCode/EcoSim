@@ -1,0 +1,68 @@
+import { expect, test } from '@playwright/test'
+
+test.beforeEach(async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/?check#halden')
+  await expect(page.locator('.island:not(.waiting) #many')).toBeVisible({ timeout: 60_000 })
+})
+
+test('tabbing through a chart skips the population button behind Close', async ({ page }) => {
+  const many = page.locator('#many')
+  const back = page.locator('#back')
+  const close = page.locator('#sheet.on .shead .x')
+  await page.locator('#more').press('Enter')
+  await close.focus()
+  for (let i = 0; i < 12 && !(await back.evaluate((b) => b === document.activeElement)); i++)
+    await page.keyboard.press('Tab')
+  await expect(back).toBeFocused()
+  await page.keyboard.press('Tab')
+  expect(await many.evaluate((b) => b === document.activeElement)).toBe(false)
+  await expect(many).toBeHidden()
+  await close.click()
+  await expect(many).toBeVisible()
+  await many.press('Enter')
+  await page.locator('#sizes [data-n="100"]').press('Enter')
+  await expect(many).toHaveText('100')
+  await back.press('Enter')
+  await expect(page).toHaveURL(/#places$/)
+})
+
+test('a keyboard-opened menu stays closed through a shop visit and Escape', async ({ page }) => {
+  const many = page.locator('#many')
+  const sizes = page.locator('#sizes')
+  await many.press('Enter')
+  await expect(sizes).toBeVisible()
+  await page.evaluate(() => {
+    const { T, eco, clock, stepOf, sells, alive } = window.__island
+    const id = 'halden'
+    const f = T(id).firms.find((shop) => sells(shop) && alive(shop, stepOf(clock.t)))
+    eco.dig({ id, f })
+  })
+  await expect(page.locator('#sheet.on .shead .x')).toBeVisible()
+  expect(await sizes.evaluate((node) => node.hidden)).toBe(true)
+  await expect(many).toHaveAttribute('aria-expanded', 'false')
+  await expect(many).toBeHidden()
+  await page.keyboard.press('Escape')
+  await expect(many).toBeVisible()
+  await expect(sizes).toBeHidden()
+})
+
+test('Escape dismisses the menu and a narrow bottom card leaves population available', async ({ page }) => {
+  const many = page.locator('#many')
+  await many.press('Enter')
+  await page.keyboard.press('Tab')
+  await expect(page.locator('#sizes button').first()).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(many).toBeFocused()
+  await expect(many).toHaveAttribute('aria-expanded', 'false')
+  await expect(page).toHaveURL(/#halden$/)
+  await page.setViewportSize({ width: 899, height: 768 })
+  await page.locator('#more').click()
+  await expect(page.locator('#sheet.on')).toBeVisible()
+  await many.click()
+  await expect(page.locator('#sizes')).toBeVisible()
+  await page.setViewportSize({ width: 1366, height: 768 })
+  await expect(page.locator('#sizes')).toBeHidden()
+  await expect(many).toHaveAttribute('aria-expanded', 'false')
+})
