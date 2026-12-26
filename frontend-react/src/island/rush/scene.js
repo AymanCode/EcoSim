@@ -130,11 +130,20 @@ export function scene(town, portrait, mini) {
       c.translate(left, top)
       c.scale(scale, scale)
       c.drawImage(base, -margin, -margin, map.w + 2 * margin, map.h + 2 * margin)
+      // Use the current camera even during a pan. The box encloses the
+      // rounded clip. Leave extra room for shadows and light at its edges.
+      const x0 = (x - left) / scale, x1 = (x + w - left) / scale
+      const y0 = (y - top) / scale, y1 = (y + h - top) / scale
+      const outside = (cx, cy, pad) =>
+        cx < x0 - pad || cx > x1 + pad || cy < y0 - pad || cy > y1 + pad
+      const night = dark(day)
       const lit = []
       people.forEach(({ home, h, poor }, i) => {
+        // The window glow extends 17 units from a point 7 below home.
+        if (outside(home.x, home.y, 26)) return
         house(c, home, snow)
         if (states[i].at === 'home') {
-          lit.push(people[i])
+          if (night > 0) lit.push(people[i])
           if (poor) {
             c.fillStyle = SICK
             c.fillRect(home.x - 3, home.y + 1, 6, 6)
@@ -143,8 +152,9 @@ export function scene(town, portrait, mini) {
         hit('house', { h }, home.x, home.y, 12)
       })
       hit('hall', { hall: 1 }, map.hall.x, map.hall.y, 27)
-      const night = dark(day)
       for (const { lot, a, f } of shops) {
+        // Shop glows still use the full list in lights().
+        if (outside(lot.cx, lot.cy, a.r + a.h + 6)) continue
         c.fillStyle = 'rgba(230,211,170,.25)'
         c.beginPath()
         c.roundRect(lot.cx - a.r / 2 - 3, lot.cy - a.r / 2 - 1, a.r + 6, a.r + 6, 4)
