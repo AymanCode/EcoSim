@@ -3690,9 +3690,26 @@ class FirmAgent(AgentMixin):
         """
         if self.owner is None or not turned_customers_away or health.smoothed_profit_margin < 0.0:
             return False
-        staff = len(self.employees)
+        return self._earns_their_pay(len(self.employees))
+
+    def _earns_their_pay(self, staff: int) -> bool:
+        """Whether the last of ``staff`` people brings in more than they cost when the shop sells all it makes."""
         brings_in = self.price * (self._capacity_for_workers(staff) - self._capacity_for_workers(staff - 1))
         return brings_in > self._effective_base_wage_cost()
+
+    def _would_rather_hire(self, health: FirmHealthSnapshot) -> bool:
+        """Whether the owner of a sold-out shop takes on staff instead of charging more.
+
+        They do once they make their goal, if one more person would earn their
+        pay and there is money to take someone on.
+        """
+        return (
+            self.owner is not None
+            and self.owner_margin >= self.profit_goal
+            and health.smoothed_profit_margin >= 0.0
+            and health.cash_runway_ticks >= self._firm_config().survival_mode_runway_weeks * 2.0
+            and self._earns_their_pay(len(self.employees) + 1)
+        )
 
     def plan_production_and_labor(
         self,
@@ -4831,7 +4848,7 @@ class FirmAgent(AgentMixin):
                 severity = min(max(0.0, excess_ratio - 1.0), 2.0)
                 price_next = max(self.min_price, self.price * (1.0 - self.price_adjustment_rate * severity))
             elif sell_through_rate >= 0.95 and inventory_weeks < target_weeks * 0.5:
-                if self.owner is None or self.owner_margin < self.profit_goal:
+                if not self._would_rather_hire(health_snapshot):
                     price_next = max(self.min_price, self.price * (1.0 + self.price_adjustment_rate * 0.5))
             elif self.last_units_produced > 0 and self.last_units_sold < self.last_units_produced:
                 price_next = max(self.min_price, self.price * (1.0 - min(0.5, self.price_adjustment_rate)))

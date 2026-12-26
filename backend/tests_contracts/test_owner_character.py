@@ -70,12 +70,13 @@ def test_an_ambitious_owner_settles_for_less_profit_and_grows_faster(factory):
     assert economy._service_slot_upgrade_gain(keen) > economy._service_slot_upgrade_gain(content)
 
 
-def _next_price(shop, margin, *, sold, made, stock, sell_through, cash=1e6):
+def _next_price(shop, margin, *, sold, made, stock, sell_through, cash=1e6, staff=5, weeks_of_cash=20.0):
     shop.owner_margin, shop.cash_balance = margin, cash
     shop.last_units_sold = shop.expected_sales_units = sold
     shop.last_units_produced, shop.inventory_units = made, stock
-    shop.pricing_operating_unit_cost, shop.capital_stock = 0.5, 0.0
-    health = SimpleNamespace(inventory_weeks=stock / sold)
+    shop.pricing_operating_unit_cost = 0.5
+    shop.employees, shop.wage_offer, shop.capital_stock = list(range(1, staff + 1)), 40.0, 10.0
+    health = SimpleNamespace(inventory_weeks=stock / sold, cash_runway_ticks=weeks_of_cash, smoothed_profit_margin=0.1)
     return shop.plan_pricing(sell_through_rate=sell_through, unemployment_rate=0.1, health_snapshot=health)["price_next"]
 
 
@@ -85,6 +86,14 @@ def test_same_profit_same_customers_different_price(factory):
     assert _next_price(keen, 0.09, **steady) < 5.0 < _next_price(content, 0.09, **steady)
     sold_out = dict(sold=100.0, made=100.0, stock=1.0, sell_through=1.0)
     assert _next_price(keen, 0.09, **sold_out) == 5.0 < _next_price(content, 0.09, **sold_out)
+
+
+def test_a_sold_out_shop_charges_more_when_it_cannot_gain_by_hiring(factory):
+    sold_out = dict(sold=100.0, made=100.0, stock=1.0, sell_through=1.0)
+    price = lambda **situation: _next_price(_shop(factory, ambition=1.0), 0.09, **sold_out, **situation)
+    assert price() == 5.0  # makes the goal, and one more person earns their pay: hire, do not charge more
+    assert price(staff=60) > 5.0  # the kitchen is so crowded that one more person costs more than they bring in
+    assert price(weeks_of_cash=3.0) > 5.0  # no money to take anyone on
 
 
 def test_no_owner_cuts_prices_without_cash_to_spare_or_below_the_goal(factory):
