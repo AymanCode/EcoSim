@@ -79,7 +79,9 @@ function same(group, where, got, want, room = 0) {
   const name = `${group}: ${where.split(/ (?:of|at|by|week|reading) /)[0]}`
   const row = fields[name] ??= { compared: 0, wrong: 0, 'worst gap': 0, 'not 0': 0, 'server, most': 0 }
   const number = typeof want === 'number' && typeof got === 'number'
-  const gap = number ? Math.abs(got - want) : got === want ? 0 : Infinity
+  const gap = number
+    ? Number.isFinite(got) && Number.isFinite(want) ? Math.abs(got - want) : Infinity
+    : got === want ? 0 : Infinity
   row.compared += 1
   row['worst gap'] = Math.max(row['worst gap'], Math.round(gap * 1000) / 1000)
   if (want) row['not 0'] += 1
@@ -164,6 +166,7 @@ run.towns.forEach((town, at) => {
       same('person', `mood of ${where}`, person.m[k], one.happiness * 100, 0.5)
       same('person', `health of ${where}`, person.he[k], one.health * 100, 0.5)
       same('person', `rent owed by ${where}`, person.owe[k], Math.max(0, Math.ceil(one.rentArrears - 0.01)))
+      same('person', `weekly rent of ${where}`, person.rentAt(k), one.monthlyRent, 0.5)
       same('person', `home of ${where}`, person.noHome(k), !one.housingSecurity)
     })
   }

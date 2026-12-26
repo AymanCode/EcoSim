@@ -4,6 +4,7 @@
 //
 // one       1 town of 1,000 people for 2 years, and everything a person can do with it
 // two       2 towns of 500 people side by side
+// two-ui    2 towns of 100 people side by side, using only sizes offered in Setup
 // big       10,000 people. Only against the made-up server, so it asks for --made-up
 // lost      the connection drops in the middle of a run
 // full      the server has no room, and then it has
@@ -21,6 +22,7 @@ import { address, countDrawings, install, PRESS, RECORDED, RULE, SAYS } from './
 const PLANS = {
   one: { towns: 1, people: 1000, years: 2 },
   two: { towns: 2, people: 500, years: 1 },
+  'two-ui': { towns: 2, people: 100, years: 1 },
   big: { towns: 1, people: 10000, years: 2 },
   lost: { towns: 1, people: 1000, years: 1 },
   full: { towns: 1, people: 1000, years: 1 },
@@ -68,7 +70,7 @@ const page = await context.newPage()
 page.setDefaultTimeout(6000)
 await page.addInitScript(countDrawings)
 
-const errors = [], failed = [], wire = { sockets: 0, frames: 0, tick: 0, applied: [], errors: [], closed: new Map() }
+const errors = [], failed = [], wire = { sockets: 0, frames: 0, tick: 0, applied: [], setups: [], errors: [], closed: new Map() }
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text().slice(0, 300)) })
 page.on('pageerror', (e) => errors.push(String(e.stack ?? e).slice(0, 400)))
 page.on('requestfailed', (r) => { if (r.failure()?.errorText !== 'net::ERR_ABORTED') failed.push(`${r.failure()?.errorText} ${r.url()}`) })
@@ -103,6 +105,10 @@ if (args.plan === 'lost' || args.plan === 'full') {
     if (!/\/ws$/.test(new URL(ws.url()).pathname)) return
     const town = ++wire.sockets
     ws.on('framereceived', (f) => heard(f.payload, town))
+    ws.on('framesent', ({ payload }) => {
+      const message = JSON.parse(payload)
+      if (message.command === 'SETUP') wire.setups.push(message)
+    })
   })
 }
 
@@ -182,6 +188,7 @@ async function begin({ towns, people, years }, { second = false } = {}) {
   await tab('choosePeople')
   // A size the start screen does not offer is handed over when the town starts; the press is the nearest smaller one.
   if (!(await sees(PRESS.people(people), 300, dialog))) {
+    if (args.plan === 'two-ui') throw new Error(`${people} people must be selectable in Setup`)
     await ask('people', people)
     await press('people 100', PRESS.people(100), dialog)
   } else await press(`people ${people}`, PRESS.people(people), dialog)
@@ -406,15 +413,21 @@ const heap = async () => {
 }
 async function rounds(row, note, id) {
   if ((await state(id)).on) await press('play', PRESS.play) // hold the weeks, so only the panels can add anything
-  const size = [], nodes = [], d0 = await page.evaluate(() => window.__drawings())
+  const size = [], nodes = [], panels = [], d0 = await page.evaluate(() => window.__drawings())
   for (let i = 0; i < 10; i++) {
     await tap(i % 2 ? 'hall' : 'shop')
     await shut()
-    if (i === 1 || i === 5 || i === 9) { size.push(await heap()); nodes.push(await page.evaluate(() => document.querySelectorAll('*').length)) }
+    if (i === 1 || i === 5 || i === 9) {
+      size.push(await heap())
+      const [all, panel] = await page.evaluate(() => [document.querySelectorAll('*').length, document.querySelectorAll('#sheet *').length])
+      nodes.push(all)
+      panels.push(panel)
+    }
   }
   const d1 = await page.evaluate(() => window.__drawings()), grew = size[2] - size[0]
   row('memory after 2, 6 and 10 rounds', size.map((v) => v.toFixed(1)).join(', ') + ' MB', `at most ${LIMIT.heapMB} MB more`, grew <= LIMIT.heapMB)
   row('parts on the page', nodes.join(', '), 'steady', nodes[2] <= nodes[0] + 40)
+  note('parts inside the closed panel at each sample', panels.join(', '))
   row('3D drawings', `${d0.made} made, ${d0.alive} alive, then ${d1.made} and ${d1.alive}`, 'steady', d1.made === d0.made && d1.alive === d0.alive)
   await press('play', PRESS.play)
 }
@@ -592,12 +605,20 @@ try {
           row('the first one can still be looked at', `${Math.floor(s.has) + 1} weeks`, 'all of them', s.has >= end.horizon - 1)
         })
       }
-    } else if (args.plan === 'two') {
+    } else if (args.plan === 'two' || args.plan === 'two-ui') {
       await part('a new rule', (r, n) => rule(r, n, id))
       await part('side by side', async (row) => {
         await nap(500)
         const both = await page.evaluate(() => location.hash.slice(1).split('-'))
         row('both towns are on screen', both.join(' '), 'compare and two towns', both[0] === 'compare' && both.length >= 3)
+        if (args.plan === 'two-ui') {
+          const setups = wire.setups.map((message) => message.config ?? message)
+          const shown = setups.map((setup) => [setup.num_households, setup.payment_sequence])
+          row('both setup messages use the selected size and sequence', JSON.stringify(shown), '100 and income_first in each town',
+            setups.length === 2 && setups.every((setup) => setup.num_households === 100 && setup.payment_sequence === 'income_first'))
+          row('both towns start from the same seed', setups.map((setup) => setup.seed).join(', '), 'the same seed',
+            setups.length === 2 && Number.isInteger(setups[0].seed) && setups[0].seed === setups[1].seed)
+        }
       })
       await part('looking back', async (r, n) => { then = await past(r, n, id) })
       await part('the end', (r, n) => finish(r, n, id, then))

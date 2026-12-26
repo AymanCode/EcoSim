@@ -23,13 +23,13 @@ const { values: args } = parseArgs({
     stay: { type: 'boolean', default: false }, 'stay-for': { type: 'string' },
   },
 })
-const ALL = ['one', 'two', 'lost', 'full', 'big', 'recorded']
+const ALL = ['one', 'two', 'two-ui', 'lost', 'full', 'big', 'recorded']
 const plans = args.plan === 'all' ? ALL : args.plan.split(','), sizes = (args.at ?? '390x844').split(',')
 const stop = (why) => { console.error(why); process.exit(2) }
 if (args.with && !['real', 'made-up', 'none'].includes(args.with)) stop('--with is real, made-up or none')
 for (const plan of plans) if (!ALL.includes(plan)) stop(`--plan is all, or some of ${ALL.join(',')}`)
 if (plans.includes('big') && args.with && args.with !== 'made-up') stop('10,000 people only run against the made-up server')
-const serverOf = (plan) => args.with ?? ({ one: 'real', two: 'real' }[plan] ?? 'made-up')
+const serverOf = (plan) => args.with ?? (['one', 'two', 'two-ui'].includes(plan) ? 'real' : 'made-up')
 
 const nap = (ms) => new Promise((done) => setTimeout(done, ms))
 const freePort = () => new Promise((done, no) => {
