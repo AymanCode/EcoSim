@@ -8,6 +8,14 @@ describe('shell', () => {
     fireEvent.click(screen.getByText('Population')); expect(onSelect).not.toHaveBeenCalled()
     fireEvent.click(screen.getByText('Config')); expect(onSelect).toHaveBeenCalledWith('CONFIG')
   })
+  test.each([false, true])('Islands keeps the classic tab open with initialized=%s', initialized => {
+    render(<Rail view={initialized ? 'DASHBOARD' : 'CONFIG'} enabled={initialized} connected onSelect={vi.fn()} />)
+    const home = screen.getByRole('link', { name: 'Islands' })
+    expect(home).toHaveAccessibleDescription('Opens in a new tab')
+    expect(home).toHaveAttribute('href', '/')
+    expect(home).toHaveAttribute('target', '_blank')
+    expect(home).toHaveAttribute('rel', 'noopener')
+  })
   test('top bar shows the tick and the run state', () => {
     render(<TopBar view="DASHBOARD" tick={262} running initialized connected onToggleRun={() => {}} onReset={() => {}} onToggleTheme={() => {}} />)
     expect(screen.getByText('00262')).toBeInTheDocument(); expect(screen.getByText('Running')).toBeInTheDocument(); expect(screen.getByText(/Suspend/)).toBeInTheDocument()

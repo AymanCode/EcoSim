@@ -1,5 +1,6 @@
-import { Settings, Activity, Users, Building2, Wallet, Landmark, Terminal } from 'lucide-react';
+import { Settings, Activity, Users, Building2, Wallet, Landmark, Terminal, TreePalm, ArrowUpRight } from 'lucide-react';
 import Logo from './Logo.jsx';
+import './Rail.css';
 
 // Order and icon mapping come from the prototype's NAV table.
 const NAV_ITEMS = [
@@ -21,6 +22,12 @@ export default function Rail({ view, onSelect, enabled, connected, sessionId }) 
     <nav className="rail">
       <div className="mark"><Logo /></div>
       <div className="wordmark">Eco<span>Sim</span></div>
+      {/* Leaving this tab would close its session, including a launch still in progress. */}
+      <a className="nav islands-link" href="/" target="_blank" rel="noopener" title="Opens in a new tab">
+        <TreePalm aria-hidden="true" />
+        Islands
+        <ArrowUpRight aria-hidden="true" />
+      </a>
       <div>
         {NAV_ITEMS.map(({ id, label, Icon }) => {
           const disabled = id !== 'CONFIG' && !enabled;
