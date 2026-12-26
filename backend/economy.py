@@ -68,7 +68,7 @@ from firm_hiring import pick_applicants, weakest_first
 from owner_character import between, give_character, review_profit, yearly_raise
 from owner_lessons import count_hires, learn_experience_worth
 from owner_trade_lessons import learn_from_last_week
-from founders import TRADES, fund_opening, owners_closing, plan_opening
+from founders import FIRST_SERVICES_PLACES, TRADES, bank_money, fund_opening, owners_closing, plan_opening
 from household_cushion import comfort_shares, cushion_budgets, cushion_gap, cushion_target, hard_times_worry, own_job_worry, trait_position, worry_level
 from firm_research import PROJECT_MODELS, RESEARCH_CATEGORIES, ResearchState, sample_entry_quality
 from owned_bank import close_bank_week
@@ -3925,12 +3925,13 @@ class Economy:
                 continue  # nobody takes money out of a shop town hall helps to pay
             healthcare_bonus = firm.distribute_healthcare_worker_bonus(self.household_lookup)
             tick.total_dividends_paid += healthcare_bonus
-            dividends = firm.distribute_profits(self.household_lookup)
+            not_theirs = bank_money(self, firm)
+            dividends = firm.distribute_profits(self.household_lookup, bank_money=not_theirs)
             tick.total_dividends_paid += dividends
             if self._owners_take_spare_cash():
                 tick.total_dividends_paid += firm.pay_out_spare_cash(
                     self.household_lookup, self._short_of_savings,
-                    manager_pay=self.payment_book.funded_ceo.get(firm.firm_id, 0.0),
+                    manager_pay=self.payment_book.funded_ceo.get(firm.firm_id, 0.0), bank_money=not_theirs,
                 )
 
         if payment_arm:
@@ -7355,7 +7356,7 @@ class Economy:
 
         if chosen_category == "Services":
             initial_inventory_units = 0.0
-            initial_production_capacity_units = 5.0
+            initial_production_capacity_units = float(FIRST_SERVICES_PLACES)
             initial_units_per_worker = CONFIG.firms.services_units_per_worker_range[1]
         else:
             initial_inventory_units = 0.0 if chosen_category in {"Housing", "Healthcare"} else 100.0

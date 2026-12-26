@@ -161,9 +161,13 @@ def test_an_ambitious_owner_leaves_money_in_while_saving(factory):
         shop = _shop(factory, "Services", ambition=ambition)
         shop.saving_for_space = saving
         shop.owners, shop.cash_balance, shop.last_tick_total_costs = [1], 50_000.0, 100.0
-        return shop.pay_out_spare_cash({1: factory.household(household_id=1)}, lambda _: False)
+        shop.net_profit, shop.payout_ratio = 1_000.0, 0.4
+        people = {1: factory.household(household_id=1)}
+        return shop.distribute_profits(people), shop.pay_out_spare_cash(people, lambda _: False)
 
-    assert taken_home(1.0, True) == 0.0 < taken_home(0.5, True) < taken_home(0.0, True)
+    for some, all_of_it in zip(taken_home(0.5, True), taken_home(0.0, True)):
+        assert 0.0 < some < all_of_it
+    assert taken_home(1.0, True) == (0.0, 0.0)
     assert taken_home(1.0, False) == taken_home(0.0, False) == taken_home(0.0, True)
 
 
@@ -255,6 +259,43 @@ def test_an_owner_short_of_cash_stops_paying_for_quality(factory):
     assert spent(False, 3.0)[0] > 0.0 and spent(True, 6.0)[0] > 0.0
     paid, change = spent(True, 3.0)
     assert paid == 0.0 and change < 0.0  # quality still slips while nothing is spent on it
+
+
+# --- losing money -------------------------------------------------------------
+
+def test_an_owner_pays_only_for_quality_there_is_left_to_gain(factory):
+    def spent(quality, wears_off=0.0, owner=True):
+        shop = _shop(factory) if owner else factory.firm(firm_id=8, category="Food", is_baseline=False, price=5.0)
+        shop.net_profit, shop.cash_runway_ticks, shop.quality_level = 300.0, 20.0, quality
+        shop.quality_decay_rate, shop.quality_improvement_per_rd_dollar = wears_off, 0.001
+        return shop.apply_rd_and_quality_update(1_000.0), shop.quality_level
+
+    assert spent(10.0, owner=False)[0] == spent(5.0)[0] > 0.0  # a shop with no character pays either way
+    assert spent(10.0) == (0.0, 10.0)
+    assert spent(9.99) == (pytest.approx(10.0), pytest.approx(10.0))
+    assert spent(10.0, wears_off=0.02) == (pytest.approx(20.0), pytest.approx(10.0))  # what keeps it there
+
+
+def test_a_services_owner_with_top_quality_does_not_charge_for_more(factory):
+    shop = _shop(factory, "Services")
+    before = shop.service_target_markup_after_tax
+    for quality, change in ((9.0, 0), (10.0, -1), (9.0, 0)):
+        shop.quality_level = quality
+        review_profit(shop, CONFIG.firms)
+        assert np.sign(shop.service_target_markup_after_tax - before) == change
+
+
+def test_a_services_owner_losing_money_lets_idle_staff_go_one_a_week(factory):
+    def let_go(owner=True, margin=-0.05, profit=-50.0, sold=80.0):
+        shop = _shop(factory, "Services") if owner else factory.firm(firm_id=8, category="Services", is_baseline=False)
+        shop.employees, shop.production_capacity_units, shop.wage_offer = list(range(1, 11)), 10, 50.0
+        shop.actual_wages, shop.cash_balance = {i: 50.0 for i in shop.employees}, 1e6
+        shop.owner_margin, shop.last_profit, shop.last_units_sold, shop.last_units_produced = margin, profit, sold, 100.0
+        plan = shop.plan_production_and_labor(sold, total_households=1_000, minimum_wage_floor=36.0)
+        return len(plan["planned_layoffs_ids"])
+
+    assert let_go() == 1
+    assert let_go(owner=False) == let_go(margin=0.02) == let_go(profit=10.0) == let_go(sold=95.0) == 0
 
 
 # --- a whole town -------------------------------------------------------------

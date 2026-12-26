@@ -20,6 +20,7 @@ from payments import MONEY_EPS
 
 TRADES = ("Food", "Services")
 SMALLEST_SHOP = 5_000.0  # what a founder needs to open without a loan
+FIRST_SERVICES_PLACES = 5  # places for staff in a new Services shop
 
 
 @dataclass(frozen=True)
@@ -51,6 +52,7 @@ def busier_trade(economy: Any) -> str:
 def expected_to_keep(economy: Any, household: Any, trade: str, loan_interest: float) -> float:
     """What this person thinks a shop like the usual one in the trade would leave them each week.
 
+    A new Services shop is small, so there it is a usual shop of that size.
     Everything here can be seen from the street, except what one worker makes,
     which the trade knows. With no private shop to compare with, the gap is plain.
     """
@@ -59,6 +61,8 @@ def expected_to_keep(economy: Any, household: Any, trade: str, loan_interest: fl
     if not shops:
         return float("inf")
     staff = median(len(firm.employees) for firm in shops)
+    if trade == "Services":
+        staff = min(staff, FIRST_SERVICES_PLACES)
     units = 0.5 * sum(cfg.owner_food_units_per_worker_range if trade == "Food" else cfg.services_units_per_worker_range)
     sales = staff * units * median(firm.price for firm in shops)
     sales *= optimism(CONFIG.random_seed, household.household_id, cfg.founder_optimism_range)
@@ -87,10 +91,11 @@ def plan_opening(
     owners = {owner for firm in (*economy.firms, *economy.queued_firms) for owner in firm.owners}
     newcomers_trade = busier_trade(economy)
 
+    least = min(sizes[trade][0] - loans[trade] if loans[trade] else SMALLEST_SHOP for trade in TRADES)
     able, weights = [], []
     for household, money in spare:
         money += MONEY_EPS
-        if money < min(sizes[trade][0] - loans[trade] if loans[trade] else SMALLEST_SHOP for trade in TRADES):
+        if money < least:
             continue
         if household.household_id in owners or not household.can_work or household.medical_training_status != "none":
             continue
@@ -135,12 +140,19 @@ def fund_opening(economy: Any, firm: Any, opening: Opening, term: int) -> bool:
     return False
 
 
+def _founder_runs_it(economy: Any, firm: Any) -> bool:
+    return (firm.ceo_household_id in firm.owners and economy._founders_have_reasons()
+            and is_private_payroll_firm(economy, firm))
+
+
 def manager_pay_limit(economy: Any, firm: Any) -> float:
-    """A founder who runs the shop takes home no more than it made last week. Hired managers have no such limit."""
-    if (firm.ceo_household_id in firm.owners and economy._founders_have_reasons()
-            and is_private_payroll_firm(economy, firm)):
-        return max(0.0, firm.last_profit)
-    return float("inf")
+    """A founder who runs the shop is paid no more than it made last week. Hired managers have no such limit."""
+    return max(0.0, firm.last_profit) if _founder_runs_it(economy, firm) else float("inf")
+
+
+def bank_money(economy: Any, firm: Any) -> float:
+    """What of the shop's cash a founder leaves alone because the shop still owes it to the bank."""
+    return firm.bank_loan_remaining if _founder_runs_it(economy, firm) else 0.0
 
 
 def _can_pay_everyone(economy: Any, firm: Any) -> bool:

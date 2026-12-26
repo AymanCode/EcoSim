@@ -146,6 +146,13 @@ def test_a_shop_opens_only_when_it_beats_what_the_founder_lives_on(factory, town
     assert _opened(town([_person(factory, employer_id=77, wage=500.0, **cook)])) is not None  # nobody sells food
 
 
+def test_a_founder_judges_the_small_shop_they_can_open_not_the_big_ones_they_see(factory, town):
+    def keeps(staff):
+        shops = [_rival(factory, category="Services", staff=staff, price=15.0)]
+        return founders.expected_to_keep(town([_person(factory)], shops), _person(factory), "Services", 0.0)
+    assert keeps(80) == pytest.approx(keeps(5)) and keeps(5) > keeps(3)
+
+
 def test_land_tax_and_loan_interest_count_against_opening(factory, town):
     person = _person(factory)
     plain, taxed = (founders.expected_to_keep(town([person], [_rival(factory, land_tax_rate=rate)]), person, "Food", 0.0)
@@ -227,11 +234,19 @@ def test_a_founder_takes_home_no_more_than_the_shop_made(factory, switch):
 
 
 def test_a_founder_does_not_take_home_the_banks_money(factory, switch):
-    def takes(loan, manager=1):
+    def takes(loan, manager=1, spare_cash=True):
+        CONFIG.firms.owners_take_spare_cash = spare_cash
         shop = factory.firm(firm_id=8, is_baseline=False, owners=[1], ceo_household_id=manager, cash_balance=20_000.0,
-                            bank_loan_remaining=loan)
-        return shop.pay_out_spare_cash({1: _person(factory)}, lambda _: False)
+                            bank_loan_remaining=loan, net_profit=1_000.0, payout_ratio=0.4, last_tick_total_costs=500.0)
+        economy = Economy([_person(factory)], [shop], factory.government(), bank=None)
+        economy.payment_book = PaymentBook(economy, timing="income_first")
+        week = SimpleNamespace(payment_arm=False, total_wage_taxes=0.0, total_profit_taxes=0.0,
+                               total_price_ceiling_taxes=0.0, total_property_taxes=0.0)
+        economy._phase_dividends(week)
+        assert shop.cash_balance == pytest.approx(20_000.0 - week.total_dividends_paid)
+        return week.total_dividends_paid
     assert takes(18_000.0) == 0.0 < takes(4_000.0) < takes(0.0)
+    assert takes(18_000.0, spare_cash=False) == 0.0 < takes(0.0, spare_cash=False)  # not as a share of the profit either
     assert takes(18_000.0, manager=None) == takes(0.0)  # owners who do not run the shop follow the usual rule
     switch(False)
     assert takes(18_000.0) == takes(0.0)

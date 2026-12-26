@@ -3551,6 +3551,16 @@ class FirmAgent(AgentMixin):
             target_workers = min(target_workers, current_workers - 1)
             useful_workers = min(useful_workers, target_workers)
             self.decision_diagnostics["services_headcount_last_resort"] = True
+        elif (
+            self.owner is not None
+            and self.owner_margin < 0.0
+            and self.last_profit < 0.0
+            and self.last_units_sold < 0.90 * self.last_units_produced
+            and current_workers > 1
+        ):
+            # The shop has been losing money and has idle staff: one a week goes.
+            target_workers = min(target_workers, current_workers - 1)
+            useful_workers = min(useful_workers, target_workers)
 
         planned_layoffs: List[int] = []
         if current_workers > useful_workers:
@@ -5937,6 +5947,10 @@ class FirmAgent(AgentMixin):
 
         # Compute R&D spending
         rd_spending = revenue * rd_rate
+        if self.owner is not None and self.quality_improvement_per_rd_dollar > 0.0:
+            # An owner pays for no more quality than there is left to gain or to keep up.
+            left_to_gain = 10.0 - self.quality_level + self.quality_decay_rate
+            rd_spending = min(rd_spending, left_to_gain / self.quality_improvement_per_rd_dollar)
         if available_cash is not None:
             rd_spending = min(rd_spending, max(0.0, available_cash))
         self.accumulated_rd_investment += rd_spending
@@ -5958,7 +5972,11 @@ class FirmAgent(AgentMixin):
 
         return rd_spending
 
-    def distribute_profits(self, household_lookup: Dict[int, 'HouseholdAgent']) -> float:
+    def _share_taken_home(self) -> float:
+        """Part of a payout owners really take. The keenest leave all of it in while saving for more space."""
+        return 1.0 - self.owner.ambition if self.saving_for_space else 1.0
+
+    def distribute_profits(self, household_lookup: Dict[int, 'HouseholdAgent'], bank_money: float = 0.0) -> float:
         """
         Distribute excess cash to firm owners as dividends.
 
@@ -5967,6 +5985,7 @@ class FirmAgent(AgentMixin):
 
         Args:
             household_lookup: Dict mapping household_id -> HouseholdAgent
+            bank_money: Cash that is the bank's and not the owners' (``founders.bank_money``)
 
         Returns:
             Total dividends distributed
@@ -5989,8 +6008,8 @@ class FirmAgent(AgentMixin):
 
         # Keep six weeks of operating costs as reserve
         safety_buffer = self.last_tick_total_costs * 6.0
-        available_cash = self.cash_balance - safety_buffer
-        actual_dividend = min(target_dividend, max(0.0, available_cash))
+        available_cash = self.cash_balance - safety_buffer - bank_money
+        actual_dividend = min(target_dividend, max(0.0, available_cash)) * self._share_taken_home()
 
         if actual_dividend <= 0:
             return 0.0
@@ -6017,6 +6036,7 @@ class FirmAgent(AgentMixin):
         household_lookup: Dict[int, 'HouseholdAgent'],
         short_of_savings: Callable[['HouseholdAgent'], bool],
         manager_pay: float = 0.0,
+        bank_money: float = 0.0,
     ) -> float:
         """Let each owner take home part of their share of the spare cash (``owners_take_spare_cash``).
 
@@ -6024,18 +6044,14 @@ class FirmAgent(AgentMixin):
         safe and this week's investments are paid. An owner with less saved than
         they want takes it faster. Clinics follow their own rules and keep theirs.
         Also brings ``usual_costs`` up to this week, where ``manager_pay`` is what
-        the business paid its manager on top of its other costs. Returns the total paid.
+        the business paid its manager on top of its other costs and ``bank_money``
+        is as in ``distribute_profits``. Returns the total paid.
         """
         config = self._firm_config()
         self.usual_costs = max(self.last_tick_total_costs + manager_pay, self.usual_costs * config.owner_cost_memory)
         if not self.owners or self.survival_mode or self.good_category.lower() == "healthcare":
             return 0.0
-        spare = self.spare_cash()
-        if config.founders_have_reasons and self.ceo_household_id in self.owners:
-            spare = max(0.0, spare - self.bank_loan_remaining)  # a founder does not take home the bank's money
-        share = spare / len(self.owners)
-        if self.saving_for_space:
-            share *= 1.0 - self.owner.ambition  # the keenest owners leave all of it in the shop
+        share = max(0.0, self.spare_cash() - bank_money) / len(self.owners) * self._share_taken_home()
         if share <= 0.0:
             return 0.0
         paid = 0.0

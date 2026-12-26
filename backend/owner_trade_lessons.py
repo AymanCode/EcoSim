@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from statistics import median
 from typing import Any, Dict, List, Optional, Tuple
 
-from owner_character import between, caution_now, markup_for_goal
+from owner_character import between, caution_now, price_for_goal
 
 USUAL_WEEKS = 4  # weeks an owner averages to know what is usual for the shop
 
@@ -176,8 +176,7 @@ def look_around(firm: Any, memory: TradeMemory, trade: Trade, cfg: Any) -> None:
         goal = max(first_goal - cfg.owner_goal_most_given_up, cfg.owner_goal_lowest, goal - cfg.owner_goal_step)
     if goal != firm.profit_goal:
         firm.profit_goal = goal
-        if firm._is_generic_services_firm():
-            firm.service_target_markup_after_tax = markup_for_goal(goal, cfg.rd_max_rate)
+        price_for_goal(firm, cfg)
 
 
 def losing_to_a_cheaper_shop(firm: Any, before: Trade, now: Trade, cfg: Any) -> bool:

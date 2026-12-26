@@ -40,6 +40,13 @@ def markup_for_goal(goal: float, quality_share: float) -> float:
     return 1.0 / max(1.0 - goal - quality_share, 0.10) - 1.0
 
 
+def price_for_goal(firm: Any, cfg: Any) -> None:
+    """Build the owner's profit goal into a Services price, with quality spending while there is quality to gain."""
+    if firm._is_generic_services_firm():
+        quality_share = cfg.rd_max_rate if firm.quality_level < 10.0 else 0.0
+        firm.service_target_markup_after_tax = markup_for_goal(firm.profit_goal, quality_share)
+
+
 def give_character(firm: Any, cfg: Any, seed: int) -> None:
     """Set the shop up the way its owner would run it. Done once, in the owner's first week."""
     firm.owner, luck = draw_character(seed, firm.firm_id)
@@ -53,9 +60,8 @@ def give_character(firm: Any, cfg: Any, seed: int) -> None:
     firm.owner_margin = firm.profit_goal
     firm.quality_spending_seen = firm.accumulated_rd_investment
     firm.min_price = LOWEST_PRICE  # what a sale costs the shop is the floor that matters
-    if firm._is_generic_services_firm():
-        firm.service_target_markup_after_tax = markup_for_goal(firm.profit_goal, cfg.rd_max_rate)
-    else:
+    price_for_goal(firm, cfg)
+    if not firm._is_generic_services_firm():
         firm.units_per_worker = between(cfg.owner_food_units_per_worker_range, luck)
 
 
@@ -72,8 +78,10 @@ def review_profit(firm: Any, cfg: Any) -> None:
 
     Counts wages, tax, quality spending, loan interest and wear on equipment.
     Paying back a loan or buying equipment is not a cost: the owner still has it.
+    Reaching the best quality there is also changes what the price has to cover.
     A week with costs and no sales is as bad as a week gets (``founders_have_reasons``).
     """
+    price_for_goal(firm, cfg)
     left = left_last_week(firm, cfg)
     firm.quality_spending_seen = firm.accumulated_rd_investment
     if firm.last_revenue > 1e-6:
