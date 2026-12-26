@@ -33,12 +33,16 @@ test('a keyboard-opened menu stays closed through a shop visit and Escape', asyn
   const sizes = page.locator('#sizes')
   await many.press('Enter')
   await expect(sizes).toBeVisible()
-  await page.evaluate(() => {
+  const name = await page.evaluate(() => {
     const { T, eco, clock, stepOf, sells, alive } = window.__island
     const id = 'halden'
-    const f = T(id).firms.find((shop) => sells(shop) && alive(shop, stepOf(clock.t)))
+    const k = stepOf(clock.t, Infinity)
+    const f = T(id).firms.find((shop) => sells(shop) && alive(shop, k))
     eco.dig({ id, f })
+    return f?.n
   })
+  expect(name).toBeTruthy()
+  await expect(page.locator('#sheet.on h2')).toContainText(name)
   await expect(page.locator('#sheet.on .shead .x')).toBeVisible()
   expect(await sizes.evaluate((node) => node.hidden)).toBe(true)
   await expect(many).toHaveAttribute('aria-expanded', 'false')
