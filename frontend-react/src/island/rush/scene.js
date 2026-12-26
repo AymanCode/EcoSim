@@ -1,8 +1,8 @@
 import { clamp, lerp, RM } from '../view/core.js'
-import { G, hits, mixh, rnd, sel } from '../view/kit.js'
+import { G, hits, mixh, rnd, sel, SICK } from '../view/kit.js'
 import { paint, house, shop, traveller, lights, dark } from './art.js'
 import { streets } from './streets.js'
-import { district, commute } from './commute.js'
+import { district, commute, weather } from './commute.js'
 
 const margin = 112
 const palette = {
@@ -49,17 +49,12 @@ export function scene(town, portrait, mini) {
   const map = streets(town, portrait)
   const read = district(town, map)
   const { id } = town
-  const warmth = [0.64, 0.87, 0.19, 0.51, 0.73][map.seed % 5] ?? 0.62
-  const snow = clamp((0.36 - warmth) / 0.3, 0, 1)
-  let base,
-    reading,
-    last,
-    zoom = 0
+  let base, band, reading, last, camera
   return {
     get sample() {
       return reading
     },
-    draw(c, box, k, day, dt, inside) {
+    draw(c, box, k, day, dt, inside, time) {
       const { x, y, w, h } = box
       if (w < 2 || h < 2) return
       const selected = sel?.id === id ? sel : null
@@ -84,19 +79,40 @@ export function scene(town, portrait, mini) {
             ? map.hall
             : null
       const fit = Math.min(w / (map.w + 54), h / (map.h + 54))
-      const goal = aim && (!RM || inside || !me?.way) ? 1 : 0
-      zoom = RM ? goal : lerp(zoom, goal, 1 - Math.exp(-dt * 10))
-      if (Math.abs(zoom - goal) < 0.002) zoom = goal
-      const scale = fit * lerp(1, inside ? 3.3 : me ? 2.25 : 1.6, zoom)
+      const focus = aim && (!RM || inside || !me?.way)
+      const goal = focus ? Math.max(inside ? 2.5 : me ? 1.55 : 1, fit * (inside ? 3.3 : me ? 2.25 : 1.6)) : fit
+      // Keep the last camera while a card slides away. Both the viewport
+      // and the target change at once, especially on a portrait phone.
+      const next = {
+        scale: goal,
+        x: x + w / 2 - (focus ? aim.x : map.w / 2) * goal,
+        y: y + h / 2 - (focus ? aim.y : map.h / 2) * goal,
+      }
+      let settling = false
+      if (!camera || RM || mini) camera = next
+      else
+        for (const key of ['scale', 'x', 'y']) {
+          const delta = Math.abs(next[key] - camera[key])
+          if (delta < (key === 'scale' ? 0.0003 : 0.25)) camera[key] = next[key]
+          else {
+            camera[key] = lerp(camera[key], next[key], 1 - Math.exp(-dt * 14))
+            settling = true
+          }
+        }
+      const scale = camera.scale
       const width = Math.min(w, (map.w + 2 * margin) * scale),
         height = Math.min(h, (map.h + 2 * margin) * scale)
-      const center = (point, size, span) =>
-        clamp(lerp(size / 2, point ?? size / 2, zoom), span / 2 / scale - margin, size + margin - span / 2 / scale)
-      const left = x + w / 2 - center(aim?.x, map.w, width) * scale
-      const top = y + h / 2 - center(aim?.y, map.h, height) * scale
-      if (!base) {
-        const density = clamp(fit * G.d * (mini ? 1 : 1.35), 0.33, mini ? 0.85 : 1.85)
-        base = paint(map, density, margin, warmth)
+      const left = clamp(camera.x, x + (w + width) / 2 - (map.w + margin) * scale, x + (w - width) / 2 + margin * scale)
+      const top = clamp(
+        camera.y,
+        y + (h + height) / 2 - (map.h + margin) * scale,
+        y + (h - height) / 2 + margin * scale,
+      )
+      const { warmth, snow } = weather(id, time)
+      if (!base || band.warmth !== warmth || band.snow !== snow) {
+        const density = clamp(fit * G.d * (mini ? 1 : 1.35), mini ? 0.33 : 1.2, mini ? 0.85 : 1.85)
+        base = paint(map, density, margin, warmth, snow)
+        band = { warmth, snow }
       }
       const hit = (kind, data, px, py, r) => {
         if (mini) return
@@ -113,9 +129,15 @@ export function scene(town, portrait, mini) {
       c.scale(scale, scale)
       c.drawImage(base, -margin, -margin, map.w + 2 * margin, map.h + 2 * margin)
       const lit = []
-      people.forEach(({ home, h }, i) => {
+      people.forEach(({ home, h, poor }, i) => {
         house(c, home, snow)
-        if (states[i].at === 'home') lit.push([home, h.i])
+        if (states[i].at === 'home') {
+          lit.push(people[i])
+          if (poor) {
+            c.fillStyle = SICK
+            c.fillRect(home.x - 3, home.y + 1, 6, 6)
+          }
+        }
         hit('house', { h }, home.x, home.y, 12)
       })
       hit('hall', { hall: 1 }, map.hall.x, map.hall.y, 27)
@@ -129,7 +151,7 @@ export function scene(town, portrait, mini) {
         const a = states[i]
         if (!a.way) return
         const z = mini ? 14 : clamp(14 / scale, 14, 21)
-        traveller(c, a, p.h, k, z)
+        traveller(c, a, p.h, k, z, p.poor)
         hit('person', { h: p.h }, a.x, a.y - (a.mode === 2 ? 0 : z * 0.38), 9)
       }
       people.forEach((p, i) => {
@@ -142,7 +164,7 @@ export function scene(town, portrait, mini) {
         ring(c, aim.x, aim.y - (me && a.way && !inside ? 4 : 0), Math.max(radius, 13 / scale), scale)
       }
       c.restore()
-      return { me, a, settling: zoom !== goal }
+      return { me, a, settling }
     },
   }
 }

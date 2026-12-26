@@ -746,8 +746,13 @@ export function start(ready, a) {
   on(window, 'resize', () => {
     G = fit(cv)
     wide = innerWidth >= 900
-    app.resize?.()
-    if (seen_) view()
+    if (!seen_) return
+    if (!app.resize) return view()
+    // A map can reflow in place. Keep the current week, card and Back path.
+    dock.classList.toggle('side', wide && isOn())
+    app.resize()
+    if (sel && !sel.hall) card()
+    relabel()
   })
   const { signal } = lease
   document.fonts?.ready.then(() => !signal.aborted && seen_ && relabel())

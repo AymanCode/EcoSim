@@ -7,6 +7,23 @@ walks on it, and anything can be tapped to look inside. It opens at `/?view=isla
 It plays two kinds of town: recorded ones, which ship as files, and live ones, which come from the server while
 they run. Both are the same object, so nothing that draws needs to know which it has.
 
+## The 2D street map
+
+Open `/?view=island&mode=2d` or use the island link on the screen shown when 3D is unavailable. The address
+keeps the town, so `/?view=island&mode=2d#halden` opens Halden. Both views share the town registry, controls,
+week slider, rules, cards and recorded decisions. In 2D the map uses Canvas 2D and never starts WebGL.
+
+Choose a house or a traveller, or use **Follow a commuter**. Opening a card holds the weekly clock. The trip
+can keep playing at that week, with its own pause button. Close the card to go back to the whole town.
+Addresses, traffic, travel times and the day are illustrations. A commute connects a housed resident to their
+employer at the displayed reading. Only that route is highlighted. Reduced motion shows the route still.
+
+The map in `src/island/rush/` samples up to 64 households and has up to 42 business sites, depending on
+street space. The counts use the whole town. Food and Services shops grow with their share of sales in their
+own trade. Pink marks poor health. Lower mood brings cooler colors and snow, using the island's four-week
+average. The street drawing is cached between weather changes. Moving scenes target 20 frames per second
+and stop drawing while hidden, covered by setup or at rest.
+
 ## Where things live
 
 | Folder | What it holds |

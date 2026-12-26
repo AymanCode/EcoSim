@@ -43,7 +43,8 @@ export function schedule(draw, moving) {
   on(window, 'pageshow', visibility)
   on(window, 'resize', wake)
   on(window, 'hashchange', wake)
-  for (const type of ['click', 'keydown', 'pointerdown', 'pointerup', 'input', 'scroll']) on(root, type, wake, true)
+  on(window, 'keydown', wake)
+  for (const type of ['click', 'pointerdown', 'pointerup', 'input', 'scroll']) on(root, type, wake, true)
   on(
     root,
     'pointermove',

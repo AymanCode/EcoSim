@@ -1,7 +1,7 @@
 // Overhead street art. Paint fields, lanes, trees and masonry only when
 // the map or scale changes. Traffic and lights have their own clock.
 import { clamp, ease, lerp, ramp } from '../view/core.js'
-import { disc, mixh, rnd, rr } from '../view/kit.js'
+import { disc, mixh, rnd, rr, SICK } from '../view/kit.js'
 import { mini } from '../view/folk.js'
 
 const C3 = {
@@ -180,7 +180,7 @@ function tree(c, x, y, r, a, b, snow = 0, kind = 0) {
     disc(c, x - r * 0.16, y - r * (kind ? 1 : 0.36), r * (kind ? 0.34 : 0.56) * snow, 'rgba(244,249,255,.85)')
 }
 
-export function paint(p, density, m, w) {
+export function paint(p, density, m, w, snow) {
   const o = document.createElement('canvas')
   o.width = Math.ceil((p.w + m * 2) * density)
   o.height = Math.ceil((p.h + m * 2) * density)
@@ -189,7 +189,6 @@ export function paint(p, density, m, w) {
   c.translate(m, m)
   c.lineJoin = c.lineCap = 'round'
   const K = (n) => ramp(C3[n], w),
-    snow = clamp((0.36 - w) / 0.3, 0, 1),
     sun = clamp((w - 0.55) / 0.4, 0, 1),
     leaf = K('leaf'),
     leaf2 = K('leaf2'),
@@ -655,11 +654,11 @@ export function shop(c, lot, a, f, col, snow, night) {
   c.globalAlpha = 1
 }
 
-export function traveller(c, a, h, k, z) {
+export function traveller(c, a, h, k, z, poor) {
   const x = a.x,
     y = a.y,
     step = a.way ? a.d * 0.42 : 0,
-    coat = COATS_[h.id % COATS_.length]
+    coat = poor ? SICK : COATS_[h.id % COATS_.length]
   if (a.way && a.mode === 2) {
     const l = z * 1.05,
       w = z * 0.58
@@ -718,11 +717,11 @@ export function lights(c, pl, p, lit, S, M) {
         glow(c, l[0], l[1], 27, 0, 0.62 * night)
         disc(c, l[0], l[1], 1.6, `rgba(255,232,180,${0.9 * night})`)
       }
-    for (const [hm, i] of lit) {
-      if (p > 0.94 + rnd(i * 9) * 0.1) continue
-      const col = '#ffdd92'
+    for (const { home: hm, h, poor } of lit) {
+      if (!poor && p > 0.94 + rnd(h.i * 9) * 0.1) continue
+      const col = poor ? SICK : '#ffdd92'
       c.globalAlpha = night
-      glow(c, hm.x, hm.y + 7, 17, 0, 0.6 * night)
+      glow(c, hm.x, hm.y + 7, 17, poor ? 1 : 0, 0.6 * night)
       c.fillStyle = col
       for (const [a, b] of wins(hm)) c.fillRect(a - 0.4, b - 0.3, 3.4, 2.8)
       c.globalAlpha = 1

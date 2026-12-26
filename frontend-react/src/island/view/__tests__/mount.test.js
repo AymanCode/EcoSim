@@ -116,6 +116,15 @@ describe('mountIsland', () => {
       await step(6)
       expect(host.querySelector('#sheet h2').textContent).toContain(eco.sel.h.name)
       expect(host.querySelector('.trip').textContent).toContain('Route to')
+      const selected = eco.sel.h
+      for (const [w, h] of [[390,844],[844,390],[390,844]]) {
+        vi.stubGlobal('innerWidth', w)
+        vi.stubGlobal('innerHeight', h)
+        window.dispatchEvent(new Event('resize'))
+        await step(6)
+        expect(eco.sel.h).toBe(selected)
+        expect(host.querySelector('#sheet.on h2').textContent).toContain(selected.name)
+      }
       host.querySelector('.shead .x').click()
       for (const kind of ['shop', 'hall']) {
         eco.dig(eco.hits.find((hit) => hit.kind === kind))

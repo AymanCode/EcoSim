@@ -6,6 +6,7 @@ import { SICK, mixh, rnd } from './kit.js'
 import { T } from './towns.js'
 
 export let Planet = null
+export const snowOf = (m) => Math.pow(clamp(1.02 - m, 0, 1), 1.9)
 export const bootPlanet = () => (Planet = build())
 const build = () => {
   const R = 10,
@@ -604,7 +605,6 @@ void main(){vec3 up=normalize(vP),n=normalize(vN);float h=vA.x,n1=vn(vL*.9+3.),n
     })
     return u
   }
-  const snowOf = (m) => Math.pow(clamp(1.02 - m, 0, 1), 1.9)
 
   // ---- buildings. B: bag, F: where it stands, all sizes in people-ish units (a person is about .5 tall)
   const G_ = '#ffdc94',

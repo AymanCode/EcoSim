@@ -1,6 +1,17 @@
 import { GONE, NOT_WORKING } from '../codes.js'
-import { alive, rnd, sells } from '../view/kit.js'
+import { alive, hp, rnd, sells, SNOW, warm } from '../view/kit.js'
+import { snowOf } from '../view/planet.js'
 import { along } from './streets.js'
+
+// Use the same four weeks, temperature scale and snow line as the island.
+// Only the backdrop is rounded to bands, to keep it cheap to repaint.
+export function weather(id, t) {
+  const mood = warm(id, t)
+  const cold = snowOf(mood)
+  const snow = cold >= SNOW ? Math.max(0.5, Math.round(cold * 8) / 8) : 0
+  const warmth = Math.round(mood * 10) / 10
+  return { warmth, snow }
+}
 
 // Keep an address while a shop trades. Replay just the intervening
 // readings when seeking forward. Rewind from zero so back and forward
@@ -44,7 +55,7 @@ export function district(town, plan) {
         trip = { home, h, lot, firm, way, mode, delay: rnd(i * 3.7) * 0.17 }
         trips.set(i, trip)
       }
-      people.push(trip)
+      people.push({ ...trip, poor: hp(h, k) < 2 })
     })
     const shops = Array.from(lots, ([f, lot]) => {
       const share = sells(f) ? Math.sqrt(f.sh[k] || 0) : 0

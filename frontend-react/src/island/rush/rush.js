@@ -108,6 +108,10 @@ export function bootRush(ready) {
     loop(draw) {
       wake = schedule(draw, () => settling || following)
     },
+    resize() {
+      maps.clear()
+      wake()
+    },
     title(v, a) {
       if (v === 'places') return ['Places', 'Choose a town to explore']
       if (v === 'compare') return ['Compare towns', 'Jobs and mood in the same week']
@@ -169,13 +173,16 @@ export function bootRush(ready) {
     },
     key() {
       const r = focus()
-      if (route.v !== 'place' || !r) return ''
+      const cues = '<span>Cooler colors mean lower mood</span><span><i class="pk"></i>Poor health</span>'
+      if (route.v !== 'place' || !r) return cues
+      const shops = r.shops.length < r.open ? ' · ' + r.shops.length + ' of ' + r.open + ' businesses' : ''
       return (
-        'Illustrated trips · ' +
+        '<span>Illustrated trips · ' +
         r.people.length +
-        ' homes shown · ' +
-        (r.shops.length < r.open ? r.shops.length + ' of ' + r.open + ' businesses · ' : '') +
-        'Bigger shops sell more of their trade'
+        ' homes shown' +
+        shops +
+        '</span><span>Bigger shops take a larger share of sales</span>' +
+        cues
       )
     },
     more() {
@@ -207,7 +214,7 @@ export function bootRush(ready) {
           box.h -= 46
         }
         const time = route.v === 'places' && !t.recorded ? (clock.fronts.get(id) ?? 0) : clock.t
-        const drawn = map.draw(c, box, kOf(id, time), day, dt, inside)
+        const drawn = map.draw(c, box, kOf(id, time), day, dt, inside, time)
         if (!drawn) continue
         settling ||= drawn.settling
         const { me, a } = drawn
