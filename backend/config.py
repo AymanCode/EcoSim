@@ -753,7 +753,7 @@ class FirmBehaviorConfig:
     owner_price_step_range: Tuple[float, float] = (0.01, 0.11)  # most patient, most hasty
     owner_weekly_staff_change_range: Tuple[int, int] = (1, 3)  # hires by ambition, layoffs by how little they care
     owner_food_units_per_worker_range: Tuple[float, float] = (16.0, 26.4)
-    owner_profit_goal_range: Tuple[float, float] = (0.08, 0.20)
+    owner_profit_goal_range: Tuple[float, float] = (0.04, 0.14)  # US restaurants keep about 9%, grocers less
     owner_profit_slack: float = 0.03  # how far from the goal profit has to be before the price moves
     owner_profit_memory: float = 0.10  # weight of the newest week in the owner's view of profit
     owner_staff_hold_weeks_range: Tuple[int, int] = (4, 12)  # by patience and care together

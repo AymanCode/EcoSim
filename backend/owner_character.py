@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import Any, Sequence
 
 TRAITS = ("ambition", "caution", "patience", "care")
+LOWEST_PRICE = 0.50
 
 
 @dataclass(frozen=True)
@@ -51,6 +52,7 @@ def give_character(firm: Any, cfg: Any, seed: int) -> None:
     firm.profit_goal = between(cfg.owner_profit_goal_range, 1.0 - owner.ambition)
     firm.owner_margin = firm.profit_goal
     firm.quality_spending_seen = firm.accumulated_rd_investment
+    firm.min_price = LOWEST_PRICE  # what a sale costs the shop is the floor that matters
     if firm._is_generic_services_firm():
         firm.service_target_markup_after_tax = markup_for_goal(firm.profit_goal, cfg.rd_max_rate)
     else:

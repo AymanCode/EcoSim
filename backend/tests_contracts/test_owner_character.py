@@ -25,7 +25,6 @@ def _shop(factory, category="Food", firm_id=8, **traits):
         give_character(shop, CONFIG.firms, 1)
     finally:
         owner_character.draw_character = drawn
-    shop.min_price = 0.5  # each shop draws its own price floor, which could hide the owner's choice
     return shop
 
 
@@ -83,9 +82,9 @@ def _next_price(shop, margin, *, sold, made, stock, sell_through, cash=1e6):
 def test_same_profit_same_customers_different_price(factory):
     steady = dict(sold=100.0, made=100.0, stock=100.0, sell_through=0.6)
     keen, content = (_shop(factory, ambition=a) for a in (1.0, 0.0))
-    assert _next_price(keen, 0.15, **steady) < 5.0 < _next_price(content, 0.15, **steady)
+    assert _next_price(keen, 0.09, **steady) < 5.0 < _next_price(content, 0.09, **steady)
     sold_out = dict(sold=100.0, made=100.0, stock=1.0, sell_through=1.0)
-    assert _next_price(keen, 0.15, **sold_out) == 5.0 < _next_price(content, 0.15, **sold_out)
+    assert _next_price(keen, 0.09, **sold_out) == 5.0 < _next_price(content, 0.09, **sold_out)
 
 
 def test_no_owner_cuts_prices_without_cash_to_spare_or_below_the_goal(factory):
