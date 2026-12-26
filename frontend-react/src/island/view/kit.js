@@ -558,6 +558,8 @@ export function words(force) {
     if (k === 'share') return app.share(n, id)
     n.textContent = app.num(k, id, t)
   })
+  // Replay changes the visible week without advancing the server's clock.
+  player.atEnd(route.v === 'place' && clock.feed && t >= clock.last ? route.a : null)
   const s = one(app.say(t)),
     text = app.summaryText ?? say
   $('#say').style.display = s ? '' : 'none'

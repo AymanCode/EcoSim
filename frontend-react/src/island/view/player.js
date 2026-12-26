@@ -5,6 +5,7 @@ export const player = {
   ready: false, // a town can be started from here
   setup() {}, // open the start screen
   at() {}, // (id or null) the player's town on screen
+  atEnd() {}, // (id or null) a single live town showing its last week
   dock() {}, // (px) how high the dock is
 }
 const NOTHING = { ...player }

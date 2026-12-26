@@ -281,7 +281,9 @@ export const clock = {
       this.had = have
       this.since = 0
     }
-    if (last > this.last && this.over) {
+    // Seeking to the end or reopening a town clears over. Follow its added
+    // year there too, without moving a paused replay or comparison.
+    if (last > this.last && (this.over || (this.ids.length === 1 && this.t === this.last))) {
       this.on = true
       this.over = false
     }

@@ -54,6 +54,7 @@ export function createSession({ startRun, towns, clock = globalThis, storage }) 
   let count = 0
   let hidden = false
   let place // the town on screen; undefined until the app says after a start
+  let endTown = null // the town whose final week is on screen, including during replay
   let held = false // this session wants the server stopped
   let awayTimer = null
   let quiet = false
@@ -386,7 +387,16 @@ export function createSession({ startRun, towns, clock = globalThis, storage }) 
       settleHold()
       publish()
     },
-    // The week on screen. Weeks of other towns are not this run's business.
+    // An identical redraw must leave a closed notice alone.
+    atEnd(id) {
+      if (endTown === id) return
+      endTown = id
+      if (!quiet || !id || snapshot.state !== 'finished' || !snapshot.canAddYear) return
+      if (!snapshot.here || snapshot.many || snapshot.week !== snapshot.weeks || snapshot.towns[0]?.id !== id) return
+      quiet = false
+      publish()
+    },
+    // The furthest week played. Weeks of other towns are not this run's business.
     shown(t) {
       if (!game?.run || !isHere() || !Number.isFinite(t)) return
       game.week = t
@@ -457,7 +467,7 @@ export function createSession({ startRun, towns, clock = globalThis, storage }) 
       settleHold()
       publish()
     },
-    // Put away the message about this state. It comes back with the next state.
+    // Put away the message until the next state or a return to a playable year end.
     dismiss() {
       quiet = true
       missing = false

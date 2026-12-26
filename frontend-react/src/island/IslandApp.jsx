@@ -60,6 +60,7 @@ export default function IslandApp() {
       mine: () => myTowns().map((t) => t.id),
       fresh: (id) => fresh.delete(id),
       at: (id) => session.at(id),
+      atEnd: (id) => session.atEnd(id),
       dock: (px) => status.current?.style.setProperty('--play-bottom', `${px}px`),
     })
     // After a reload the towns in the address are gone, and a new one may get the same id.
