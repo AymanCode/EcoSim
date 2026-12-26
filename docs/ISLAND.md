@@ -17,6 +17,11 @@ and **Next** on a business or resident card to move between them without changin
 The arrow keys also work when those buttons or Close have focus. Back returns to the card you
 came from. Close takes you back to the map.
 
+**Business** starts with the leading shop when one is available. **Meet** remembers the last
+resident you opened in this town on this map. Select their employer to visit it, then choose
+**Back** to return to the same person. For someone without a job, the jobless pay line shows
+the local rule. The town may pay less when money runs short.
+
 **New town** shows the starting rules, household count, duration and seed. Choose **Custom policy**
 to edit the rules directly. The slider goes from 0 to 10,000 households in steps of one. You can also
 type the exact number. Starting a town takes at least 3 households.
@@ -25,6 +30,11 @@ type the exact number. Starting a town takes at least 3 households.
 either island to change its rules. The two towns share the 10,000-household limit. If the first town
 is larger than 5,000, setup shows the reduction to 5,000 each. Removing a town restores the original
 count unless you edited it. Only starting the run asks the server to simulate the towns.
+
+In Compare, open a resident in 3D or choose **Meet a resident** on the street map. The card
+shows the other town's reading for the same household when both towns started together
+and both have that reading. The date belongs to the household observation, which can be
+earlier than the week on the slider.
 
 The Run screen remains at `/?view=next` and its recording at `/?view=next&demo`. **Classic** opens
 `/?view=classic` in a new tab if you have a town of your own. **Islands** in Classic always opens a new tab,

@@ -1,5 +1,6 @@
 import { $, clock, count, el, esc, go, ICON, kOf, P, root, route, ruleNow, wk } from '../view/core.js'
-import { cv, dig, dock, hits, say, sel, sheet, shows, shut, start, swap } from '../view/kit.js'
+import { cv, dig, dock, hits, openFrom, say, sel, sheet, shows, shut, start, swap } from '../view/kit.js'
+import { GONE } from '../codes.js'
 import { frame, on, watchSize } from '../view/lease.js'
 import { player } from '../view/player.js'
 import { T } from '../view/towns.js'
@@ -73,6 +74,7 @@ function pic({ c, w, h }, key, d) {
 export function bootRush(ready) {
   let maps,
     ids,
+    meet,
     inside = false,
     day = 0.19,
     paused = false,
@@ -120,6 +122,7 @@ export function bootRush(ready) {
     $('.tabs [aria-selected="true"]', sheet)?.focus({ preventScroll: true })
   }
   function select() {
+    if (meet) meet.hidden = !!sel
     report.setAttribute('aria-expanded', !!sel?.town)
     if (sel?.town) clock.on = false
     inside = paused = false
@@ -163,12 +166,24 @@ export function bootRush(ready) {
       player.at((route.v === 'place' || route.v === 'compare') && mine)
       const corner = $('#corner')
       corner.replaceChildren()
+      meet = null
       if (route.v === 'places' && player.ready) {
         corner.innerHTML = '<button id="begin" aria-haspopup="dialog">+ New town</button>'
         $('#begin').onclick = () => player.setup()
       } else if (route.v === 'place') {
         corner.innerHTML = '<button class="hall-link">Town hall</button>'
         $('.hall-link').onclick = () => dig({ id: route.a, hall: 1 })
+      } else if (route.v === 'compare' && T(ids[0]).matchedRun && T(ids[0]).matchedRun === T(ids[1]).matchedRun) {
+        // Each small map is one button that enters the town. Stay in Compare
+        // to see the same household under both sets of rules.
+        const id = ids[0]
+        meet = el('button', 'meet-pair', 'Meet a resident')
+        meet.onclick = () => {
+          const k = kOf(id, clock.t)
+          const h = T(id).hh.find(person => person.J[k] !== GONE)
+          if (h) openFrom(meet, () => dig({ id, h }))
+        }
+        corner.append(meet)
       }
       if (first && !motion.matches && !clock.feed && route.v !== 'leaders') clock.on = true
       if (route.v === 'leaders' && route.a) clock.on = false
@@ -281,7 +296,7 @@ export function bootRush(ready) {
       if (caption) {
         if (trip.textContent !== caption) trip.textContent = caption
         trip.disabled = RM
-        trip.style.top = s.y0 + 8 + 'px'
+        trip.style.top = s.y0 + (route.v === 'compare' ? 64 : 8) + 'px'
         trip.style.left = (s.x0 + s.x1) / 2 + 'px'
       }
       if (first) {

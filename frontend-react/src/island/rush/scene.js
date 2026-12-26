@@ -99,7 +99,7 @@ export function scene(town, portrait, mini) {
         y: y + h / 2 - (focus ? aim.y : map.h / 2) * goal,
       }
       let settling = false
-      if (!camera || RM || mini) camera = next
+      if (!camera || RM || (mini && !town.matchedRun)) camera = next
       else
         for (const key of ['scale', 'x', 'y']) {
           const delta = Math.abs(next[key] - camera[key])
