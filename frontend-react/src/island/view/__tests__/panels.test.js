@@ -101,6 +101,43 @@ afterEach(() => {
 })
 
 describe('cards of a growing town', () => {
+  it('holds the recorded staff count across the first visible weeks, including the peak, marker and hover', async () => {
+    await weeks(20)
+    const f = town.firms[0]
+    f.st.splice(3, 3, 438, 384, 0)
+    const c = canvas()
+    const path = vi.spyOn(Path2D.prototype, 'lineTo')
+    Object.defineProperties(c, { fillText: { value: vi.fn() }, arc: { value: vi.fn() } })
+    vi.spyOn(HTMLCanvasElement.prototype, 'getBoundingClientRect').mockReturnValue({ width: 364, height: 180, left: 0 })
+    HTMLCanvasElement.prototype.getContext.mockReturnValue(c)
+    X.clock.t = 12
+    X.kit.dig({ id: 'mine', f, staff: true })
+    const graph = card().querySelector('.his')
+    expect(c.fillText.mock.calls.map(([s]) => s)).toContain('most 438')
+    const [[x, before], [at, after]] = path.mock.calls
+    expect(at).toBe(x)
+    expect(before).toBeLessThan(after)
+    for (const [t, number] of [[12, 438], [13, 438], [14.99, 438], [15, 384], [19, 0]]) {
+      X.clock.t = t
+      c.fillText.mockClear()
+      c.arc.mockClear()
+      // Peek at the left edge, where week 13 still uses the week 12 reading.
+      graph.onpointermove({ pointerType: 'mouse', clientX: 5 })
+      expect(card().querySelector('.cut b')).toHaveTextContent(String(number))
+      expect(graph).toHaveAttribute('aria-valuetext', expect.stringContaining('Staff ' + number))
+      const labels = c.fillText.mock.calls.map(([s]) => s)
+      expect(labels).toContain('438')
+      const y = radius => c.arc.mock.calls.find(([, , r]) => r === radius)[1]
+      expect(y(3.4)).toBeCloseTo(y(5.5))
+      if (number === 438) expect(y(6.5)).toBeCloseTo(y(3.4))
+      else expect(y(6.5)).toBeGreaterThan(y(3.4))
+    }
+    tab('sales')
+    expect(graph.getAttribute('aria-valuetext')).not.toContain('Staff')
+    tab('staff')
+    expect(graph.getAttribute('aria-valuetext')).toContain('Staff 0')
+  })
+
   it('follows the resident to a shop only while it trades at the displayed reading', async () => {
     await weeks(20)
     const action = document.querySelector('#explore-action')
