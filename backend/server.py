@@ -2391,7 +2391,10 @@ class SimulationManager:
             self.economy.llm_government = None
             self.economy.last_llm_government_decision = None
 
-        self.people = PeopleStream(validated.people_every, self.economy.households) if validated.people_every else None
+        self.people = (
+            PeopleStream(validated.people_every, self.economy.households, self.economy.warmup_ticks)
+            if validated.people_every else None
+        )
 
         # Household sample: its own RNG so browsing never touches the simulation stream.
         self.tracked_household_count = tracked_households
@@ -2655,6 +2658,8 @@ class SimulationManager:
                 with self._random_scope():
                     self.economy.step()
                 self.tick += 1
+                if self.people is not None:
+                    self.people.flows.add(self.economy)
                 self._record_automatic_policy_changes(
                     policy_before=policy_before,
                     policy_after=self._snapshot_government_policy(),
@@ -3181,6 +3186,7 @@ class SimulationManager:
                 await self.active_websocket.send_text(encoded)
                 if people is not None and self.active_websocket:
                     await self.active_websocket.send_text(people)
+                    self.people.flows.clear(self.tick)
                 
                 # Throttle
                 elapsed = asyncio.get_event_loop().time() - start_time
@@ -3887,6 +3893,8 @@ async def websocket_endpoint(websocket: WebSocket):
                 if dropped:
                     logger.warning("RESET discarded %d queued CONFIG action(s) session=%s", dropped, session_id)
                 session_manager.tick = 0
+                if session_manager.people is not None:
+                    session_manager.people.flows.clear(0)
                 # Cached metrics carry pre-RESET tick numbers; the first resumed tick recomputes them.
                 session_manager.cached_stats = None
                 session_manager.cached_econ_metrics = None

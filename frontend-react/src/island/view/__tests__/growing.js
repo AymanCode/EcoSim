@@ -25,9 +25,9 @@ export function growingTown({ id = 'mine', n = 300, weeks = 104, seed = 7, from 
     for (const key in all)
       for (let i = 0; i < n; i++) for (let q = town.k + 1; q <= k; q++) folk[key][i * steps + q] = all[key][i * steps + q]
     town.k = k
-    town.live = k * 4 - 1
+    town.live = Math.max(0, k * 4 - 1)
   }
   town.k = from
-  town.live = from * 4 - 1
+  town.live = Math.max(0, from * 4 - 1)
   return { town, end, all, upTo }
 }

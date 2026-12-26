@@ -5,6 +5,9 @@ Tick frames carry detail for a sample of at most 200 households. With
 few facts about every household, as base64 columns (docs/ISLAND.md, "Everyone,
 from the server").
 
+The same message says where each household's money came from and went since the last one (``flows``). The
+simulator keeps those figures for a single week, so they are added up here every week.
+
 This module only reads the economy. It draws no random numbers.
 """
 
@@ -13,8 +16,8 @@ from __future__ import annotations
 import base64
 import json
 from itertools import chain
-from operator import attrgetter
-from typing import Any, Dict, Mapping, Sequence
+from operator import attrgetter, itemgetter
+from typing import Any, Dict, Mapping, Optional, Sequence
 
 import numpy as np
 
@@ -81,27 +84,99 @@ def people_columns(ids: Sequence[int], lookup: Mapping[int, Any]) -> Dict[str, n
     return everyone
 
 
+# Money in is above 0 and money out below. Together they are the change in savings_held.
+FLOWS = ("paid", "hall", "share", "own", "pool", "once", "shop", "rent", "care", "bank")
+_LEDGER = ("wage", "taxes", "transfers", "stimulus", "dividends", "redistribution", "other", "goods", "rent",
+           "healthcare", "education", "bank")
+_read_ledger = itemgetter(*_LEDGER)
+_GONE = (0.0,) * (len(_LEDGER) + 2)
+SEVERAL = -1
+
+
+class HouseholdFlows:
+    """Every household's money in and out, in $, since the last ``PEOPLE`` message that was sent.
+
+    ``add`` takes in one finished week and has to be called for each. ``clear`` starts the next stretch, so a
+    message that could not be sent leaves its weeks to the next one.
+    """
+
+    def __init__(self, ids: Sequence[int], households: Sequence[Any]):
+        self.ids = ids
+        self.since = 0  # the last tick that is not in the totals
+        self._totals = np.zeros((len(FLOWS), len(ids)))
+        self._payer = np.zeros(len(ids), dtype=np.int64)
+        self._deposits = np.array([h.bank_deposit for h in households], dtype=np.float64)
+
+    def add(self, economy: Any) -> None:
+        lookup = economy.household_lookup
+        people = [lookup.get(household_id) for household_id in self.ids]
+        table = np.array([
+            _GONE if h is None else (*_read_ledger(h.last_tick_ledger), h.last_business_money, h.bank_deposit)
+            for h in people
+        ], dtype=np.float64).reshape(len(people), len(_GONE)).T
+        (wage, taxes, transfers, stimulus, dividends, pool, other, goods, rent, healthcare, education, bank,
+         business, deposits) = table
+        # Money moved into the bank is still saved. Without everyday banking, savings are the cash alone.
+        kept = np.maximum(deposits, 0.0) - np.maximum(self._deposits, 0.0) if everyday_banking() else 0.0
+        self._deposits = deposits
+        self._totals += (wage + taxes, transfers + stimulus, dividends, business, pool, other - business, goods,
+                         rent, healthcare + education, bank + kept)
+        gone = [i for i, h in enumerate(people) if h is None]
+        self._totals[:, gone] = 0.0
+        self._payer[gone] = 0
+        for i in np.flatnonzero(dividends):
+            payer = self._owned_payer(economy, people[i])
+            self._payer[i] = payer if self._payer[i] in (0, payer) else SEVERAL
+
+    @staticmethod
+    def _owned_payer(economy: Any, household: Any) -> int:
+        """The one business of theirs that paid *household* this week, or ``SEVERAL`` for any other case.
+
+        Clinics pay bonuses to staff and the bank pays its owners. Neither is a payout from a shop they own.
+        """
+        bank = economy.bank
+        if len(household.last_dividend_firm_ids) != 1 or (
+            bank is not None and bank.last_tick_owner_payout and household.household_id in bank.owner_household_ids
+        ):
+            return SEVERAL
+        firm = economy.firm_lookup.get(household.last_dividend_firm_ids[0])
+        return firm.firm_id if firm is not None and household.household_id in firm.owners else SEVERAL
+
+    def columns(self) -> Dict[str, np.ndarray]:
+        """Whole dollars for each flow, and ``firm``: the business of theirs that paid all of ``share``, or 0."""
+        whole = np.rint(self._totals).astype("<i4")
+        return {**dict(zip(FLOWS, whole)), "firm": np.maximum(self._payer, 0).astype("<u4")}
+
+    def clear(self, tick: int) -> None:
+        self.since = tick
+        self._totals[:] = 0.0
+        self._payer[:] = 0
+
+
+def _packed(columns: Mapping[str, np.ndarray]) -> Dict[str, str]:
+    return {name: base64.b64encode(values.tobytes()).decode("ascii") for name, values in columns.items()}
+
+
 class PeopleStream:
     """One run's list of households, fixed at SETUP, and the messages about them."""
 
-    def __init__(self, every: int, households: Sequence[Any]):
+    def __init__(self, every: int, households: Sequence[Any], setup_weeks: Optional[int] = None):
         self.every = every
         self.ids = [int(h.household_id) for h in households]
         self.ages = [int(h.age) for h in households]
+        self.setup_weeks = setup_weeks
+        self.flows = HouseholdFlows(self.ids, households)
 
     def setup_payload(self) -> Dict[str, Any]:
         """What SETUP_COMPLETE carries under ``people``."""
-        return {"every": self.every, "ids": self.ids, "ages": self.ages}
+        return {"every": self.every, "ids": self.ids, "ages": self.ages, "setupWeeks": self.setup_weeks}
 
     def due(self, tick: int) -> bool:
         return tick == 1 or tick % self.every == 0
 
     def message(self, tick: int, lookup: Mapping[int, Any]) -> str:
-        """The encoded ``PEOPLE`` message for *tick*."""
-        columns = {
-            name: base64.b64encode(values.tobytes()).decode("ascii")
-            for name, values in people_columns(self.ids, lookup).items()
-        }
-        return json.dumps(
-            {"type": "PEOPLE", "tick": tick, "count": len(self.ids), "columns": columns}, separators=(",", ":")
-        )
+        """The encoded ``PEOPLE`` message for *tick*. Call ``flows.clear(tick)`` once it has gone out."""
+        return json.dumps({
+            "type": "PEOPLE", "tick": tick, "count": len(self.ids), "columns": _packed(people_columns(self.ids, lookup)),
+            "flows": {"from": self.flows.since + 1, "columns": _packed(self.flows.columns())},
+        }, separators=(",", ":"))

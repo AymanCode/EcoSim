@@ -53,6 +53,14 @@ export function peopleOf(tick, n, of = () => ({})) {
 
 export const isReading = tick => tick === 1 || tick % 4 === 0
 
+// Where everyone's money came from and went in the weeks from..tick. `of(i)` gives the amounts that are not 0.
+export const MONEY = ['paid', 'hall', 'share', 'own', 'pool', 'once', 'shop', 'rent', 'care', 'bank']
+export function flowsOf(from, n, of = () => ({})) {
+  const columns = Object.fromEntries([...MONEY, 'firm'].map(key => [key, new (key === 'firm' ? Uint32Array : Int32Array)(n)]))
+  for (let i = 0; i < n; i += 1) for (const [key, value] of Object.entries(of(i))) columns[key][i] = value
+  return { from, columns: Object.fromEntries(Object.entries(columns).map(([key, values]) => [key, pack(values)])) }
+}
+
 // Every message of the weeks from..to, people included.
 export function weeksOf(from, to, n, { frame = () => ({}), person = () => () => ({}) } = {}) {
   const out = []

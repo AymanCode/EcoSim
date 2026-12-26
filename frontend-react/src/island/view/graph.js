@@ -1,5 +1,5 @@
 // The graphs that open with a card. All of them read the same way: years along the bottom, a white line for the moment you are looking at with its date on it, solid before it, faint from there to the newest week, which is the right-hand edge. The big number on the card is the value at the white line, so there is no scale to read.
-import { FIRST, RM, clamp, clock, easeOut, lerp, money, ramp, route, stepF, stepOf, when, yearWeek } from './core.js'
+import { RM, clamp, clock, easeOut, lerp, money, ramp, route, stepF, stepOf, weekAt, when, yearWeek } from './core.js'
 import { GONE, LOOKING, NOT_WORKING, UNABLE } from '../codes.js'
 import { Planet } from './planet.js'
 import { endOf, lastOf, niceTop, readAt, snug as snug_ } from './scale.js'
@@ -14,18 +14,20 @@ const build = () => {
     DARK = '#0f3743',
     FONT = '500 16px "Figtree Variable"',
     BOLD = '600 16px "Figtree Variable"',
-    K0 = Math.ceil(stepF(FIRST)),
-    weekAt = (k) => k * 4 - 1,
     AXIS = 28
+  // Every graph starts at the first week that can be opened. In a town you run that is a reading itself, week 1. A recording starts in week 13,
+  // between the readings of weeks 12 and 16.
+  const firstK = () => Math.ceil(stepF(clock.first)),
+    onReading = () => weekAt(firstK()) === clock.first
   // A recorded town fills the graph from the first week you see. One that is still growing gets a few good lengths, and glides from one to the next.
   const growing = () => !!clock.feed
   const TIME = 620
   function years(g) {
     if (!growing()) {
       g.axis = null
-      return (g.span = Math.max(52, clock.live - FIRST))
+      return (g.span = Math.max(52, clock.live - clock.first))
     }
-    const end = endOf(clock.live, clock.last, clock.feed.every((z) => z.done && z.live <= clock.live)),
+    const end = endOf(clock.live, clock.last, clock.feed.every((z) => z.done && z.live <= clock.live), clock.first + 2),
       want = { end, year: +(end > 60), five: +(end <= 30) },
       n = performance.now(),
       A = g.axis
@@ -35,11 +37,11 @@ const build = () => {
       e = RM ? 1 : easeOut(clamp((n - Z.at) / TIME, 0, 1))
     Z.now = e < 1 ? Object.fromEntries(Object.keys(want).map((k) => [k, lerp(Z.from[k], Z.to[k], e)])) : Z.to
     if (e < 1) still_ = n + 60
-    return (g.span = Z.now.end - 1 - FIRST)
+    return (g.span = Z.now.end - 1 - clock.first)
   }
   const span = (g) => g.span || years(g)
-  const xOf = (g, t) => g.x0 + clamp((t - FIRST) / span(g), 0, 1) * (g.x1 - g.x0),
-    tOf = (g, x) => FIRST + clamp((x - g.x0) / (g.x1 - g.x0), 0, 1) * span(g)
+  const xOf = (g, t) => g.x0 + clamp((t - clock.first) / span(g), 0, 1) * (g.x1 - g.x0),
+    tOf = (g, x) => clock.first + clamp((x - g.x0) / (g.x1 - g.x0), 0, 1) * span(g)
   const text = (c, s, x, y, col = SOFT, font = FONT, align = 'left') => {
       c.font = font
       c.textAlign = align
@@ -89,7 +91,7 @@ const build = () => {
   const staffPoints = (g, series, a, b, Y) => {
     const P = []
     const end = lastOf(series, upto(b))
-    for (let k = Math.max(a, stepOf(FIRST)); k <= end; k++)
+    for (let k = Math.max(a, stepOf(clock.first)); k <= end; k++)
       P.push([xOf(g, weekAt(k)), Y(series[k])])
     const right = xOf(g, Math.min(clock.live, weekAt(b + 1)))
     if (P.length && right > P.at(-1)[0]) P.push([right, P.at(-1)[1]])
@@ -97,9 +99,12 @@ const build = () => {
   }
   const points = (g, series, a, b, Y) => {
     const P = [],
-      e = lastOf(series, upto(b))
-    if (clock.live <= FIRST) return P
-    if (a <= K0) P.push([g.x0, Y(at(series, FIRST))])
+      e = lastOf(series, upto(b)),
+      K0 = firstK()
+    if (!onReading()) {
+      if (clock.live <= clock.first) return P
+      if (a <= K0) P.push([g.x0, Y(at(series, clock.first))])
+    }
     for (let k = Math.max(a, K0); k <= e; k++) P.push([xOf(g, weekAt(k)), Y(series[k])])
     if (e < b && a <= e && clock.live > weekAt(e) + 0.1) P.push([xOf(g, clock.live), Y(at(series, clock.live))])
     else if (e === b && b < series.length - 1 && P.length && clock.live < weekAt(b + 1))
@@ -165,11 +170,12 @@ const build = () => {
       c.fillStyle = `rgba(255,255,255,${0.055 * show})`
       c.fillRect(xOf(g, a), 0, xOf(g, b) - xOf(g, a), y1)
     }
+    const near = clock.first ? 15 : 5 // the first week with a number under it
     if (year < 1)
-      for (let q = 15; q <= Math.min(60, end); q += 5) {
+      for (let q = clock.first ? 15 : 0; q <= Math.min(60, end); q += 5) {
         const ten = q % 10 === 0
         if (ten && q % 20 === 0) band(q - 1, q + 9, 1 - year)
-        word(q === (five > 0.5 ? 15 : 20) ? `week ${q}` : `${q}`, xOf(g, q - 1), (1 - year) * (ten ? 1 : five))
+        if (q) word(q === (five > 0.5 ? near : near + 5) ? `week ${q}` : `${q}`, xOf(g, q - 1), (1 - year) * (ten ? 1 : five))
       }
     if (year > 0)
       for (let y = 0; y * 52 < end; y++) {
@@ -180,10 +186,9 @@ const build = () => {
         if (s) word(s, (a + b) / 2, year)
       }
   }
-  // the simulator needs a few weeks to set a town up. Until then a graph says when its line begins
+  // Beside a recording, a town that has not come as far as its first week has no line yet. The graph says when it begins
   function early(g, y) {
-    if (clock.live > FIRST) return
-    const s = `The line starts in week ${FIRST + 1}`
+    const s = `The line starts in week ${clock.first + 1}`
     text(g.c, s, (g.x0 + g.x1) / 2, y, INK, FONT, 'center')
   }
   // the moment you are looking at
@@ -199,7 +204,7 @@ const build = () => {
   function edge(g, y1, ty) {
     const c = g.c,
       x = xOf(g, clock.live)
-    if (clock.live <= FIRST) return early(g, Math.min(ty, y1 / 2 + 5)) // on a person's four rows, inside the first one
+    if (clock.first && clock.live <= clock.first) return early(g, Math.min(ty, y1 / 2 + 5)) // on a person's four rows, inside the first one
     if (g.x1 - x < 12) return
     c.fillStyle = 'rgba(253,248,234,.7)'
     for (let y = 1; y < y1 - 2; y += 7) c.fillRect(x - 0.75, y, 1.5, 3.5)
@@ -234,7 +239,7 @@ const build = () => {
       c.clip(F)
       c.globalAlpha = 1
       c.fillStyle = `rgba(15,55,67,${0.1 * (g.axis ? g.axis.now.year : 1)})`
-      for (let y = 1; y * 52 < FIRST + g.span + 1; y += 2) c.fillRect(xOf(g, y * 52), y0, xOf(g, y * 52 + 52) - xOf(g, y * 52), y1 - y0)
+      for (let y = 1; y * 52 < clock.first + g.span + 1; y += 2) c.fillRect(xOf(g, y * 52), y0, xOf(g, y * 52 + 52) - xOf(g, y * 52), y1 - y0)
     }
     c.restore()
     c.save()
@@ -247,9 +252,9 @@ const build = () => {
   }
   // the highest point that is on the graph: its week and its value
   const top_ = (s, a, b, stepped = false) => {
-    let t = Math.max(FIRST, weekAt(a)),
+    let t = Math.max(clock.first, weekAt(a)),
       v = t > clock.live || (stepped && stepOf(t) > b) ? 0 : stepped ? held(s, t) : at(s, t)
-    for (let k = Math.max(a, K0); k <= upto(b); k++)
+    for (let k = Math.max(a, firstK()); k <= upto(b); k++)
       if (s[k] > v) {
         v = s[k]
         t = weekAt(k)
@@ -367,7 +372,7 @@ const build = () => {
         hx = xOf(g, ht),
         hy = Y(hv_ * up),
         z = upto(b),
-        flat = z - a > 12 && Math.min(...series.slice(Math.max(a, o.stepped ? stepOf(FIRST) : K0), z + 1)) === hv_,
+        flat = z - a > 12 && Math.min(...series.slice(Math.max(a, o.stepped ? stepOf(clock.first) : firstK()), z + 1)) === hv_,
         [s, x] = pin(c, [`${flat ? 'always' : 'most'} ${n}`, n], hx, nx, g.x1)
       disc(c, hx, hy, 5.2, DARK)
       disc(c, hx, hy, 3.4, INK)
@@ -435,7 +440,10 @@ const build = () => {
   function person(g, h, id, t, small) {
     const c = g.c,
       R = ROWS(small),
-      tp = app.temp || TEMP
+      tp = app.temp || TEMP,
+      K0 = firstK(),
+      // where a stretch of the same state may begin: the reading before the left edge, if there is one
+      from = Math.max(0, K0 - 1)
     g.x0 = 0
     g.x1 = g.w - 2
     years(g)
@@ -453,6 +461,8 @@ const build = () => {
         const P = points(g, s, 0, s.length - 1, (v) => y1 - 1 - clamp(v / top, 0, 1) * (y1 - y0 - 3)),
           L = curve(P),
           F = new Path2D(L)
+        // one reading is a dot: there is no line to draw yet
+        if (P.length === 1) notes.push(() => dot(P[0][0], P[0][1]))
         if (P.length < 2) return
         F.lineTo(P.at(-1)[0], y1)
         F.lineTo(0, y1)
@@ -460,6 +470,11 @@ const build = () => {
         past(g, t, y1, (so) => paint(L, F, so))
       },
       notes = [],
+      // the first reading stands on the edge of the picture, so its dot steps in to be seen whole
+      dot = (x, y) => {
+        disc(c, Math.max(5, x), y, 4.6, DARK)
+        disc(c, Math.max(5, x), y, 3, INK)
+      },
       K = upto(h.c.length - 1),
       J = h.J,
       he = h.he,
@@ -469,7 +484,7 @@ const build = () => {
     // the state in words, written on the stretch of years it lasted: inside the shape where that is tall enough, just over it where it is not
     const say_ = (s, y0, y1, word) => {
       const R_ = []
-      for (let i = K0 - 1; i <= K; i++) {
+      for (let i = from; i <= K; i++) {
         const w = word(i),
           l = R_.at(-1)
         if (l && l.w === w) l.b = i + 1
@@ -504,7 +519,7 @@ const build = () => {
       let hi = K0
       for (let i = K0; i <= K; i++) if (s[i] > s[hi]) hi = i
       const most = K < K0 ? 0 : s[hi],
-        tall_ = Math.max(100, growing() ? niceTop(Math.max(most, clock.live > FIRST ? at(s, clock.live) : 0)) : most),
+        tall_ = Math.max(100, growing() ? niceTop(Math.max(most, clock.live > clock.first ? at(s, clock.live) : 0)) : most),
         top = 1 / height(g, tall_, growing() && g.top != null),
         y0 = y + 17
       area(s, top, y0, y1, (L, F, so) => shape(g, L, F, '#ffc05e', so, y0, y1))
@@ -514,8 +529,7 @@ const build = () => {
           n = money(s[hi]),
           hy = y1 - 1 - (s[hi] / top) * (y1 - y0 - 3)
         notes.push(() => {
-          disc(c, x, hy, 4.6, DARK)
-          disc(c, x, hy, 3, INK)
+          dot(x, hy)
           const [v, vx] = pin(c, [`most ${n}`, n], x, nx, g.w)
           text(c, v, vx, hy - 7, INK, BOLD)
         })
@@ -561,7 +575,7 @@ const build = () => {
     {
       const y1 = y + R[3],
         B = []
-      for (let i = K0 - 1; i <= K; i++) {
+      for (let i = from; i <= K; i++) {
         const j = J[i],
           kind = j < NOT_WORKING ? 'w' + j : j === LOOKING ? 'l' : j === UNABLE ? 'ill' : 'gone',
           l = B.at(-1)
@@ -713,7 +727,7 @@ const build = () => {
       c.stroke()
       c.globalAlpha = 1
     })
-    const q = yearWeek(Math.max(0, k0 * 4 - 1))
+    const q = yearWeek(weekAt(k0))
     text(c, `Year ${q.y}, week ${q.w}`, x0 - 7 - wide_(c, '$88', FONT), H + 17, SOFT)
     return rows
   }
@@ -726,7 +740,7 @@ const build = () => {
     for (const [k, v] of [
       ['role', 'slider'],
       ['aria-label', label],
-      ['aria-valuemin', FIRST],
+      ['aria-valuemin', Math.floor(Math.min(clock.first, clock.live))],
       ['aria-valuemax', Math.floor(clock.live)],
     ])
       cv_.setAttribute(k, v)
@@ -758,7 +772,7 @@ const build = () => {
       }
     }
     cv_.onkeydown = (e) => {
-      const d = { ArrowLeft: -4, ArrowRight: 4, Home: -999, End: 999 }[e.key]
+      const d = { ArrowLeft: -4, ArrowRight: 4, ArrowDown: -1, ArrowUp: 1, PageDown: -52, PageUp: 52, Home: -Infinity, End: Infinity }[e.key]
       if (d) {
         e.preventDefault()
         clock.set(clock.t + d, true)

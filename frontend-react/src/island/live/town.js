@@ -21,9 +21,13 @@ const WEEKLY = [
 // Read from the people, with the decimals each is kept to.
 const FROM_PEOPLE = { out: 1, work: 1, ill: 1, late: 1, mid: 0, lo: 0, hi: 0, top: 1, bot: 1 }
 const HALL = ['inc', 'sup', 'hired', 'laid', 'out', 'no', 'seen', 'bad', 'debt']
+// The town hall's own crew, and what the server calls each number.
+const CREW = { moved: 'moved', wagesPaid: 'paid', crewCash: 'left', crewStaff: 'staff' }
 const STATE = { struggling: 's', growing: 'g' }
 const FIRM_ROWS = ['st', 'cash', 'rv', 'pr', 'pf']
 const SHORT = 90
+// Room for where everyone's money came from: 57 readings of 10,000 households, more than ten years of 1,000.
+const FLOWS_ROOM = 24 * 2 ** 20
 
 const round = (value, places = 0) => {
   if (typeof value !== 'number' || !Number.isFinite(value)) return null
@@ -47,7 +51,7 @@ function shorten(text) {
 
 // `people` is SETUP_COMPLETE's, and may come later through ingest(). `createLandPlan` and `form` (the outline of
 // the island) are optional: without them the town has no sites.
-export function createLiveTown({ id, name, rule = '', setup, people, form = 'home', createLandPlan }) {
+export function createLiveTown({ id, name, rule = '', setup, people, form = 'home', createLandPlan, flowsRoom = FLOWS_ROOM }) {
   const horizon = setup.horizon_ticks
   const town = {
     id, name, rule, form,
@@ -59,13 +63,16 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
     live: -1,
     k: -1,
     done: false,
+    setupWeeks: null, // how many weeks it spends setting up, if the server says
     pol: { ...DEFAULT_POLICY, ...setup.initial_policy },
     pt: [],
     w: Object.fromEntries([...WEEKLY, ...Object.keys(FROM_PEOPLE)].map(key => [key, []])),
-    g: Object.fromEntries(HALL.map(key => [key, []])),
+    g: Object.fromEntries([...HALL, ...Object.keys(CREW)].map(key => [key, []])),
     firms: [], ev: [], loan: [], shock: [], ai: [],
     hh: [],
     folk: { ids: [], ages: [] },
+    // Reading -> what people.js read of everyone's money. `dropped` is the newest reading let go to save room.
+    flows: { by: new Map(), dropped: -1 },
     sites: {},
   }
   town.pt.push([1, { ...town.pol }])
@@ -83,6 +90,8 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
   let written = -1 // the newest reading in the arrays; town.k follows once its land is ready
   let last = null // the people figures of the newest reading, not rounded
   let lastDecision = null
+  let flowBytes = 0
+  let tellsCrew = false // the server says when there is a crew, so a week without one is a real none
 
   // Shops far apart in the server's numbering can get the same name; the later one is told apart by a number.
   function firmName(firm) {
@@ -104,6 +113,8 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
       throw new Error(`The server named ${everyone.ids.length} people and ${everyone.ages.length} ages, expected ${town.n}`)
     }
     started = true
+    if (Number.isInteger(everyone.setupWeeks) && everyone.setupWeeks > 0) town.setupWeeks = everyone.setupWeeks
+    tellsCrew = everyone.setupWeeks !== undefined // servers that send this also send curated.publicWorks
     const { folk } = town
     const seen = countNames(everyone.ids)
     for (let i = 0; i < town.n; i += 1) {
@@ -170,6 +181,12 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
     g.seen[at] = counts.careCompleted ?? 0
     g.bad[at] = counts.loanDefaults ?? 0
     g.debt[at] = whole(govDebt * 1e6) // the frame sends millions
+    const crew = curated.publicWorks
+    for (const [key, sent] of Object.entries(CREW)) {
+      if (crew && !tellsCrew) g[key].fill(0, 0, at)
+      g[key][at] = crew ? round(crew[sent], 2) : tellsCrew ? 0 : null
+    }
+    if (crew) tellsCrew = true
   }
 
   function addEvents(frame) {
@@ -306,6 +323,21 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
     }
   }
 
+  // The oldest go first when the room is full, so a long run cannot fill the browser.
+  function keepFlows(k, flows) {
+    if (!flows) return
+    const { by } = town.flows
+    const sizeOf = one => Object.values(one).reduce((sum, column) => sum + (column.byteLength ?? 0), 0)
+    by.set(k, flows)
+    flowBytes += sizeOf(flows)
+    for (const [old, one] of by) {
+      if (flowBytes <= flowsRoom || old === k) break
+      flowBytes -= sizeOf(one)
+      by.delete(old)
+      town.flows.dropped = old
+    }
+  }
+
   function addReading({ tick, rows, jobless }, people) {
     const k = stepOfTick(tick)
     if (k !== written + 1) throw new Error(`Week ${tick} is reading ${k}, expected ${written + 1}`)
@@ -320,6 +352,7 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
       }
     }
     addShops(k, rows)
+    keepFlows(k, people.flows)
     const now = addPeople(k, people, jobless)
     const before = last ?? now
     const from = k === 0 ? 1 : tickOfStep(k - 1)

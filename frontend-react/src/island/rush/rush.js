@@ -1,5 +1,5 @@
 import { $, clock, count, el, esc, go, ICON, kOf, P, root, route, ruleNow, wk } from '../view/core.js'
-import { cv, dig, dock, hits, openFrom, say, sel, sheet, shows, shut, start, swap } from '../view/kit.js'
+import { cv, dig, dock, drawLoss, hits, leadingLoss, loss, openFrom, say, sel, sheet, shows, shut, start, swap } from '../view/kit.js'
 import { GONE } from '../codes.js'
 import { frame, on, watchSize } from '../view/lease.js'
 import { player } from '../view/player.js'
@@ -130,6 +130,7 @@ export function bootRush(ready) {
   }
   function select() {
     jobless.hidden = !!sel
+    drawLoss()
     if (meet) meet.hidden = !!sel
     report.setAttribute('aria-expanded', !!sel?.town)
     if (sel?.town) clock.on = false
@@ -180,7 +181,7 @@ export function bootRush(ready) {
         $('#begin').onclick = () => player.setup()
       } else if (route.v === 'place') {
         corner.innerHTML = '<button class="hall-link">Town hall</button>'
-        corner.prepend(jobless)
+        corner.prepend(loss, jobless)
         $('.hall-link').onclick = () => dig({ id: route.a, hall: 1 })
       } else if (route.v === 'compare' && T(ids[0]).matchedRun && T(ids[0]).matchedRun === T(ids[1]).matchedRun) {
         // Each small map is one button that enters the town. Stay in Compare
@@ -233,6 +234,7 @@ export function bootRush(ready) {
       }
       return number(count(id, t, 'w')) + ' in work · Mood ' + Math.round(wk(id, 'mood', t)) + '/100'
     },
+    loss: () => (route.v === 'place' && !sel ? leadingLoss(route.a) : null),
     say(t) {
       if (route.v !== 'place') return ''
       const looking = number(count(route.a, t, 'l'))

@@ -10,11 +10,11 @@
 .island.rush #back {
   margin-block: 0;
 }
-.island.rush .jobless-link {
+.island.rush #corner > :is([data-jobless], [data-loss]) {
   display: none;
 }
 @media (min-width: 900px) {
-  .island.rush .jobless-link:not([hidden]) {
+  .island.rush #corner > :is([data-jobless], [data-loss]):not([hidden]) {
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -25,16 +25,22 @@
     border-radius: 8px;
     background: var(--fill);
     font-size: 17px;
+    white-space: nowrap;
   }
-  .island.rush .jobless-link b {
+  .island.rush #corner > :is([data-jobless], [data-loss]) b {
     color: var(--acc);
     font-variant-numeric: tabular-nums;
   }
-  .island.rush .jobless-link svg {
+  .island.rush #corner > [data-loss] b svg {
+    width: 0.9em;
+    height: 0.9em;
+    vertical-align: -0.08em;
+  }
+  .island.rush #corner > [data-jobless] svg {
     width: 16px;
     transform: rotate(180deg);
   }
-  .island.rush .jobless-link:is(:hover, :focus-visible) {
+  .island.rush #corner > :is([data-jobless], [data-loss]):is(:hover, :focus-visible) {
     background: var(--line);
   }
 }
