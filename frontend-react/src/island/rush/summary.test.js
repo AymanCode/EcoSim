@@ -57,6 +57,27 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+it('opens the list of people looking for work from the displayed week, separately from Town trends', () => {
+  clock.set(15, true)
+  paint()
+  const button = $('#corner [data-jobless]')
+  expect(button).toHaveAccessibleName('440 want a job')
+  expect(report()).toHaveAccessibleDescription('560 in work out of 1,000')
+  button.focus()
+  button.click()
+  paint()
+  expect($('#sheet.on h2')).toHaveTextContent('Waiting for work')
+  expect($('#sheet .cut b')).toHaveTextContent('440')
+  expect($('#sheet .crew button')).toHaveTextContent('Ravi N.')
+  $('#sheet .x').click()
+  paint()
+  expect(button).toHaveFocus()
+  clock.set(12, true)
+  paint()
+  expect(button).toHaveAccessibleName(`${count('halden', 12, 'l')} want a job`)
+  expect(button).toHaveFocus()
+})
+
 it('opens the six town graphs separately from Follow, then returns to the scrubbed week and button', () => {
   const button = report()
   expect(button).toHaveTextContent('Town trends')
