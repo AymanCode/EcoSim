@@ -27,6 +27,7 @@ import { GONE, LOOKING, NOT_WORKING, UNABLE } from '../codes.js'
 import { browseCard, rememberCardFocus } from './browse.js'
 import { comparison, joblessRule, lastEmployer, matchedResident } from './resident.js'
 import { waitingLoss } from './staffing.js'
+import { moneyCard } from './moneyCard.js'
 import { Graph } from './graph.js'
 import {
   HEALTH,
@@ -187,7 +188,9 @@ const build = () => {
       cv_ = $('.his', sheet),
       g = fit(cv_),
       tick = reel(),
-      bi = $('.in', sheet)
+      bi = $('.in', sheet),
+      gain = moneyCard(sel, (f, link) => dig({ id, f }, link))
+    $('.life', sheet).after(gain.node)
     Graph.hands(cv_, g, `${h.name}, week by week`)
     employer.onclick = () => {
       const k = stepOf(clock.t), f = shopOf(h, k)
@@ -214,6 +217,7 @@ const build = () => {
       tick()
       browse()
       const now2 = stamp(id, now_)
+      gain.update(town, h, Math.min(k, town.k), version(id))
       if (seen_ !== now2) {
         seen_ = now2
         const f = !left && shopOf(h, k)

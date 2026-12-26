@@ -117,6 +117,7 @@ town = {
   loan: [[tick, firmId, amount]], shock: [[tick, text, size]],
   ai: [{ t, s, why, ok, ch: [[lever, before, after]], short, mine }],
   hh: [person], folk, sites,
+  flows,                     // where everyone's money came from, live towns only, see below
 }
 ```
 
@@ -142,6 +143,16 @@ A firm is only ever added at the end of the list, because people point at it by 
 | `R` | Uint16 | Weekly rent in whole dollars at each live reading |
 | `ids`, `ages` | arrays of `n` | Household number, age |
 | `rent` | array of `n` | Recorded towns' fixed weekly rent per household |
+
+`flows` is `{ by, dropped }`. `by` maps a reading to `{ from, to }` and one typed array for each kind of money in
+`PEOPLE.flows`. A town keeps the newest 24 MB of them, which is 57 readings of 10,000 households, and `dropped` is the
+newest reading it let go. They live in memory only.
+
+A resident's card uses them to say why savings changed between two readings (`view/money.js`): the change, the weeks and
+the largest source or cost, then every kind of money one tap away. The lines add up to the change. "Everything else"
+appears only when they differ by more than rounding explains. The card uses the newest reading at or before the week on
+screen and gives its weeks. It keeps apart what was never recorded, what was let go to save room, and weeks when nothing
+came in or went out. Recorded towns show the change alone.
 
 The home card uses the selected reading for live rent, including after a run is extended.
 Live household values such as savings and mood interpolate from the week 1 reading to the week 4 reading, then between readings four weeks apart.
