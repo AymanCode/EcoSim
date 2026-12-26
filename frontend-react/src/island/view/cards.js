@@ -332,6 +332,7 @@ const build = () => {
     const employees = (k) => trace ? staff(f, k) : many_(id, staff(f, k))
     V.staff = {
       n: 'Staff',
+      stepped: true,
       s: series(id, employees)(),
       unit: count_,
       big: (k) => count_(employees(k)),
@@ -462,6 +463,7 @@ const build = () => {
       )
       const browse = browseCard(sel, selectCard)
       switch_(null, (v) => {
+        if (v === 'staff' || pick_() === 'staff') cv_.w_ = null
         if (visit.staff) visit.tab = v
         else view_ = v
       })

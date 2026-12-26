@@ -52,11 +52,18 @@ const build = () => {
       return c.measureText(s).width
     }
   // a smooth line that still passes through every reading and never swings past one
-  function curve(P) {
+  function curve(P, stepped = false) {
     const n = P.length,
       p = new Path2D()
     if (!n) return p
     p.moveTo(...P[0])
+    if (stepped) {
+      for (let i = 1; i < n; i++) {
+        p.lineTo(P[i][0], P[i - 1][1])
+        p.lineTo(...P[i])
+      }
+      return p
+    }
     if (n < 3) {
       for (const q of P) p.lineTo(...q)
       return p
@@ -74,8 +81,20 @@ const build = () => {
     return p
   }
   const at = (s, t) => readAt(s, stepF(t))
+  const held = (s, t) => readAt(s, stepOf(t))
   // the last reading the run has reached, never later than b
   const upto = (b) => Math.min(b, Math.floor(stepF(clock.live)))
+  // Staff stays at the last count until another reading arrives. The left edge
+  // can fall between readings, as it does in week 13 with the week 12 count.
+  const staffPoints = (g, series, a, b, Y) => {
+    const P = []
+    const end = lastOf(series, upto(b))
+    for (let k = Math.max(a, stepOf(FIRST)); k <= end; k++)
+      P.push([xOf(g, weekAt(k)), Y(series[k])])
+    const right = xOf(g, Math.min(clock.live, weekAt(b + 1)))
+    if (P.length && right > P.at(-1)[0]) P.push([right, P.at(-1)[1]])
+    return P
+  }
   const points = (g, series, a, b, Y) => {
     const P = [],
       e = lastOf(series, upto(b))
@@ -227,9 +246,9 @@ const build = () => {
     c.restore()
   }
   // the highest point that is on the graph: its week and its value
-  const top_ = (s, a, b) => {
+  const top_ = (s, a, b, stepped = false) => {
     let t = Math.max(FIRST, weekAt(a)),
-      v = t > clock.live ? 0 : at(s, t)
+      v = t > clock.live || (stepped && stepOf(t) > b) ? 0 : stepped ? held(s, t) : at(s, t)
     for (let k = Math.max(a, K0); k <= upto(b); k++)
       if (s[k] > v) {
         v = s[k]
@@ -276,9 +295,10 @@ const build = () => {
       H = g.h - AXIS,
       a = Math.max(0, o.from ?? 0),
       b = Math.min(series.length - 1, o.to ?? series.length - 1),
-      [ht, hv_] = top_(series, a, b),
+      read = o.stepped ? held : at,
+      [ht, hv_] = top_(series, a, b, o.stepped),
       // a growing line may still be on its way up to its next reading
-      tip = growing() && weekAt(a) <= clock.live && b >= stepOf(clock.live) ? at(series, clock.live) : 0,
+      tip = growing() && weekAt(a) <= clock.live && b >= stepOf(clock.live) ? read(series, clock.live) : 0,
       hi = Math.max(hv_, tip, ...[o.others, beside(g, o)].map((z) => (z ? top_(z, a, b)[1] : 0))),
       top = o.full || snug(hi)
     c.clearRect(0, 0, g.w, g.h)
@@ -307,9 +327,9 @@ const build = () => {
     c.fillStyle = 'rgba(207,227,223,.75)'
     c.fillRect(0, H - 1, g.x1, 1.5)
     edge(g, H, H - 12)
-    const P = points(g, N, a, b, Y)
+    const P = o.stepped ? staffPoints(g, N, a, b, Y) : points(g, N, a, b, Y)
     if (P.length > 1) {
-      const L = curve(P),
+      const L = curve(P, o.stepped),
         F = new Path2D(L)
       F.lineTo(P.at(-1)[0], H - 1)
       F.lineTo(P[0][0], H - 1)
@@ -347,7 +367,7 @@ const build = () => {
         hx = xOf(g, ht),
         hy = Y(hv_ * up),
         z = upto(b),
-        flat = z - a > 12 && Math.min(...series.slice(Math.max(a, K0), z + 1)) === hv_,
+        flat = z - a > 12 && Math.min(...series.slice(Math.max(a, o.stepped ? stepOf(FIRST) : K0), z + 1)) === hv_,
         [s, x] = pin(c, [`${flat ? 'always' : 'most'} ${n}`, n], hx, nx, g.x1)
       disc(c, hx, hy, 5.2, DARK)
       disc(c, hx, hy, 3.4, INK)
@@ -360,7 +380,7 @@ const build = () => {
       [o.end, 'closed', 1],
     ])
       if (k != null && weekAt(k + (dir > 0)) <= clock.live) {
-        const x = xOf(g, weekAt(k)),
+        const x = xOf(g, weekAt(o.stepped && dir > 0 ? k + 1 : k)),
           w = wide_(c, w_),
           out = (q) => (dir > 0 ? q + 7 : q - 7 - w),
           S = [out(x), out(nx) + dir * 2, ...(nx < x ? [dir > 0 ? x - 7 - w : x + 7] : [])]
@@ -377,28 +397,28 @@ const build = () => {
           text(c, w_, l, H - 12, INK, BOLD)
         }
       }
-    if (t >= weekAt(a) - 4 && t <= weekAt(b) + 1) {
-      const y = Y(at(N, clamp(t, weekAt(a), weekAt(b))))
+    if (o.stepped ? stepOf(t) >= a && stepOf(t) <= b : t >= weekAt(a) - 4 && t <= weekAt(b) + 1) {
+      const y = Y(read(N, clamp(t, weekAt(a), weekAt(b))))
       disc(c, nx, y, 8.5, DARK)
       disc(c, nx, y, 6.5, INK)
       disc(c, nx, y, 4, o.col)
     }
-    if (g.peek != null) peek(g, series, N, a, b, Y, o)
+    if (g.peek != null) peek(g, series, N, a, b, Y, o, read)
   }
   // a mouse can look at any other moment without going there
-  function peek(g, series, N, a, b, Y, o) {
+  function peek(g, series, N, a, b, Y, o, read) {
     const c = g.c,
       x = clamp(g.peek, g.x0, xOf(g, clock.live)),
       t = tOf(g, x),
       q = yearWeek(t),
       k = stepOf(t),
-      s = k < a || k > b ? 'Not open' : o.unit(at(series, t)),
+      s = k < a || k > b ? 'Not open' : o.unit(read(series, t)),
       d = `year ${q.y}, week ${q.w}`
     c.fillStyle = 'rgba(253,248,234,.55)'
     c.fillRect(x - 0.5, 0, 1, g.h - AXIS)
     if (k >= a && k <= b) {
-      disc(c, x, Y(at(N, t)), 5.5, DARK)
-      disc(c, x, Y(at(N, t)), 4, INK)
+      disc(c, x, Y(read(N, t)), 5.5, DARK)
+      disc(c, x, Y(read(N, t)), 4, INK)
     }
     const w1 = wide_(c, s),
       w = w1 + wide_(c, d, FONT) + 25,
