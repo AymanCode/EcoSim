@@ -105,6 +105,7 @@ let open = null
 export function mountIsland(host, { onReady } = {}) {
   open?.()
   clock.reset()
+  const exploration = {}
   let close, first = true
   const dispose = () => {
     if (open !== dispose) return
@@ -132,7 +133,7 @@ export function mountIsland(host, { onReady } = {}) {
     host.append(root)
     setRoot(root)
     setSize(0)
-    bootKit()
+    bootKit(exploration)
     navigation(root, flat, draw)
     const ready = () => {
       if (switching) root.querySelector('.maps [aria-pressed="true"]')?.focus({ preventScroll: true })

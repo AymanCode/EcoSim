@@ -40,6 +40,7 @@ import {
   yearWeek,
 } from './core.js'
 import { Cards } from './cards.js'
+import { explore } from './explore.js'
 import { FID, T, towns } from './towns.js'
 import { GONE, UNABLE, tickOfStep } from '../codes.js'
 import { Person } from '../live/person.js'
@@ -53,6 +54,7 @@ const page_ =
   () => `<canvas id="cv"></canvas><div id="labels"></div><header><button id="back" aria-label="Back" hidden>${ICON.back}</button><h1 id="h1"></h1><div id="corner"></div></header>
 <div id="dock"><div id="say"><p></p><button id="more" hidden><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button></div><div id="key"></div><div id="ask" hidden></div><div id="tb"></div><nav aria-label="Main"><a href="#places">Places</a><a href="#compare">Compare</a><a href="#leaders">Leaders</a></nav></div><aside id="sheet"></aside><div id="pick" role="dialog" aria-label="Choose a place"></div>`
 export let cv, labels, dock, sheet, say, ask
+let guide
 const TRADE = {
     f: ['Food', '#ef6f5c'],
     s: ['Services', '#5fa9e6'],
@@ -138,7 +140,9 @@ export function shut() {
   trail.length = 0
   if (was && ran) clock.on = true
   ran = false
-  app.unselect?.()
+  const trigger = opener
+  opener = null
+  app.unselect?.(trigger)
   if (route.v === 'leaders' && route.a) {
     if (was) return Lead.draw()
     sheet.classList.remove('on')
@@ -147,6 +151,9 @@ export function shut() {
   }
   sheet.classList.remove('on')
   dock.classList.remove('side')
+  if (trigger) frame(() => {
+    if (!isOn()) trigger.focus({ preventScroll: true })
+  })
 }
 export const head = (a, b) =>
   `<div class="shead">${trail.length ? `<button class="b" aria-label="Back to the last card">${ICON.back}</button>` : ''}<h2>${a}<small>${b}</small></h2><button class="x" aria-label="Close">${ICON.x}</button></div>`
@@ -275,6 +282,14 @@ export const story = (h, id, t) => {
 // Cards remember where you came from: back steps to the previous one with its own view, close goes all the way out.
 const trail = []
 let ran = false
+let opener = null
+export function openFrom(button, open) {
+  open()
+  if (!isOn()) return
+  opener = button
+  sheet.scrollTop = 0
+  $('.shead .x', sheet).focus({ preventScroll: true })
+}
 const card = () => sel && Cards.open(sel)
 export function dig(z) {
   // the weeks that have arrived run ahead of the one on screen: a shop from a later week has nothing to show yet
@@ -528,6 +543,7 @@ export function relabel() {
     const n = el(l.go ? 'button' : 'div', l.cls || '', l.html)
     n.style.cssText = `left:${l.x}px;top:${l.y}px;width:${l.w}px;${l.h ? `height:${l.h}px;` : ''}${l.css || ''}`
     if (l.go) n.onclick = l.go
+    if (l.town) n.dataset.town = l.town
     if (l.hit) n.dataset.hit = l.hit
     if (l.aria) n.setAttribute('aria-label', l.aria)
     labels.append(n)
@@ -553,6 +569,7 @@ export function words(force) {
   if (!force && key === _w) return
   _w = key
   const t = clock.t
+  guide.update()
   $$('[data-n]', labels).forEach((n) => {
     const [k, id] = n.dataset.n.split(':')
     if (k === 'share') return app.share(n, id)
@@ -589,6 +606,7 @@ export const swap = (i) => ({
 
 function view() {
   const v = route.v
+  opener = null
   settle(labels)
   sel = null
   upd = null
@@ -610,6 +628,7 @@ function view() {
   drawAsk()
   if (v === 'leaders' && route.a) Lead.open()
   app.view?.()
+  guide.view()
   app.corner && ($('#corner').innerHTML = app.corner(clock.t) || '')
   relabel()
   mark()
@@ -840,7 +859,7 @@ export const page = {
   },
 }
 // Puts the page in place and starts from nothing.
-export function bootKit() {
+export function bootKit(exploration = {}) {
   root.insertAdjacentHTML('afterbegin', page_())
   cv = $('#cv')
   labels = $('#labels')
@@ -848,9 +867,10 @@ export function bootKit() {
   sheet = $('#sheet')
   say = $('#say p')
   ask = $('#ask')
+  guide = explore(exploration)
   G = fit(cv)
   wide = innerWidth >= 900
-  app = sel = upd = tb = grab = _w = null
+  app = sel = upd = tb = grab = _w = opener = null
   head_ = ''
   if (!clock.ids.length) pair = ['halden', 'verity']
   q = ''

@@ -102,7 +102,7 @@ export function bootRush(ready) {
   const report = el(
     'button',
     'town-summary',
-    `<span id="work-count"></span>
+    `<span id="work-count"></span><span class="trends">Town trends</span>
      <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M3 20h18M6 15V9m6 6V4m6 11v-4"/></svg>`,
   )
   report.type = 'button'
@@ -185,6 +185,7 @@ export function bootRush(ready) {
           w,
           h,
           cls: 'map-link',
+          town: id,
           html: '<strong><b>' + name + '</b>' + detail + '</strong>',
           go: () => go(lead ? 'leaders-' + id.slice(2) : id),
           aria: (lead ? 'Read decisions for ' : 'Explore ') + P(id).name,
@@ -226,11 +227,11 @@ export function bootRush(ready) {
     },
     at: pick,
     select,
-    unselect() {
+    unselect(trigger) {
       if (report.getAttribute('aria-expanded') === 'true') {
         // Keep the week just inspected, even if playback was running before opening the card.
         clock.on = false
-        if (sheet.contains(document.activeElement)) frame(() => report.focus({ preventScroll: true }))
+        if (!trigger && sheet.contains(document.activeElement)) frame(() => report.focus({ preventScroll: true }))
       }
       select()
     },

@@ -101,6 +101,30 @@ afterEach(() => {
 })
 
 describe('cards of a growing town', () => {
+  it('follows the resident to a shop only while it trades at the displayed reading', async () => {
+    await weeks(20)
+    const action = document.querySelector('#explore-action')
+    const lookAt = (t) => {
+      X.clock.t = t
+      X.kit.words(true)
+    }
+    lookAt(7)
+    expect(action).toHaveAccessibleDescription('$36 weekly pay')
+    document.querySelector('[aria-label="Next stop"]').click()
+    expect(action).toHaveAccessibleName('Visit ' + town.firms[1].n)
+    expect(action).toHaveAccessibleDescription('$90 in sales')
+    for (const t of [6, 19]) {
+      lookAt(t)
+      expect(action).toHaveAccessibleName('Visit ' + town.firms[0].n)
+      expect(action).toHaveAccessibleDescription('$200 in sales')
+      lookAt(7)
+      expect(action).toHaveAccessibleName('Visit ' + town.firms[1].n)
+    }
+    action.click()
+    expect(X.kit.sel.f).toBe(town.firms[1])
+    expect(text()).toContain(town.firms[1].n)
+  })
+
   it('shows rent from the selected reading after later weeks arrive and after extension', async () => {
     await weeks(8)
     X.Isle.isl.mine = { n: N, folk: [{ home: 1, i: 4, h: town.hh[4] }] }

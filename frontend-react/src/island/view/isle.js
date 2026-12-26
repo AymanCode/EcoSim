@@ -10,6 +10,7 @@ import {
   count,
   decisionsOf,
   easeOut,
+  el,
   esc,
   folkOf,
   go,
@@ -47,6 +48,7 @@ import {
   householdValue,
   hp,
   labels,
+  openFrom,
   lensSay,
   low,
   mHi,
@@ -2835,6 +2837,7 @@ export function bootIsle(onReady) {
               w: W,
               h: wide ? r * 1.62 + 66 : H - 4,
               cls: 'isl',
+              town: l.id,
               hit: v === 'places' ? 'place' : 'leader',
               css: 'text-align:left;display:flex;flex-direction:column;justify-content:flex-start',
               html: `<b${l.own ? ' class="own"' : ''}>${esc(l.name)}</b>` +
@@ -3060,7 +3063,9 @@ export function bootIsle(onReady) {
         }[q] || ''
       )
     },
-    more: () => (route.v === 'place' && !sel ? ['How the town is doing', () => dig({ town: 1, id: route.a })] : null),
+    more: () => route.v === 'place' && !sel
+      ? ['How the town is doing', () => openFrom($('#more'), () => dig({ town: 1, id: route.a }))]
+      : null,
     view() {
       page.q = 'all'
       drawAsk()
@@ -3401,6 +3406,7 @@ export function bootIsle(onReady) {
     true,
   )
   const dock = $('#dock')
+  $('#more').prepend(el('span', 'trends', 'Town trends'))
   watchSize(dock, () => player.dock(dock.offsetHeight))
   Isle = {
     isl,

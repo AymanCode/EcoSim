@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { NOT_WORKING } from '../codes.js'
 import { bootCards } from '../view/cards.js'
-import { $, $$, avg, clock, count, setRoot } from '../view/core.js'
+import { $, $$, avg, clock, count, kOf, money, setRoot } from '../view/core.js'
 import { bootFolk } from '../view/folk.js'
 import { bootGraph } from '../view/graph.js'
 import { bootHall } from '../view/hall.js'
@@ -59,6 +59,7 @@ afterEach(() => {
 
 it('opens the six town graphs separately from Follow, then returns to the scrubbed week and button', () => {
   const button = report()
+  expect(button).toHaveTextContent('Town trends')
   expect(button).toHaveAccessibleDescription(`${count('halden', clock.t, 'w')} in work out of 1,000`)
   expect($('#more')).not.toHaveAttribute('hidden')
   expect($('.hall-link')).toHaveTextContent('Town hall')
@@ -113,4 +114,42 @@ it('keeps the report available without a commuter', () => {
   report().click()
   expect($('#sheet.on .cmp .me')).toHaveTextContent('Halden')
   expect(eco.trail).toHaveLength(0)
+})
+
+it('opens the resident, trading shop, town rules and matching pay graph from the same week', () => {
+  clock.set(156, true)
+  paint()
+  const action = $('#explore-action')
+  const next = $('[aria-label="Next stop"]')
+  const close = () => {
+    $('#sheet.on .x').click()
+    paint()
+    expect(action).toHaveFocus()
+    expect(clock.t).toBe(156)
+  }
+  action.click()
+  const { h } = eco.sel
+  const k = kOf('halden', clock.t)
+  expect(action).toHaveAccessibleName('Meet ' + h.name)
+  expect(action).toHaveAccessibleDescription(money(h.pay[k]) + ' weekly pay')
+  close()
+  next.click()
+  action.click()
+  const { f } = eco.sel
+  expect(action).toHaveAccessibleName('Visit ' + f.n)
+  expect(action).toHaveAccessibleDescription(money(f.rv[k - f.from_]) + ' in sales')
+  expect($('#sheet.on h2')).toHaveTextContent(f.n)
+  close()
+  next.click()
+  action.click()
+  expect($('#sheet.on [data-v="leader"]')).toHaveAttribute('aria-selected', 'true')
+  close()
+  next.click()
+  expect(action).toHaveAccessibleName('Compare pay')
+  action.click()
+  expect($('#sheet.on [data-v="pay"]')).toHaveAttribute('aria-selected', 'true')
+  expect($('#sheet .cut b')).toHaveTextContent(money(avg('halden', 'pay', 156)))
+  close()
+  next.click()
+  expect(action).toHaveAccessibleName('Meet ' + h.name)
 })
