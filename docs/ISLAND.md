@@ -40,8 +40,8 @@ weeks stays under it in 3D. On the street map the loss is a button beside the pe
 screens at least 900 pixels wide. Select it to open that business's Staff chart at the same week, and close
 the chart to return to it. The newest loss on screen counts, for eight weeks, and later weeks are never read
 (`headlineLoss` in `view/staffing.js`). News keeps its own limit of 1%. If the town says how long setup was
-(`town.setupWeeks`), the loss in the reading that spans the end of setup says that setup is over. The other
-views, Compare, Leaders and a town shown at another size do not lead with a loss.
+(`town.setupWeeks`), the loss in the reading that spans the end of setup says that setup is over, and a loss
+inside setup stays in News. The other views, Compare, Leaders and a town shown at another size do not lead with a loss.
 
 While a public Food or Services provider is open and no private shop is, the island says that the town
 co-ops make every sale. "No shops yet" means that nothing is open.

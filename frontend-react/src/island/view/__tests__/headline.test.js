@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { everyoneOf, setupOf, shop, weeksOf } from '../../live/__tests__/madeUp.js'
 import { createLiveTown } from '../../live/town.js'
-import { headlineLoss } from '../staffing.js'
+import { headlineLoss, newsLoss } from '../staffing.js'
 import { openStage } from './stage.js'
 
 const firm = (id, st, from_ = 0, z = 'y'.repeat(st.length)) => ({ id, n: `Shop ${id}`, st, from_, z })
@@ -31,12 +31,22 @@ describe('the loss that leads a town', () => {
     expect(headlineLoss({ ...t, k: 2, live: 7 }, 27)).toMatchObject({ to: 8 })
   })
 
+  it('leaves a loss inside setup to News, because the town is only being arranged', () => {
+    // Weeks 1, 4, 8, 12, 16.
+    const t = town([firm(1, [90, 40, 10, 10, 10])], { setupWeeks: 10 })
+    for (const at of [3, 7, 10, 11, 14]) expect(headlineLoss(t, at)).toBeNull()
+    expect(newsLoss(t, 3)).toMatchObject({ from: 1, to: 4, before: 90, after: 40 })
+    expect(newsLoss(t, 7)).toMatchObject({ from: 4, to: 8, before: 40, after: 10 })
+    // A town that does not say how long setup took cannot tell.
+    expect(headlineLoss({ ...t, setupWeeks: null }, 7)).toMatchObject({ from: 4, to: 8, setup: false })
+  })
+
   it('knows the end of setup from a later loss, and says neither without the length of setup', () => {
     const t = town([firm(1, [80, 80, 80, 40, 10, 10])], { setupWeeks: 10 })
     expect(headlineLoss(t, 11)).toMatchObject({ from: 8, to: 12, setup: true })
     expect(headlineLoss(t, 15)).toMatchObject({ from: 12, to: 16, setup: false })
     expect(headlineLoss({ ...t, setupWeeks: 8 }, 11).setup).toBe(true)
-    expect(headlineLoss({ ...t, setupWeeks: 12 }, 11).setup).toBe(false)
+    expect(headlineLoss({ ...t, setupWeeks: 12 }, 11)).toBeNull()
     for (const setupWeeks of [undefined, null]) expect(headlineLoss({ ...t, setupWeeks }, 11).setup).toBe(false)
   })
 })
