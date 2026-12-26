@@ -91,9 +91,29 @@ export function mountIsland(host, { onReady } = {}) {
     root.remove()
   }
   open = dispose
+  const flat = new URLSearchParams(location.search).get('mode') === '2d'
+  if (flat) root.classList.add('rush')
   bootKit()
-  bootGX()
-  if (!GX) {
+  if (!flat) bootGX()
+  if (flat) {
+    import('../rush/rush.js').then(({ bootRush }) => {
+      if (lease.signal.aborted) return
+      bootFolk()
+      bootGraph()
+      bootRecord()
+      bootHall(true)
+      bootCards()
+      bootRush(() => {
+        root.classList.remove('waiting')
+        later(() => root.querySelector('.water')?.remove(), 500)
+        onReady?.()
+      })
+    }).catch((error) => {
+      if (lease.signal.aborted) return
+      console.error(error)
+      root.innerHTML = '<main class="no-gl"><div>Could not open the 2D island.<a href="">Reload</a></div></main>'
+    })
+  } else if (!GX) {
     // Replace the loading screen and its controls so Tab only reaches usable links.
     root.classList.remove('waiting')
     root.innerHTML = `<main class="no-gl">
@@ -111,8 +131,10 @@ export function mountIsland(host, { onReady } = {}) {
         <p id="demo-info">Two recorded sample towns, separate from the island.</p>
         <a class="own-run" href="?view=next" aria-describedby="run-info">Set up a 2D run</a>
         <p id="run-info">Start your own town with a running EcoSim server.</p>
+        <a class="own-run" href="?view=island&amp;mode=2d">Open the island in 2D</a>
       </div>
     </main>`
+    root.querySelector('a:last-child').hash = location.hash
   } else {
     for (const boot of PARTS) boot()
     bootIsle(arrive(root, onReady))

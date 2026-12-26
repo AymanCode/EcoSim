@@ -113,7 +113,7 @@ export let G = null,
   now = 0
 const isOn = () => sheet.classList.contains('on')
 // The part of the screen the picture may use right now.
-export const stage = () => ({
+export const stage = () => app.stage?.() ?? ({
   x0: 0,
   y0: $('header').offsetHeight * (app.under ? 0 : 1),
   x1: isOn() && wide ? G.w - 420 : G.w,
@@ -746,8 +746,13 @@ export function start(ready, a) {
   on(window, 'resize', () => {
     G = fit(cv)
     wide = innerWidth >= 900
-    app.resize?.()
-    if (seen_) view()
+    if (!seen_) return
+    if (!app.resize) return view()
+    // A map can reflow in place. Keep the current week, card and Back path.
+    dock.classList.toggle('side', wide && isOn())
+    app.resize()
+    if (sel && !sel.hall) card()
+    relabel()
   })
   const { signal } = lease
   document.fonts?.ready.then(() => !signal.aborted && seen_ && relabel())
@@ -760,7 +765,8 @@ function run() {
     cw = -1,
     cw_ = null,
     tone_ = null
-  loop((dt, n) => {
+  const animate = app.loop ?? loop
+  animate((dt, n) => {
     now = n / 1000
     const c = G.c,
       s = stage()

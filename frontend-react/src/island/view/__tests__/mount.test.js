@@ -99,6 +99,62 @@ afterEach(() => {
 })
 
 describe('mountIsland', () => {
+  test('2D opens the same town and cards without asking for a graphics context or spinning when still', async () => {
+    const { mountIsland } = await import('../mount.js')
+    const { eco } = await import('../kit.js')
+    const host = document.body.appendChild(document.createElement('div'))
+    const before = location.href
+    history.replaceState(null, '', '?view=island&mode=2d#halden')
+    vi.stubGlobal('innerWidth', 1280)
+    vi.stubGlobal('innerHeight', 800)
+    vi.stubGlobal('matchMedia', (query) => ({
+      get matches() {
+        return query.includes('prefers-reduced-motion') || (innerWidth >= 660 && innerHeight <= 540)
+      },
+    }))
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => ({
+      width: innerWidth, height: innerHeight,
+    }))
+    vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockReturnValue(620)
+    const m = mountIsland(host)
+    try {
+      await settled(host)
+      expect(eco.hits.some((hit) => hit.kind === 'person')).toBe(true)
+      expect(host.querySelector('#say').textContent).toContain('1,000')
+      host.querySelector('#more').click()
+      await step(6)
+      expect(host.querySelector('#sheet h2').textContent).toContain(eco.sel.h.name)
+      expect(host.querySelector('.trip').textContent).toContain('Route to')
+      const selected = eco.sel.h
+      for (const [w, h] of [[390, 844], [844, 390], [390, 844]]) {
+        vi.stubGlobal('innerWidth', w)
+        vi.stubGlobal('innerHeight', h)
+        window.dispatchEvent(new Event('resize'))
+        await step(6)
+        expect(eco.sel.h).toBe(selected)
+        expect(host.querySelector('#sheet.on h2').textContent).toContain(selected.name)
+      }
+      host.querySelector('.shead .x').click()
+      for (const kind of ['shop', 'hall']) {
+        // Closing a card restores the full map and its hit targets on the next paint.
+        await step(6)
+        const target = eco.hits.find((hit) => hit.kind === kind)
+        expect(target).toBeDefined()
+        eco.dig(target)
+        await step(6)
+        expect(host.querySelector('#sheet.on h2')).toBeTruthy()
+        host.querySelector('.shead .x').click()
+      }
+      await step(10)
+      expect(frames.size).toBe(0)
+      expect(new Set(HTMLCanvasElement.prototype.getContext.mock.calls.map(([kind]) => kind))).toEqual(new Set(['2d']))
+    } finally {
+      m.dispose()
+      history.replaceState(null, '', before)
+    }
+    expect([frames.size, listeners, observers]).toEqual([0, 0, 0])
+  }, 60_000)
+
   test('opens a place, looks into it, and leaves nothing running when it closes', async () => {
     const { mountIsland } = await import('../mount.js'),
       { eco } = await import('../kit.js'),
