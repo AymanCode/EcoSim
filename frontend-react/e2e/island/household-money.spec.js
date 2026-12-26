@@ -66,8 +66,9 @@ for (const [mode, width, height] of [['3d', 1366, 768], ['2d', 1280, 640]]) {
       await expect(sum).toHaveAttribute('aria-expanded', 'true')
       expect(await sum.innerText()).toBe(words)
 
-      // Into the four weeks before.
-      while (await now() >= end) await track.press('ArrowLeft')
+      // One press goes back four weeks.
+      await track.press('ArrowLeft')
+      await expect(track).toHaveAttribute('aria-valuenow', String(week - 4))
       await expect(sum).toContainText(`weeks ${end - 7} to ${end - 4}`)
       await page.keyboard.press('Escape')
       await expect(card).not.toHaveClass(/\bon\b/)
