@@ -24,44 +24,47 @@ export const Inflate = (() => {
       src = new Uint8Array(bin.length)
     for (let i = 0; i < bin.length; i++) src[i] = bin.charCodeAt(i)
     const out = new Uint8Array(size)
-    let p = 2,
-      o = 0,
-      hold = 0,
-      have = 0
-    const bits = (n) => {
-        while (have < n) {
-          hold |= src[p++] << have
-          have += 8
-        }
-        const v = hold & ((1 << n) - 1)
-        hold >>>= n
-        have -= n
+    let pos = 16, // skip the zlib header
+      o = 0
+    // A DEFLATE code is at most 15 bits, even across a byte boundary.
+    const peek = () => {
+        const p = pos >>> 3
+        return (src[p] | (src[p + 1] << 8) | (src[p + 2] << 16)) >>> (pos & 7)
+      },
+      bits = (n) => {
+        const v = peek() & ((1 << n) - 1)
+        pos += n
         return v
       },
       sym = (t) => {
-        let c = 0,
+        let code = peek(),
+          c = 0,
           f = 0,
           i = 0
         for (let l = 1; l < 16; l++) {
-          c |= bits(1)
+          c |= code & 1
+          code >>>= 1
           const n = t.n[l]
-          if (c - n < f) return t.s[i + c - f]
+          if (c - n < f) {
+            pos += l
+            return t.s[i + c - f]
+          }
           i += n
           f = (f + n) << 1
           c <<= 1
         }
+        throw new Error('Invalid Huffman code in recorded town')
       }
     let end = 0
     while (!end) {
       end = bits(1)
       const k = bits(2)
       if (!k) {
-        hold = have = 0
+        const p = (pos + 7) >>> 3
         const n = src[p] | (src[p + 1] << 8)
-        p += 4
-        out.set(src.subarray(p, p + n), o)
+        out.set(src.subarray(p + 4, p + 4 + n), o)
         o += n
-        p += n
+        pos = (p + 4 + n) * 8
         continue
       }
       let A, B
