@@ -24,7 +24,7 @@ import { hasNoHome, howMany, isGone, lasted, lastHere, series, version, who, wor
 import { frame, onClose } from './lease.js'
 import { Folk } from './folk.js'
 import { GONE, LOOKING, NOT_WORKING, UNABLE } from '../codes.js'
-import { browseCard } from './browse.js'
+import { browseCard, rememberCardFocus } from './browse.js'
 import { Graph } from './graph.js'
 import {
   HEALTH,
@@ -399,7 +399,7 @@ const build = () => {
       // it opened or closed while its card was open: the same card, at the same place, with what there is to say now
       const again = state !== null,
         down = sheet.scrollTop,
-        held = again && $('.pl', sheet) === document.activeElement
+        restoreFocus = again && rememberCardFocus()
       state = open
       frame_(
         f.n,
@@ -534,7 +534,7 @@ const build = () => {
       upd()
       if (!again) return
       sheet.scrollTop = down
-      if (held) $('.pl', sheet).focus()
+      restoreFocus?.()
       if (!RM) $('.fate', sheet)?.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260 })
     }
     build(alive(f, stepOf(clock.t)))

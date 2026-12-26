@@ -21,6 +21,22 @@ export function neighbors(list, current, key) {
   }
 }
 
+const previous = '.browse:not([hidden]) button:first-child'
+const following = '.browse:not([hidden]) button:last-child'
+
+function focusControl(selector) {
+  const control = $(selector, sheet) ?? $('.shead .x', sheet)
+  control.focus({ preventScroll: true })
+}
+
+// A shop opening or closing rebuilds the whole card. Keep the same control
+// when it survives, without pulling focus away from the map or time slider.
+export function rememberCardFocus() {
+  if (!sheet.contains(document.activeElement)) return
+  const held = [previous, following, '.pl', '.shead .b', '.his'].find((s) => $(s, sheet) === document.activeElement)
+  return () => focusControl(held ?? '.shead .x')
+}
+
 // Rebuild with the card, including when its business opens or closes.
 export function browseCard({ id, h, f }, switchTo) {
   const noun = h ? 'resident' : 'business'
@@ -39,7 +55,9 @@ export function browseCard({ id, h, f }, switchTo) {
     const list = h ? folkOf(id).filter((p) => p.J[k] !== GONE) : businesses(id, k)
     choices = neighbors(list, h || f, h ? 'i' : 'id')
     const n = list.length
-    bar.hidden = n === 0 || (n === 1 && choices.index === 0)
+    const hide = n === 0 || (n === 1 && choices.index === 0)
+    if (hide && bar.contains(document.activeElement)) focusControl('.shead .x')
+    bar.hidden = hide
     count.textContent = choices.index < 0
       ? n + (h ? ' here' : ' open')
       : (choices.index + 1).toLocaleString('en-US') + ' of ' + n.toLocaleString('en-US')
@@ -51,8 +69,7 @@ export function browseCard({ id, h, f }, switchTo) {
     if (!item || bar.hidden) return
     switchTo(h ? { id, h: item } : { id, f: item })
     sheet.scrollTop = 0
-    const target = direction === 'prev' ? '.browse button:first-child' : '.browse button:last-child'
-    $(target, sheet).focus({ preventScroll: true })
+    focusControl(direction === 'prev' ? previous : following)
   }
   prev.onclick = () => move('prev')
   next.onclick = () => move('next')

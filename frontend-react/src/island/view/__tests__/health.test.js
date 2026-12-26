@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { expect, it, vi } from 'vitest'
 import { GONE, LOOKING, UNABLE } from '../../codes.js'
-import { HEALTH_COLORS, HEALTH_LABELS, hp, sickN } from '../kit.js'
+import { HEALTH_COLORS, HEALTH_LABELS, hp, healthCounts } from '../kit.js'
 import { kOf } from '../core.js'
 import { fromFile } from '../recorded.js'
 import { towns } from '../towns.js'
@@ -20,10 +20,10 @@ it('rewinds Halden from week 117 to week 14 without counting departed residents 
     const counts = [0, 0, 0]
     for (const h of town.hh) counts[hp(h, k)]++
     expect(counts).toEqual(expected)
-    expect(sickN(town.id, week - 1)).toEqual(expected.slice(0, 2))
+    expect(healthCounts(town.id, week - 1)).toEqual({ unable: expected[0], poorly: expected[1], here: 1000 })
   }
   town.hh[0].J[kOf(town.id, 13)] = GONE
-  expect(sickN(town.id, 13)).toEqual([0, 0])
+  expect(healthCounts(town.id, 13)).toEqual({ unable: 0, poorly: 0, here: 999 })
 })
 
 it('names every symbol and its work status in the common key', () => {

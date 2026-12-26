@@ -165,25 +165,24 @@ export const head = (a, b) =>
 export const hp = (h, k) => (h.J[k] === UNABLE || h.J[k] === GONE ? 0 : h.he[k] < 50 ? 1 : 2),
   SICK = HEALTH_COLORS[0],
   HEALTH = ['Too ill to work', 'Poorly', 'Well']
-export const sickN = (id, t) => {
+export const healthCounts = (id, t) => {
   const { J, E } = T(id).folk
-  let a = 0,
-    b = 0
+  let unable = 0, poorly = 0, here = 0
   eachAt(
     id,
     kOf(id, t),
     (q) => {
       if (J[q] === GONE) return
-      if (J[q] === UNABLE) a++
-      else if (E[q] < 50) b++
+      here++
+      if (J[q] === UNABLE) unable++
+      else if (E[q] < 50) poorly++
     },
     folkOf(id).length,
   )
-  return [a, b]
+  return { unable, poorly, here }
 }
 // people counted on the page: the ones in the town, times how often they are repeated in a bigger one
-const crowdOf = (id) => folkOf(id),
-  said = (id, n) => Math.round(n * grow(id)).toLocaleString('en-US')
+const said = (id, n) => Math.round(n * grow(id)).toLocaleString('en-US')
 export const sells = (f) => f.k === 'Food' || f.k === 'Services',
   share = (f, k) => (sells(f) ? f.sh[k] : 0),
   spent = (f) => (f.k === 'Food' ? 'on food' : 'on services')
@@ -197,8 +196,8 @@ export const warm = (id, t) => mood01(id, t),
 export const lensSay = (id, t) => {
   const k = stepOf(t)
   if (q === 'health') {
-    const [a, b] = sickN(id, t)
-    return `<b>${said(id, a + b)}</b>of ${said(id, crowdOf(id).length)} in poor health, ${said(id, a)} too ill to work`
+    const { unable, poorly, here } = healthCounts(id, t)
+    return `<b>${said(id, unable + poorly)}</b>of ${said(id, here)} in poor health, ${said(id, unable)} too ill to work`
   }
   if (q === 'biz') {
     if (route.v === 'place') {
@@ -236,11 +235,11 @@ const lowN = (id, t) => {
 export const headline = (id, t, alt) => {
   const k = stepOf(t),
     g = giant(id, k),
-    [a, b] = sickN(id, t)
+    { unable, poorly, here } = healthCounts(id, t)
   return g && g.sh[k] >= GIANT
     ? `<b>$${Math.round(g.sh[k] * 100)}</b>of every $100 ${spent(g)} goes to ${esc(g.n)}`
-    : a + b >= crowdOf(id).length * 0.35
-      ? `<b>${said(id, a + b)}</b>of ${said(id, crowdOf(id).length)} in poor health`
+    : here && unable + poorly >= here * 0.35
+      ? `<b>${said(id, unable + poorly)}</b>of ${said(id, here)} in poor health`
       : alt
 }
 export const LENS = [

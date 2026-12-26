@@ -69,7 +69,7 @@ import {
   sells,
   shows,
   shut,
-  sickN,
+  healthCounts,
   spent,
   stage,
   start,
@@ -2443,7 +2443,10 @@ export function bootIsle(onReady) {
   }
   const shopsAt = (id, k) => T(id).firms.filter((f) => sells(f) && alive(f, k) && f.sh[k] > 0.002).length,
     topS = (id, t) => Math.round((giant(id, stepOf(t))?.sh[stepOf(t)] || 0) * 100),
-    sick = (id, t) => sickN(id, t).reduce((a, b) => a + b)
+    poorHealthPercent = (id, t) => {
+      const { unable, poorly, here } = healthCounts(id, t)
+      return here ? Math.round((unable + poorly) * 100 / here) : 0
+    }
 
   // ---- what is under a finger: the first thing the eye would meet there, never something hidden behind it
   function shoot(cam, x, y) {
@@ -2960,7 +2963,7 @@ export function bootIsle(onReady) {
                     ? 'of 100 have work'
                     : 'of $100 to one shop')
                 : q === 'health'
-                  ? per(id, sick(id, t))
+                  ? poorHealthPercent(id, t)
                   : q === 'mood'
                     ? Math.round(avg(id, 'mood', t))
                     : route.v === 'leaders' && q !== 'biz'
@@ -2999,7 +3002,7 @@ export function bootIsle(onReady) {
         const [a, b] = pair,
           f =
             q === 'health'
-              ? (x) => per(x, sick(x, t))
+              ? (x) => poorHealthPercent(x, t)
               : q === 'mood'
                 ? (x) => Math.round(avg(x, 'mood', t))
                 : (x) => topS(x, t),
@@ -3019,7 +3022,7 @@ export function bootIsle(onReady) {
         if (t < 16) return 'Four copies of one island. Nobody has decided anything yet.'
         const f =
             q === 'health'
-              ? (x) => per(x, sick(x, t))
+              ? (x) => poorHealthPercent(x, t)
               : q === 'mood'
                 ? (x) => Math.round(avg(x, 'mood', t))
                 : (x) => per(x, count(x, t, 'w')),
