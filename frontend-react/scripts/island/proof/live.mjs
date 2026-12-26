@@ -141,6 +141,15 @@ const drawn = (id) => until(`${id} to be drawn`, 25000, () => page.evaluate((id)
   const I = (window.__i?.isl ?? e)[id]
   return !!(I?.folk?.length && I.shops.some((s) => s.area > 0))
 }, id))
+// Every town on screen has come up all the way. Only pictures wait for this.
+const cameUp = async () => {
+  await until('the island to come up', 25000, () => page.evaluate(() => {
+    const e = window.__island ? Object.values(window.__island).find((m) => m?.isl)?.isl : window.__i.isl
+    const all = window.__i?.isl ?? e, ids = location.hash.slice(1).split('-').filter((id) => all[id])
+    return ids.length > 0 && ids.every((id) => all[id].ready && all[id].c && all[id].a > 0.98)
+  }))
+  await nap(1000)
+}
 const shownText = () => page.evaluate(() => document.body.innerText.replace(/\s+/g, ' '))
 
 // A part that breaks is one failed row and a picture; the parts after it still run.
@@ -518,6 +527,7 @@ try {
       await until('the town', 5000, async () => (await ask('here')) === id)
       await drawn(id)
       await nap(1200)
+      await cameUp()
       await picture('town')
       if (!(await state(id)).on) await press('play', PRESS.play)
       row('it plays', (await state(id)).week, 'a week', true)
@@ -540,6 +550,7 @@ try {
       row('people', s.n, plan.people, s.n === plan.people)
       row('length', `${s.horizon} weeks`, plan.years * 52, s.horizon === plan.years * 52)
       row('connections', wire.sockets, plan.towns, args.plan === 'full' || wire.sockets === plan.towns)
+      await cameUp()
       await picture('town')
     })
     if (!born) id = null
@@ -568,6 +579,7 @@ try {
           row('another town opened', next, `not ${id}`, next !== id)
           await until('its weeks', 20000, async () => (await state(next)).t > 14)
           row('it runs', `week ${(await state(next)).week}`, 'moving', true)
+          await cameUp()
           await picture('second-town')
           const s = await state(id)
           row('the first one can still be looked at', `${Math.floor(s.has) + 1} weeks`, 'all of them', s.has >= end.horizon - 1)
