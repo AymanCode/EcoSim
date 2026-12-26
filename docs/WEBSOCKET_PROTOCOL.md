@@ -60,7 +60,9 @@ Tick frames describe at most 200 tracked households. With `people_every` set at 
 server also sends a few facts about every household. When it is omitted or 0, no message and no key is added.
 
 - `SETUP_COMPLETE.people`: `{"every", "ids", "ages", "setupWeeks"}`. `ids` fixes the order of every column for the
-  whole run. `setupWeeks` is the last tick of the warm-up, when the public providers hire nearly everyone.
+  whole run. `setupWeeks` is the last tick of the warm-up, when the public providers hire nearly everyone. It
+  counts from the first week after `SETUP`. A `RESET` keeps an economy that may be past its warm-up, so a client that
+  sends one must ignore `setupWeeks` after it. The island sends `SETUP` again instead.
 - `PEOPLE`: `{"type": "PEOPLE", "tick", "count", "columns", "flows"}`, right after the tick frame of tick 1 and of every
   tick divisible by `people_every`. It describes the same moment as that frame. At a horizon the order is tick
   frame, `PEOPLE`, `HORIZON_REACHED`; a horizon that `people_every` does not divide adds no extra message.
