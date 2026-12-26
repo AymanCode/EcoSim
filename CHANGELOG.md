@@ -4,6 +4,12 @@ Notable changes and decisions for EcoSim, newest first. The project does not use
 
 ## Unreleased
 
+### 2026-12-26 - The first weeks of a town
+
+You can now open every week of a town you run, starting from week 1. The slider marks the weeks the town spends setting
+up. Recorded towns still start in week 13, and the slider says why. The picture of week 20 is no longer offered before
+week 20.
+
 ### 2026-12-26 - Why a resident's savings changed
 
 I put the reason next to the number on a resident's card: how much their savings changed, over which weeks and the main

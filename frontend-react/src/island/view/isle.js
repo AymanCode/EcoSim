@@ -142,8 +142,8 @@ export function bootIsle(onReady) {
   const weekOf = (id) =>
       route.v === 'places' && !T(id).recorded ? Math.max(0, Math.min(T(id).live, clock.fronts.get(id) ?? T(id).live)) : clock.t,
     placesNow = () => [...own.filter(T).map((id) => ({ id, name: T(id).name, own: 1 })), ...PLACES],
-    // looking back at week 20 needs some weeks after it
-    canLookBack = () => shows(route).every((id) => T(id).recorded || T(id).live > 30)
+    // looking back at week 20 needs some weeks after it, and a week on screen that has come as far
+    canLookBack = () => shows(route).every((id) => (T(id).recorded || T(id).live > 30) && weekOf(id) >= Land.WAS)
   const split = () => route.v === 'leaders' && route.a && route.a !== 'L_fixed',
     lensNow = () => (q === 'all' || q === 'old' || q === 'home' ? '' : q),
     many = (id) => (route.v === 'place' && T(id).recorded && size) || T(id).hh.length,
@@ -2703,7 +2703,7 @@ export function bootIsle(onReady) {
         if (asked) drawAsk()
         asked = route.v + canLookBack()
       }
-      if (press && now - press > 0.34 && grab && !grab.moved && !grip && !sel) {
+      if (press && now - press > 0.34 && grab && !grab.moved && !grip && !sel && canLookBack()) {
         held = true
         touched = null
       }

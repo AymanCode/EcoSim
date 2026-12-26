@@ -4,6 +4,25 @@ import { Session } from '../../scripts/island/made-up-server.mjs'
 
 const WEEKS = [1, 3, 5, 8, 12]
 test.use({ actionTimeout: 15_000 })
+// The picture of week 20 is made from the reading of week 21.
+test('a week before week 20 does not offer the picture of week 20', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 768 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/?check#halden')
+  await expect(page.locator('.island:not(.waiting) #more')).toBeVisible({ timeout: 60_000 })
+  const lens = name => page.locator('#ask').getByRole('button', { name, exact: true })
+  await trk(page).press('End')
+  await lens('Week 20').click()
+  await expect(lens('Week 20')).toHaveAttribute('aria-pressed', 'true')
+  await trk(page).press('Home')
+  await expect(trk(page)).toHaveAttribute('aria-valuenow', '13')
+  await expect(lens('Week 20')).toHaveCount(0)
+  await expect(lens('All')).toHaveAttribute('aria-pressed', 'true')
+  await clickWeek(page, 30)
+  await expect(lens('Week 20')).toBeVisible()
+  await expect(lens('All')).toHaveAttribute('aria-pressed', 'true')
+})
+
 const LAPTOPS = [[1366, 768], [1280, 640]]
 const trk = page => page.locator('.trk')
 
