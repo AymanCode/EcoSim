@@ -190,7 +190,7 @@ export function install() {
               const v = Math.abs(s.area - o.area) / (all[s.f.k] || 1), due = Math.abs((s.A || 0) - (o.A || 0))
               S.fastest = Math.max(S.fastest, v)
               top(S.areas, Math.max(0, v - due), { moved: +v.toFixed(4), due: +due.toFixed(4), shop: s.f.n, of: +(s.area / (all[s.f.k] || 1)).toFixed(3), readings: s.share && Array.from(s.share).slice(0, last(id) + 1).slice(-6), newest: last(id), week: +clock.t.toFixed(2), weeks: +(clock.t - lastT).toFixed(3), ms: Math.round(ms) })
-              top(S.hops, Math.hypot(s.bx - o.x, s.by - o.y), { shop: s.f.n, week: +clock.t.toFixed(2), weeks: +(clock.t - lastT).toFixed(3), ms: Math.round(ms) })
+              top(S.hops, Math.hypot(s.bx - o.x, s.by - o.y), { shop: s.f.n, placed: I.leap ? 'at once' : 'walked', area: [+o.area.toFixed(2), +s.area.toFixed(2)], fit: s.fit && +s.fit.toFixed(2), week: +clock.t.toFixed(2), weeks: +(clock.t - lastT).toFixed(3), ms: Math.round(ms) })
             }
             land.set(s.f.id, { area: s.area, A: s.A, x: s.bx, y: s.by })
           }
