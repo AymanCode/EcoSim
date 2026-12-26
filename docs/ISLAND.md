@@ -111,7 +111,7 @@ town = {
   pol,                       // rules in force now
   pt: [[tick, rules]],       // rules in force from each tick on
   w: { key: [] },            // one number per week, see below
-  g: { inc, sup, hired, laid, out, no, seen, bad, debt },   // town hall and hardship, one number per week
+  g: { inc, sup, hired, laid, out, no, seen, bad, debt, moved, wagesPaid, crewCash, crewStaff },   // town hall and hardship, one number per week
   firms: [{ id, n, k, b, from_, st, cash, rv, pr, pf, z }],
   ev: [[tick, 'open' | 'close' | 'rule', name or text, staff]],
   loan: [[tick, firmId, amount]], shock: [[tick, text, size]],
@@ -180,6 +180,11 @@ work, and only the server can leave them out.
 `eventCounts.loanDefaults`, `metrics.govDebt * 1e6`. The server sends the debt in millions; `debt` is in whole dollars
 like the rest.
 
+Four more come from `C.publicWorks`, the town hall's own crew: `moved` (what the hall put in that week), `wagesPaid`
+(wages the crew paid that week), `crewCash` (what it still holds) and `crewStaff` (how many work there). A week without a
+crew is 0 in all four. They are `null` when nobody recorded them: an older server, and wages without a payment book.
+Recordings do not have them. A server that sends `setupWeeks` or `publicWorks` counts as one that records them.
+
 ## Everyone, from the server
 
 `SETUP` takes `people_every`, a whole number of weeks. Left out or 0, nothing changes. With it on,
@@ -247,6 +252,17 @@ with the week on screen or the next decision, whichever comes first. Live job co
 last actual household reading before the change and give its date. For example, a service
 price cap puts service prices beside the decision. Jobs, mood and the hall balance stay visible.
 A dash means there was no reading that week. Other changes can also affect these numbers.
+
+Below the change that makes the town hall hire people, the card says what came of it (`hiringAt` in `view/hiring.js`): who
+works there at the newest reading, what the hall moved to the crew, the wages paid and the cash the crew still has. Each
+has its own weeks, and an amount that was not recorded is left out. Only the weeks from the decision to the one on screen
+are read, up to the week before the rule is switched the other way. The person or the crew's staff chart is one tap away,
+and Back returns to the same decision. The rule's row under Rules now gives the headcount and leads to the same place.
+Recorded towns show the people alone.
+
+The hall's weekly spending covers the last eight weeks: income less the change in what the hall holds. A transfer to the
+crew inside those weeks is added back and shown on a line of its own with its date, because it was paid once. The chart
+keeps the full drop.
 
 `run.kind` says what went wrong: `full`, `unreachable`, `setup`, `dropped`, `lost`, `crashed` or `unreadable`. A run that
 ends on a week that does not divide by 4 stays at its last full reading. A leader's decision comes without a short
