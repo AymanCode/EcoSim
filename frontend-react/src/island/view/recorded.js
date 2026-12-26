@@ -16,6 +16,8 @@ export const LEADERS = [
   { id: 'L_saver', name: 'The Saver', rule: 'An AI told to guard the town’s money' },
   { id: 'L_fire', name: 'The Rescuer', rule: 'An AI told to rescue whoever is in trouble' },
 ]
+// Nobody wants a job in weeks 2 to 10 of any of the nine files: the town is setting up, and its co-ops hire everyone.
+const SETUP_WEEKS = 10
 const ALL = [...PLACES, ...LEADERS]
 
 // In the files a job is one byte: a position among the shops, or one of these.
@@ -74,6 +76,7 @@ export function fromFile(file) {
     live: horizon - 1,
     k: steps - 1,
     done: true,
+    setupWeeks: SETUP_WEEKS,
     pt: file.pt || [[1, file.pol]],
     folk: unpack(file.folk, steps),
   }

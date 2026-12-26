@@ -493,7 +493,7 @@ const build = () => {
             col: line_,
             from: f.from_,
             to: over ? end : T(id).steps - 1,
-            start: f.from_ > 3 ? f.from_ : null,
+            start: f.from_ > stepOf(clock.first) ? f.from_ : null,
             end: over ? end : null,
           }
         }

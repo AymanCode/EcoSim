@@ -35,13 +35,15 @@ export const money = (v) =>
       : Math.round(Math.abs(v)).toLocaleString('en-US'))
 
 export const P = (id) => PLACES.find((p) => p.id === id) || LEADERS.find((p) => p.id === id) || towns.get(id)
-export const FIRST = 12 // weeks 1 to 8 are the simulator setting itself up
+export const FIRST = 12 // the first week a recorded town can be opened at. A town you run opens from week 1: see clock.first
 // Weeks 1 to 10 of a recorded place give everyone work, so it would say that nobody wants a job.
 // Its numbers count from the first week whose four-week average holds none of those weeks.
 export const SETTLED = 13
 export const settled = (id, t) => !T(id)?.recorded || t >= SETTLED
 export const stepOf = (t) => readingOf(t, Infinity) // people and shops are read every 4 weeks. The clock never runs past what a town has
-export const stepF = (t) => Math.max(0, (t + 1) / PEOPLE_EVERY)
+// The first two readings are three weeks apart, weeks 1 and 4, and the others four. weekAt goes the other way.
+export const stepF = (t) => (t < 3 ? Math.max(0, t / 3) : (t + 1) / PEOPLE_EVERY)
+export const weekAt = (k) => (k < 1 ? k * 3 : k * PEOPLE_EVERY - 1)
 // How many people the island shows, 0 for everyone in the town. A bigger town is the same one several times over, a smaller one is a part of it.
 export let size = 0
 export const setSize = (n) => (size = n)
@@ -179,8 +181,16 @@ export const clock = {
       dirty: true,
     })
   },
+  // The first week that can be opened. A recording leaves out the weeks its town was setting up.
+  get first() {
+    return this.ids.length && this.ids.every((id) => T(id) && !T(id).recorded) ? 0 : FIRST
+  },
+  // How many weeks every town on screen spends setting up, 0 if one of them does not say.
+  get setup() {
+    return this.ids.length ? Math.min(...this.ids.map((id) => T(id)?.setupWeeks || 0)) : 0
+  },
   set(t, user) {
-    this.t = clamp(t, Math.min(FIRST, this.live), this.live)
+    this.t = clamp(t, Math.min(this.first, this.live), this.live)
     if (user) this.on = this.over = false
     this.dirty = true
   },
@@ -196,7 +206,7 @@ export const clock = {
     this.dirty = true
   },
   toggle() {
-    if (!this.on && this.t >= this.last - 0.5) this.t = Math.min(FIRST, this.live)
+    if (!this.on && this.t >= this.last - 0.5) this.t = Math.min(this.first, this.live)
     this.on = !this.on
     this.over = false
     this.dirty = true
@@ -237,7 +247,7 @@ export const clock = {
       this.last = RECORDED
       if (was) this.t = this.live
     }
-    this.t = Math.min(this.t, this.live)
+    this.t = clamp(this.t, Math.min(this.first, this.live), this.live)
     this.dirty = true
     this.told = null
     this.tell()
@@ -330,6 +340,29 @@ export function loop(fn) {
   frame(tick)
 }
 
+// Why the first weeks are marked on the week slider, or cannot be opened. `say` is what fits beside the week, longest first.
+function earlyWeeks() {
+  const kept = clock.ids.map(T).filter((t) => t?.recorded),
+    n = clock.setup
+  if (kept.length) {
+    const one = kept.length === 1,
+      starts = `The recording${one ? ' starts' : 's start'} in week ${FIRST + 1}`,
+      weeks = kept[0].setupWeeks
+    return {
+      gone: true,
+      told: `${starts}. In weeks 1 to ${weeks} the town${one ? ' was' : 's were'} setting up, and the co-ops hired almost everyone.`,
+      say: [`${starts}, once the town${one ? ' is' : 's are'} set up.`, `${starts}.`],
+    }
+  }
+  if (!n) return null
+  const who = clock.ids.length === 1 ? 'town is' : 'towns are'
+  return {
+    gone: false,
+    told: `Weeks 1 to ${n}: the ${who} setting up. The co-ops hire almost everyone.`,
+    say: [`The ${who} setting up. The co-ops hire almost everyone.`, 'The co-ops hire almost everyone.'],
+  }
+}
+
 // A time control. The track fills up as the run goes on: bright to the week you are looking at, plain to the newest week, dotted where nothing has happened yet.
 export function timebar(host) {
   // Year labels stand where their year starts, whatever the length of the run. Long runs name every second year, or fewer.
@@ -337,10 +370,13 @@ export function timebar(host) {
     years_ = () =>
       Array.from({ length: count_() }, (_, i) => `<span><b>${i === 0 ? 'Year 1' : i + 1}</b></span>`).join('')
   host.classList.add('tb')
-  host.innerHTML = `<button id="play" aria-label="Play"><svg viewBox="0 0 24 24" width="24" height="24"><path class="i" d=""/></svg></button><div class="trk" role="slider" tabindex="0" aria-label="Week" aria-valuemin="1"><div class="rail"></div><div class="lived"></div><div class="fill"></div>${years_()}<div class="mk"></div><div class="knob"></div><div class="at"></div></div><button id="live"><i></i><b></b></button>`
+  host.innerHTML = `<button id="play" aria-label="Play"><svg viewBox="0 0 24 24" width="24" height="24"><path class="i" d=""/></svg></button><div class="trk" role="slider" tabindex="0" aria-label="Week" aria-valuemin="1"><div class="rail"></div><div class="early" hidden></div><div class="lived"></div><div class="fill"></div>${years_()}<div class="mk"></div><div class="knob"></div><div class="at"></div><div class="why" aria-hidden="true" hidden></div></div><button id="live"><i></i><b></b></button>`
   const trk = $('.trk', host),
     fill = $('.fill', host),
+    rail = $('.rail', host),
     lived = $('.lived', host),
+    early = $('.early', host),
+    why = $('.why', host),
     knob = $('.knob', host),
     ic = $('.i', host),
     btn = $('#play', host),
@@ -358,7 +394,25 @@ export function timebar(host) {
     then = 0,
     all = [],
     visible = [],
+    weeks = null, // what the first weeks need said about them
     said = ''
+  // The longest of the sentences that fits in so many pixels, and how wide it is.
+  const wides = new Map(),
+    fits = (list, room) => {
+      for (const s of list) {
+        if (!wides.has(s)) {
+          why.hidden = false
+          why.textContent = s
+          wides.set(s, why.offsetWidth)
+        }
+        if (wides.get(s) <= room) return [s, wides.get(s)]
+      }
+      return null
+    }
+  document.fonts?.ready.then(() => {
+    wides.clear()
+    wt = -1
+  })
   btn.onclick = () => clock.toggle()
   lv.onclick = () => clock.follow()
   const at = (e) => {
@@ -408,33 +462,40 @@ export function timebar(host) {
         long = RM || turn !== clock.turn || Math.abs(d) < 0.05 ? clock.last : long + d * (1 - Math.exp(-dt * 5))
         wt = -1
       }
+      if (turn !== clock.turn) wt = -1
       turn = clock.turn
       if (clock.t !== wt || clock.live !== wl) {
         const weekChanged = Math.floor(wt) !== Math.floor(clock.t)
         const endChanged = Math.floor(wl) !== Math.floor(clock.live)
         const moveMarks = wt === -1 || endChanged
         if (moveMarks) {
+          weeks = earlyWeeks()
           visible = all.filter((d) => d.t <= clock.live)
           const count = visible.length, empty = count === 0
           if (key.hidden !== empty) {
             key.hidden = empty
             key.textContent = empty ? '' : 'Hall decisions'
-            if (!empty) trk.setAttribute('aria-describedby', hint.id)
-            else trk.removeAttribute('aria-describedby')
           }
-          const description = count ? `${count} town hall decision${count === 1 ? '' : 's'}. Up and down move one week.` : ''
+          const marked = count ? `${count} town hall decision${count === 1 ? '' : 's'}. Up and down move one week.` : '',
+            description = [marked, weeks?.told].filter(Boolean).join(' ')
           if (hint.textContent !== description) hint.textContent = description
+          if (description) trk.setAttribute('aria-describedby', hint.id)
+          else trk.removeAttribute('aria-describedby')
         }
         wt = clock.t
         wl = clock.live
+        const from = Math.min(clock.first, clock.live),
+          setting = Math.floor(clock.t) < clock.setup
+        if (moveMarks) trk.setAttribute('aria-valuemin', Math.floor(from) + 1)
         if (endChanged) trk.setAttribute('aria-valuemax', Math.floor(clock.live) + 1)
         if (weekChanged) {
           const q = yearWeek(clock.t)
-          const s = `Year ${q.y}, week ${q.w}`
+          const date = `Year ${q.y}, week ${q.w}`
+          const s = date + (setting ? ' · setting up' : '')
           if (pill.textContent !== s) pill.textContent = s
           trk.setAttribute('aria-valuenow', Math.floor(clock.t) + 1)
           const decision = visible.find((d) => d.t === Math.floor(clock.t))
-          trk.setAttribute('aria-valuetext', s + (decision ? ', town hall decision' + (decision.kept ? ', no rule changed' : '') : ''))
+          trk.setAttribute('aria-valuetext', date + (setting ? ', setting up' : '') + (decision ? ', town hall decision' + (decision.kept ? ', no rule changed' : '') : ''))
         }
         // Read all the label widths before moving anything. Reading after
         // changing the track forced another layout on every animation frame.
@@ -442,19 +503,33 @@ export function timebar(host) {
           w = trk.clientWidth,
           h = pill.offsetWidth / 2,
           x = clamp((p / 100) * w, h, Math.max(h, w - h)),
+          // What the first weeks are is said while one of them, or the first a recording has, is on screen.
+          note = weeks && (setting || (weeks.gone && clock.t < from + 1)) ? fits(weeks.say, w - x - h - 8) : null,
+          beside = x + h + 5,
           yw = (52 / (long + 1)) * w,
           every = Math.ceil(years.length / 5),
           wide = years.map((n) => n.offsetWidth),
           hidden = (i) => {
             const a = i * yw,
               b = a + wide[i]
-            return i % every > 0 || (i > 0 && b > w + 6) || (a < x + h + 3 && b > x - h - 3)
+            return i % every > 0 || (i > 0 && b > w + 6) || (a < x + h + 3 && b > x - h - 3) || (note && a < beside + note[1] + 8 && b > beside)
           },
           tight = !hidden(0) && every * yw < wide[0] + 10
-        fill.style.width = p + '%'
+        const start = weeks?.gone ? pc(from) : 0
+        rail.style.left = lived.style.left = fill.style.left = start + '%'
+        fill.style.width = Math.max(0, p - start) + '%'
         knob.style.left = p + '%'
-        lived.style.width = pc(clock.live) + '%'
+        lived.style.width = Math.max(0, pc(clock.live) - start) + '%'
         pill.style.left = x + 'px'
+        early.hidden = !weeks
+        early.toggleAttribute('data-gone', !!weeks?.gone)
+        early.title = weeks?.told ?? ''
+        early.style.width = weeks ? Math.min(100, weeks.gone ? start : pc(clock.setup)) + '%' : 0
+        why.hidden = !note
+        if (note) {
+          if (why.textContent !== note[0]) why.textContent = note[0]
+          why.style.left = beside + 'px'
+        }
         // Settled in one go: hiding a label again after showing it would restart its fade, and it would never go.
         years.forEach((n, i) => {
           n.style.left = `${((i * 52) / (long + 1)) * 100}%`

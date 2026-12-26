@@ -5,10 +5,11 @@ const YEAR = 52
 
 // Where the years on a graph of a growing town end, in weeks. It only moves on when the line has reached it, to the next good length.
 const ENDS = [26, YEAR, 2 * YEAR, 3 * YEAR, 4 * YEAR, 5 * YEAR, 7 * YEAR, 10 * YEAR]
-export function endOf(live, last, over = false) {
+// `least` is the shortest it may be: two weeks past the first week drawn.
+export function endOf(live, last, over = false, least = 14) {
   const came = Math.floor(live) + 1
-  if (over) return Math.max(came, 14)
-  return Math.max(14, Math.min(ENDS.find((e) => e >= came) ?? Math.ceil(came / (5 * YEAR)) * 5 * YEAR, last + 1))
+  if (over) return Math.max(came, least)
+  return Math.max(least, Math.min(ENDS.find((e) => e >= came) ?? Math.ceil(came / (5 * YEAR)) * 5 * YEAR, last + 1))
 }
 
 // The height of a graph: a little over the highest point so far, in steps, so it does not breathe every week.

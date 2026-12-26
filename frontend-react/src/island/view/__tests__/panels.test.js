@@ -107,6 +107,7 @@ afterEach(() => {
 describe('cards of a growing town', () => {
   it('holds the recorded staff count across the first visible weeks, including the peak, marker and hover', async () => {
     await weeks(20)
+    town.recorded = true // a recording starts in week 13, between two readings
     const f = town.firms[0]
     f.st.splice(3, 3, 438, 384, 0)
     const c = canvas()
@@ -211,7 +212,11 @@ describe('cards of a growing town', () => {
     X.kit.upd()
     expect(card().querySelector('.dn_').textContent).toBe('Rent about $27 a week')
     X.kit.dig({ h, id: 'mine' })
-    expect(card().querySelector('.who b').textContent).toBe('$175')
+    // Week 1 is a reading of its own, with no part of week 4 in it. Week 5 is a quarter of the way to week 8.
+    expect(card().querySelector('.who b').textContent).toBe('$' + h.c[0])
+    X.clock.t = 4
+    X.kit.upd()
+    expect(card().querySelector('.who b').textContent).toBe('$' + Math.round(h.c[1] + (h.c[2] - h.c[1]) / 4).toLocaleString('en-US'))
     X.clock.t = 3
     X.kit.upd()
     expect(card().querySelector('.cap').textContent).toContain('Owes $24 in rent.')
