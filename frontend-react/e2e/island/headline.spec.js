@@ -193,9 +193,11 @@ for (const mode of ['3d', '2d']) for (const [width, height] of [[1366, 768], [12
       await expect(track).toHaveAttribute('aria-valuenow', '12')
       await page.keyboard.press('Escape')
       await expect(loss).toBeFocused()
-      // The week before, nobody can know it yet. The clinic's own loss in weeks 1 to 4 may still lead.
-      await at(11)
-      await expect(loss).not.toContainText(/Setup is over|Food Co-op/)
+      // The week before, nobody can know it yet. The clinic loses staff in weeks 1 to 4, inside setup, so that never leads.
+      for (const week of [11, 8, 4]) {
+        await at(week)
+        await expect(loss).toBeHidden()
+      }
       await at(12)
       await expect(loss).toHaveAccessibleName(words)
       await at(20)
