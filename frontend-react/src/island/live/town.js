@@ -21,6 +21,8 @@ const WEEKLY = [
 // Read from the people, with the decimals each is kept to.
 const FROM_PEOPLE = { out: 1, work: 1, ill: 1, late: 1, mid: 0, lo: 0, hi: 0, top: 1, bot: 1 }
 const HALL = ['inc', 'sup', 'hired', 'laid', 'out', 'no', 'seen', 'bad', 'debt']
+// The town hall's own crew, and what the server calls each number.
+const CREW = { moved: 'moved', wagesPaid: 'paid', crewCash: 'left', crewStaff: 'staff' }
 const STATE = { struggling: 's', growing: 'g' }
 const FIRM_ROWS = ['st', 'cash', 'rv', 'pr', 'pf']
 const SHORT = 90
@@ -64,7 +66,7 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
     pol: { ...DEFAULT_POLICY, ...setup.initial_policy },
     pt: [],
     w: Object.fromEntries([...WEEKLY, ...Object.keys(FROM_PEOPLE)].map(key => [key, []])),
-    g: Object.fromEntries(HALL.map(key => [key, []])),
+    g: Object.fromEntries([...HALL, ...Object.keys(CREW)].map(key => [key, []])),
     firms: [], ev: [], loan: [], shock: [], ai: [],
     hh: [],
     folk: { ids: [], ages: [] },
@@ -88,6 +90,7 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
   let last = null // the people figures of the newest reading, not rounded
   let lastDecision = null
   let flowBytes = 0
+  let tellsCrew = false // the server says when there is a crew, so a week without one is a real none
 
   // Shops far apart in the server's numbering can get the same name; the later one is told apart by a number.
   function firmName(firm) {
@@ -109,6 +112,7 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
       throw new Error(`The server named ${everyone.ids.length} people and ${everyone.ages.length} ages, expected ${town.n}`)
     }
     started = true
+    tellsCrew = everyone.setupWeeks !== undefined // servers that send this also send curated.publicWorks
     const { folk } = town
     const seen = countNames(everyone.ids)
     for (let i = 0; i < town.n; i += 1) {
@@ -175,6 +179,12 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
     g.seen[at] = counts.careCompleted ?? 0
     g.bad[at] = counts.loanDefaults ?? 0
     g.debt[at] = whole(govDebt * 1e6) // the frame sends millions
+    const crew = curated.publicWorks
+    for (const [key, sent] of Object.entries(CREW)) {
+      if (crew && !tellsCrew) g[key].fill(0, 0, at)
+      g[key][at] = crew ? round(crew[sent], 2) : tellsCrew ? 0 : null
+    }
+    if (crew) tellsCrew = true
   }
 
   function addEvents(frame) {
