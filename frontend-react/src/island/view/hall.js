@@ -134,13 +134,14 @@ const build = (panelOnly) => {
       w = Math.max(1, e - a),
       inn = mean(id, 'inc', t, w),
       help = mean(id, 'sup', t, w),
+      // What it held before week 1 is not known, so neither is what went out that week, apart from the help it paid.
+      unknown = e === 0,
       // what the hall moved to its own crew was moved once, so it is no weekly cost
       moved = transfersIn(T(id), a + 1, e),
-      out = Math.max(help, inn - (H[e] - H[a] + moved.reduce((s, z) => s + z.amount, 0)) / w),
+      out = unknown ? help : Math.max(help, inn - (H[e] - H[a] + moved.reduce((s, z) => s + z.amount, 0)) / w),
       m = grow(id)
     return {
       have: wk(id, 'hall', t) * m,
-      first: lerp(H[FIRST - 1], H[FIRST + 3], 0.25) * m,
       in: inn * m,
       help: help * m,
       other: (out - help) * m,
@@ -148,6 +149,7 @@ const build = (panelOnly) => {
       moved,
       gap: (inn - out) * m,
       debt: T(id).g.debt[e] * m,
+      unknown,
       early: e - a < 4, // too few weeks to say how long the money lasts
     }
   }
@@ -418,7 +420,7 @@ const build = (panelOnly) => {
         put_(once, oneOff(b.moved))
         L.style.color = even ? INK : !less ? GREEN_ : b.have / -b.gap < 260 ? '#ff9d8a' : INK
         put_(R[0], dollars(b.in))
-        put_(R[1], dollars(b.out))
+        put_(R[1], b.unknown ? '–' : dollars(b.out))
         K[1].hidden = b.other / unit < 0.4
         K[2].hidden = -b.gap / unit <= 0.25
         row(C[0], b.in / unit, 0, Math.max(0, -b.gap) / unit)
@@ -521,19 +523,21 @@ const build = (panelOnly) => {
         cv_ = $('.his', host),
         g = line_(cv_, 'What the richest tenth holds, week by week'),
         tick = reel()
-      let was = -1
+      let was = -1,
+        part = ''
       return () => {
         const t = clock.t,
           k = stepOf(t)
         tick()
         Graph.line(g, S(), t, { key: 'top', col: GOLD, unit: Graph.dollars, full: 1 })
-        if (k === was) return
+        if (k === was) return Graph.spoken(cv_, t, part)
         was = k
         const p = savingsParts(id, k),
           R = roundTo(p.s, 100)
         R.forEach((v, i) => put_(V[i], v || p.s[i] < 0.05 ? '$' + v : '&lt;$1'))
         p.each.forEach((v, i) => put_(E[i], dollars(v)))
-        Graph.spoken(cv_, t, `$${R[2]} of every $100`)
+        part = `$${R[2]} of every $100`
+        Graph.spoken(cv_, t, part)
         const c = C.c,
           W = C.w / 3,
           y0 = 78
@@ -676,7 +680,7 @@ const build = (panelOnly) => {
         put_(week, `Across town · Week ${w + 1}`)
         put_(A, num(g.hired[w] * grow(id)))
         put_(B, num(g.laid[w] * grow(id)))
-        bars(C, g, w, T(id).recorded ? FIRST - 2 : 1)
+        bars(C, g, w, T(id).recorded ? FIRST - 2 : 0)
         const L = news(id, w)
         put_(
           h3,
@@ -994,7 +998,7 @@ const build = (panelOnly) => {
     const g_ = (I.goldU = near(I.goldU || 0, on(I) && tab === 'savings' ? 1 : 0, o.dt, 5)),
       b = wk(I.id, 'hall', clock.t),
       n = clamp(
-        Math.round((b / Math.max(1, T(I.id).w.hall[Math.min(FIRST, Math.max(0, T(I.id).live))])) * 160),
+        Math.round((b / Math.max(1, T(I.id).w.hall[Math.min(FIRST, wkOf(I.id, clock.t))])) * 160),
         0,
         200,
       ),
@@ -1404,7 +1408,7 @@ const build = (panelOnly) => {
             const f = z.f,
               change = staffChange(f, k),
               d = change ? change.after - change.before : 0,
-              event = alive(f, k) && !alive(f, k - 1) ? 'opened' : !alive(f, k) && alive(f, k - 1) ? 'closed' : ''
+              event = !k ? '' : alive(f, k) && !alive(f, k - 1) ? 'opened' : !alive(f, k) && alive(f, k - 1) ? 'closed' : ''
             return [z, d, event, change]
           })
           .filter((z) => z[2] || Math.abs(z[1]) >= 2)

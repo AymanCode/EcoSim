@@ -63,6 +63,7 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
     live: -1,
     k: -1,
     done: false,
+    setupWeeks: null, // how many weeks it spends setting up, if the server says
     pol: { ...DEFAULT_POLICY, ...setup.initial_policy },
     pt: [],
     w: Object.fromEntries([...WEEKLY, ...Object.keys(FROM_PEOPLE)].map(key => [key, []])),
@@ -112,6 +113,7 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
       throw new Error(`The server named ${everyone.ids.length} people and ${everyone.ages.length} ages, expected ${town.n}`)
     }
     started = true
+    if (Number.isInteger(everyone.setupWeeks) && everyone.setupWeeks > 0) town.setupWeeks = everyone.setupWeeks
     tellsCrew = everyone.setupWeeks !== undefined // servers that send this also send curated.publicWorks
     const { folk } = town
     const seen = countNames(everyone.ids)

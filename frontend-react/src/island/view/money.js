@@ -9,7 +9,7 @@ const KINDS = {
   hall: ['Town hall support', 'Paid back to the town hall', 'town hall support', 'the town hall'],
   share: ['Business payouts', 'Business payouts', 'business payouts', 'business payouts'],
   own: ['From a business that closed', 'Put into a new business', 'a business that closed', 'a new business'],
-  pool: ['New premises and projects', 'New premises and projects', 'new premises and projects', 'new premises and projects'],
+  pool: ['New premises and projects', 'New premises and projects', 'money from new premises and projects', 'new premises and projects'],
   once: ['One-off payments', 'One-off costs', 'one-off payments', 'one-off costs'],
   shop: ['Refunds from shops', 'Food and services', 'refunds from shops', 'food and services'],
   rent: ['Rent paid back', 'Rent', 'rent paid back', 'rent'],

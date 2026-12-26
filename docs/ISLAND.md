@@ -25,6 +25,27 @@ resident you opened in this town on this map. Select their employer to visit it,
 **Back** to return to the same person. For someone without a job, the jobless pay line shows
 the local rule. The town may pay less when money runs short.
 
+A town you run opens at every week from week 1, on the week slider and on every graph. The weeks it
+spends setting up are marked on the slider, and the week says so: "Year 1, week 5 · setting up". The mark comes
+from the server's `setupWeeks`. Without it there is no mark. The town hall shows a dash for what went out in week 1,
+because nobody knows what it held before.
+
+A recorded town starts in week 13. In weeks 1 to 10 its town was setting up: from week 2 to week 10 every person in the
+nine files works for a co-op, so the recording would say that nobody wants a job. The slider hatches the first 12 weeks and
+gives the reason, also in its spoken description. Beside a recording, your own town starts in week 13 too.
+
+When one business loses staff equal to at least 5% of the town's households between two readings, that
+leads the town: "72 → 0 staff at Town Food Co-op, weeks 16 to 20". The sentence that is there in other
+weeks stays under it in 3D. On the street map the loss is a button beside the people who want a job, on
+screens at least 900 pixels wide. Select it to open that business's Staff chart at the same week, and close
+the chart to return to it. The newest loss on screen counts, for eight weeks, and later weeks are never read
+(`headlineLoss` in `view/staffing.js`). News keeps its own limit of 1%. If the town says how long setup was
+(`town.setupWeeks`), the loss in the reading that spans the end of setup says that setup is over. The other
+views, Compare, Leaders and a town shown at another size do not lead with a loss.
+
+While a public Food or Services provider is open and no private shop is, the island says that the town
+co-ops make every sale. "No shops yet" means that nothing is open.
+
 **New town** shows the starting rules, household count, duration and seed. Choose **Custom policy**
 to edit the rules directly. The slider goes from 0 to 10,000 households in steps of one. You can also
 type the exact number. Starting a town takes at least 3 households.
@@ -107,6 +128,7 @@ town = {
   recorded,                  // true for the files that ship with the app
   live,                      // newest week index with both totals and people. Nothing may read past it
   k,                         // newest filled reading
+  setupWeeks,                // how many weeks it spends setting up. null when the server did not say, 10 in the recordings
   done,                      // the run reached its horizon or was finished
   pol,                       // rules in force now
   pt: [[tick, rules]],       // rules in force from each tick on
@@ -155,6 +177,8 @@ screen and gives its weeks. It keeps apart what was never recorded, what was let
 came in or went out. Recorded towns show the change alone.
 
 The home card uses the selected reading for live rent, including after a run is extended.
+`stepF(t)` in `view/core.js` gives a week's place between the readings and `weekAt(k)` goes back: week 1 is reading 0, week 4 is
+reading 1. `clock.first` is the first week that can be opened, 0 for towns you run and 12 with a recording on screen.
 Live household values such as savings and mood interpolate from the week 1 reading to the week 4 reading, then between readings four weeks apart.
 
 `w`, from the tick frame (`C` = `curated`, `P` = `metrics.payment`, `N` = households, money rounded to 0.1):
@@ -246,7 +270,7 @@ run.pause() run.resume() run.setRules(i, changes) run.extend(weeks) run.finish()
 decisions shows what the player did in the same place as what a leader did.
 
 Diamonds on the week slider mark town hall decisions, including decisions to leave the rules
-alone. Up and Down move one week. In Town Hall, the decision week shows one reading.
+alone. Up and Down move one week, there and on the graphs. In Town Hall, the decision week shows one reading.
 Once a later week is available, a changed rule compares the last reading before it took effect
 with the week on screen or the next decision, whichever comes first. Live job counts use the
 last actual household reading before the change and give its date. For example, a service
