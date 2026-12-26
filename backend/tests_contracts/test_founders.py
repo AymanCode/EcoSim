@@ -226,6 +226,17 @@ def test_a_founder_takes_home_no_more_than_the_shop_made(factory, switch):
     assert _manager_pay(factory, made=0.0) == pytest.approx(120.0)
 
 
+def test_a_founder_does_not_take_home_the_banks_money(factory, switch):
+    def takes(loan, manager=1):
+        shop = factory.firm(firm_id=8, is_baseline=False, owners=[1], ceo_household_id=manager, cash_balance=20_000.0,
+                            bank_loan_remaining=loan)
+        return shop.pay_out_spare_cash({1: _person(factory)}, lambda _: False)
+    assert takes(18_000.0) == 0.0 < takes(4_000.0) < takes(0.0)
+    assert takes(18_000.0, manager=None) == takes(0.0)  # owners who do not run the shop follow the usual rule
+    switch(False)
+    assert takes(18_000.0) == takes(0.0)
+
+
 # --- closing by choice --------------------------------------------------------
 
 def _tired_shop(factory, *, patience=0.0, lean=60, made=10.0, cash=2_000.0, age=80, **more):
