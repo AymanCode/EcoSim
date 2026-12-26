@@ -76,6 +76,9 @@ def test_it_grows_back_faster_when_bigger_and_never_below_the_fallback(factory):
     assert staffed(5, 3_000.0) == 10
     assert staffed(60, 3_000.0) == 75
     assert staffed(5, 0.0) == 5
+    coming_back = _grocer(factory, staff=5, orders=3_000.0, first_week=True)  # the look at the trade starts over
+    coming_back.public_grocer.covered = True
+    assert _staff_after(coming_back) == 10
 
 
 def test_only_the_fallback_refuses_to_sell_below_cost(factory):
@@ -201,6 +204,13 @@ def test_an_empty_or_short_treasury_pays_no_more_than_it_has(factory):
     assert economy.last_tick_gov_public_grocer_pay == pytest.approx(120.0) and sum(paid.values()) == pytest.approx(220.0)
 
 
+def test_nothing_is_paid_to_a_grocer_with_nobody_to_pay(factory):
+    economy, shop = _town_of_shops(factory)
+    shop.public_grocer.covered, shop.employees, shop.cash_balance = True, [], -100.0
+    cover_pay(economy, {})
+    assert economy.last_tick_gov_public_grocer_pay == 0.0 and shop.cash_balance == -100.0
+
+
 def test_nothing_is_paid_before_the_first_look(factory):
     economy, _, paid = _payday(factory, covered=False)
     assert economy.last_tick_gov_public_grocer_pay == 0.0 and sum(paid.values()) == pytest.approx(100.0)
@@ -267,7 +277,7 @@ def test_the_fallback_keeps_paid_staff_and_comes_back_when_private_shops_close()
     _, weeks = _town(then=close_every_private_grocer)
     staff, sold, fallback, unpaid = zip(*weeks)
     assert not any(fallback) and not any(unpaid)
-    assert max(staff) > 3 * staff[0]
+    assert min(staff) >= 2 and max(staff) > 6  # nobody is let go in the week it has to step in
     assert min(sold[1:]) > 0.0
     assert sum(sold[-8:]) / 8 > 0.8 * 150 * CONFIG.households.min_food_per_tick
 

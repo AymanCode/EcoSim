@@ -85,7 +85,7 @@ def plan_staff(firm: Any, households: int) -> Tuple[int, int, int]:
     wanted = firm._workers_for_sales(cfg.public_grocer_spare_staff * orders)
     if grocer.covered:
         wanted = max(wanted, smallest)
-    if not grocer.town_sales:  # the week private shops open, half its warm-up staff leave
+    if not grocer.covered and not grocer.town_sales:  # the week private shops open, half its warm-up staff leave
         half = current // 2
         return min(wanted, current - half), max(5, step), half
     return wanted, max(5, step), max(1, step)
@@ -124,7 +124,7 @@ def cover_pay(economy: Any, frozen_wages: Dict[int, float]) -> None:
         state = economy.payment_state
         wages = math.fsum(frozen_wages.get(hid, 0.0) for hid in firm.employees)
         treasury = economy._payment_free_treasury_cash()
-        for_wages = min(treasury, max(0.0, wages - firm.cash_balance))
+        for_wages = min(treasury, max(0.0, wages - firm.cash_balance)) if wages > 0.0 else 0.0
         firm.cash_balance += for_wages
 
         claims = state["wage_claims"]
