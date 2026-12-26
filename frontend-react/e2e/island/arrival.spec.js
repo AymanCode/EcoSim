@@ -64,6 +64,36 @@ for (const pair of [false, true]) {
   })
 }
 
+for (const pair of [false, true]) {
+  test('Back during startup returns to Places ' + (pair ? 'after the first of two towns draws' : 'before a town draws'), async ({ page }) => {
+    const setups = await openSetup(page, { pair, reduced: !pair })
+    // Interrupt the actual drawing phase, independent of the machine's frame rate.
+    await page.evaluate(() => {
+      function interrupt() {
+        const ids = location.hash.match(/live\d+x\d+/g) ?? []
+        const towns = ids.map(id => window.__i.isl[id])
+        const drawn = towns.filter(town => town?.ready && town.cam && town.c?.full)
+        if (towns.some(town => town?.setting) && drawn.length === towns.length - 1) {
+          window.interrupted = location.hash
+          history.back()
+          return
+        }
+        requestAnimationFrame(interrupt)
+      }
+      requestAnimationFrame(interrupt)
+    })
+    await page.locator('.st-dock > .st-go').click()
+    await page.waitForFunction(() => window.interrupted && location.hash !== window.interrupted)
+    await expect(page.locator('.start-host')).toHaveCount(0)
+    await expect(page.locator('#begin')).toBeVisible()
+    await expect(page.locator('[inert] #begin')).toHaveCount(0)
+    await expect.poll(() => page.evaluate(() => window.__island.session.current().state)).toBe('paused')
+    await page.goForward()
+    await page.waitForFunction(() => location.hash === window.interrupted && window.__island.session.current().state === 'running')
+    expect(setups).toHaveLength(pair ? 2 : 1)
+  })
+}
+
 test('losing 3D during startup leaves the 2D fallback usable without another setup', async ({ page }) => {
   const setups = await openSetup(page, { reduced: true })
   await page.evaluate(() => {

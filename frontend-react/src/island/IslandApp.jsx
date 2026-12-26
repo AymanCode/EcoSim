@@ -87,10 +87,16 @@ export default function IslandApp() {
       }
       view.go(addressOf(ids))
     })
+    // Back can take us off the new map before it draws. Leave pausing to session.at.
+    const navigated = () => {
+      if (player.onDraw && location.hash.slice(1) !== addressOf(shown)) closeSetup()
+    }
+    window.addEventListener('hashchange', navigated)
     // The server is held just ahead of the week that has been shown.
     const quiet = view.clock.onWeek((week) => session.shown(week))
     const detach = session.attach()
     return () => {
+      window.removeEventListener('hashchange', navigated)
       stop()
       quiet()
       detach()
