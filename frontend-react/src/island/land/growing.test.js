@@ -155,6 +155,39 @@ describe('a shop that loses its land fast', () => {
 })
 
 describe('land while a reading lands', () => {
+  it('keeps a building on its moving sliver when area alone allows a hop', () => {
+    const patch = [[0, 0], [2000, 0], [2000, 2], [0, 2]]
+    const shops = [
+      { x: 25, y: 1, w: [615, 615, 1015], share: [1, 1, 1] },
+      { x: 50, y: 1, w: [0, 0, 0], share: [1, 1, 1] },
+      { x: 75, y: 1, w: [615, 615, 215], share: [1, 1, 1] },
+    ]
+    const at = (t, visit) => landAt([{ patch, shops }], t, 2, visit)
+    const shop = shops[1]
+    const plotAt = (t) => {
+      let plot
+      at(t, (which, cell) => { if (which === shop) plot = cell })
+      return plot
+    }
+    let week = 3
+    const target = 4.5
+    let seat = standNear(plotAt(week), 2.2, [50, 1])
+    const shift = (a, b) => Math.hypot(a.at[0] - b.at[0], a.at[1] - b.at[1])
+    const without = stepTo(week, target, target, at)
+    expect(shift(seat, standNear(plotAt(without), 2.2, [50, 1], seat))).toBeGreaterThan(1.1)
+
+    for (let frame = 0; frame < 20 && week < target; frame++) {
+      const next = stepTo(week, target, target, at, (which) => which === shop ? seat.at : null)
+      expect(next).toBeGreaterThan(week)
+      const plot = plotAt(next), drawn = standNear(plot, 2.2, [50, 1], seat)
+      expect(shift(seat, drawn)).toBeLessThan(1.1)
+      expect(Geo.depth(plot, ...drawn.at)).toBeGreaterThanOrEqual(-1e-8)
+      seat = drawn
+      week = next
+    }
+    expect(week).toBe(target)
+  })
+
   // A small town where a big shop closes at reading 3 and its neighbours take over.
   const usual = [[32, 32, 32, 0, 0, 0, 0], [28, 28, 28, 40, 42, 41, 40], [22, 22, 22, 33, 31, 32, 34], [18, 18, 18, 27, 27, 27, 26]]
   // The same with a shop that has most of the bank, and a second upset right after: harder than a real town gets.

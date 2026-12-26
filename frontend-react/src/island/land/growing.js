@@ -61,7 +61,7 @@ export const edgeOf = patch => Math.max(...patch.map(([x, y]) => y + Geo.SLOPE *
 
 // How much of its bank each shop has in a week, 0 to 1: the same land the borders draw. `banks` holds the ground and
 // its shops, `[{ patch, shops }]`, and a shop has its place `x, y`, its land `share` and its pull `w` per reading.
-export function landAt(banks, t, last) {
+export function landAt(banks, t, last, plot) {
   const { k, k1, u } = between(t, last)
   const out = new Map()
   for (const { patch, shops } of banks) {
@@ -71,6 +71,7 @@ export function landAt(banks, t, last) {
     on.forEach((s, i) => {
       const P = Geo.cell(patch, S, i)
       out.set(s, P.length > 2 ? Geo.area(P) / all : 0)
+      if (P.length > 2) plot?.(s, P)
     })
   }
   return out
@@ -92,16 +93,28 @@ const biggest = (a, b) => {
 // The week to draw next on the way from one week to another. A shop that closes or doubles can hand over a fifth of
 // the bank in a week, and one slow picture would show that as a jump. So the land takes the busy part in smaller steps
 // and catches up after it. `clock` is the week it is really in, `at` gives the land for a week.
-export function stepTo(from, to, clock, at) {
+export function stepTo(from, to, clock, at, priorSeat) {
   const most = MOST * Math.max(1, Math.abs(clock - from) / TRAIL)
   const was = at(from)
   let d = to - from
-  for (let i = 0; i < 6 && Math.abs(d) > CREEP; i++) {
-    const jump = biggest(was, at(from + d))
-    if (jump <= most) break
-    d = Math.sign(d) * Math.max(CREEP, Math.abs(d) * Math.min(0.9, (0.95 * most) / jump))
+  let drift = 0
+  const measure = priorSeat && ((shop, plot) => {
+    const seat = priorSeat(shop)
+    if (!seat) return
+    const [x, y] = Geo.nearest(straight(plot), ...seat)
+    drift = Math.max(drift, Math.hypot(x - seat[0], y - seat[1]))
+  })
+  for (let i = 0; i <= 6; i++) {
+    drift = 0
+    const jump = biggest(was, at(from + d, measure))
+    // A sliver can travel far even though its area barely changes. Leave room for
+    // the shop to keep a foothold in the new plot, even when it cannot fit there at full size.
+    const slide = drift / (2 * STRIDE)
+    if (slide <= 1 && (jump <= most || Math.abs(d) <= CREEP || i === 6)) return from + d
+    const limit = Math.max(jump / most, slide)
+    d = Math.sign(d) * Math.max(slide > 1 ? 0 : CREEP, Math.abs(d) * Math.min(0.9, 0.95 / limit))
   }
-  return from + d
+  return from
 }
 
 // Where the front shop may stand on its land, and how big it is drawn (1 is full size). `m` is the size of a house.
