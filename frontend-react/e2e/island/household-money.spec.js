@@ -23,6 +23,7 @@ for (const [mode, width, height] of [['3d', 1366, 768], ['2d', 1280, 640]]) {
       await page.getByLabel('Exact households').fill('100')
       await page.getByRole('button', { name: '1 year', exact: true }).click()
       await page.locator('.st-dock .st-go').click()
+      await expect(page).toHaveURL(/#live\d+x\d+$/, { timeout: 20_000 })
       const track = page.locator('.trk')
       const now = async () => Number(await track.getAttribute('aria-valuenow'))
       await expect.poll(now, { timeout: 90_000 }).toBeGreaterThan(20)
@@ -65,8 +66,9 @@ for (const [mode, width, height] of [['3d', 1366, 768], ['2d', 1280, 640]]) {
       await expect(sum).toHaveAttribute('aria-expanded', 'true')
       expect(await sum.innerText()).toBe(words)
 
-      // Into the four weeks before.
-      while (await now() >= end) await track.press('ArrowLeft')
+      // One press goes back four weeks.
+      await track.press('ArrowLeft')
+      await expect(track).toHaveAttribute('aria-valuenow', String(week - 4))
       await expect(sum).toContainText(`weeks ${end - 7} to ${end - 4}`)
       await page.keyboard.press('Escape')
       await expect(card).not.toHaveClass(/\bon\b/)

@@ -23,6 +23,7 @@ describe('where the years of a graph end', () => {
     expect(endOf(51, 51)).toBe(52)
     expect(endOf(55, 103)).toBe(104)
     expect(endOf(70, 259, true)).toBe(71)
+    expect([endOf(3, 51, true), endOf(3, 51, true, 2), endOf(0, 51, true, 2), endOf(0, 7, false, 2)]).toEqual([14, 4, 2, 8])
   })
 })
 
