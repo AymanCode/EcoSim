@@ -4,6 +4,12 @@ Notable changes and decisions for EcoSim, newest first. The project does not use
 
 ## Unreleased
 
+### 2026-12-26 - Exploring one island
+
+I kept **Town trends** and pay focused on the island you picked. **Business** now shows every open
+shop and stall. I added arrows to move from one shop or resident to the next on both maps. I used
+green for good health, yellow for poor health and red when someone is too ill to work.
+
 ### 2026-12-25 — Choosing a town's size and exploring both maps
 
 I replaced the household presets with a slider and an exact count. I put the current rules next to **Custom policy** so you can see what you'll start with and change it for either town.

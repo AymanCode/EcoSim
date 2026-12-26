@@ -8,8 +8,14 @@ On either map, use the arrows in Places to pick a town by name and see its typic
 The middle button enters that town. Inside, the arrows lead to a resident, a shop if one is open,
 town hall and pay. Each button shows a result from the selected week or the latest reading by then.
 Use the left and right arrow keys with the bar in focus. Escape closes the card and returns focus.
-**Town trends** opens Jobs, Pay, Food, Rent, Savings and Mood. Typical pay uses the same four-week
-average as the Pay chart.
+**Town trends** opens Jobs, Pay, Food, Rent, Savings and Mood for this town. **Explore pay** opens
+the Pay chart directly. Both show the same four-week average for the week you chose.
+
+Choose **Business** in 3D to light up open shops and market stalls. The arrows below the map
+name a business and show its sales. Choose **Visit** to move closer. On either map, use **Previous**
+and **Next** on a business or resident card to move between them without changing the week.
+The arrow keys also work when those buttons or Close have focus. Back returns to the card you
+came from. Close takes you back to the map.
 
 **New town** shows the starting rules, household count, duration and seed. Choose **Custom policy**
 to edit the rules directly. The slider goes from 0 to 10,000 households in steps of one. You can also
@@ -53,7 +59,8 @@ employer at the displayed reading. Only that route is highlighted. Reduced motio
 
 The map in `src/island/rush/` samples up to 64 households and has up to 42 business sites, depending on
 street space. The counts use the whole town. Food and Services shops grow with their share of sales in their
-own trade. Pink marks poor health. Lower mood brings cooler colors and snow, using the island's four-week
+own trade. Both maps use green for well, yellow for poorly but able to work and red for too ill to work.
+Lower mood brings cooler colors and snow, using the island's four-week
 average. The street drawing is cached between weather changes. The camera skips buildings beyond the
 visible area, leaving room for shadows and lights. Moving scenes target 20 frames per second
 and stop drawing while hidden, covered by setup or at rest.
