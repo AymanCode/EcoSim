@@ -99,6 +99,11 @@ export function bootRush(ready) {
   }
   cv.setAttribute('aria-label', 'Street map. Choose a person, business or town hall.')
   cv.setAttribute('aria-describedby', 'key')
+  const jobless = el('button', 'jobless-link', '<b></b> want a job' + ICON.back)
+  jobless.type = 'button'
+  jobless.dataset.jobless = ''
+  jobless.setAttribute('aria-controls', 'sheet')
+  jobless.onclick = () => openFrom(jobless, () => dig({ beach: 1, id: route.a }))
   watchSize(dock, () => player.dock(dock.offsetHeight))
   watchSize($('header'), () => wake())
 
@@ -122,6 +127,7 @@ export function bootRush(ready) {
     $('.tabs [aria-selected="true"]', sheet)?.focus({ preventScroll: true })
   }
   function select() {
+    jobless.hidden = !!sel
     if (meet) meet.hidden = !!sel
     report.setAttribute('aria-expanded', !!sel?.town)
     if (sel?.town) clock.on = false
@@ -172,6 +178,7 @@ export function bootRush(ready) {
         $('#begin').onclick = () => player.setup()
       } else if (route.v === 'place') {
         corner.innerHTML = '<button class="hall-link">Town hall</button>'
+        corner.prepend(jobless)
         $('.hall-link').onclick = () => dig({ id: route.a, hall: 1 })
       } else if (route.v === 'compare' && T(ids[0]).matchedRun && T(ids[0]).matchedRun === T(ids[1]).matchedRun) {
         // Each small map is one button that enters the town. Stay in Compare
@@ -220,6 +227,8 @@ export function bootRush(ready) {
     },
     say(t) {
       if (route.v !== 'place') return ''
+      const looking = number(count(route.a, t, 'l'))
+      if (jobless.firstChild.textContent !== looking) jobless.firstChild.textContent = looking
       return '<b>' + number(count(route.a, t, 'w')) + '</b> in work out of ' + number(T(route.a).hh.length)
     },
     beat() {

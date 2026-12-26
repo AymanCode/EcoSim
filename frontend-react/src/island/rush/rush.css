@@ -10,6 +10,34 @@
 .island.rush #back {
   margin-block: 0;
 }
+.island.rush .jobless-link {
+  display: none;
+}
+@media (min-width: 900px) {
+  .island.rush .jobless-link:not([hidden]) {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    vertical-align: middle;
+    margin-right: 10px;
+    min-height: 44px;
+    padding: 0 10px 0 14px;
+    border-radius: 8px;
+    background: var(--fill);
+    font-size: 17px;
+  }
+  .island.rush .jobless-link b {
+    color: var(--acc);
+    font-variant-numeric: tabular-nums;
+  }
+  .island.rush .jobless-link svg {
+    width: 16px;
+    transform: rotate(180deg);
+  }
+  .island.rush .jobless-link:is(:hover, :focus-visible) {
+    background: var(--line);
+  }
+}
 .island.rush #begin,
 .island.rush .meet-pair,
 .island.rush .hall-link,

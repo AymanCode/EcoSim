@@ -2426,7 +2426,7 @@ export function bootIsle(onReady) {
         go: go_,
       })
     return [
-      put(b, 'l', 'want a job', () => dig({ beach: 1, id: I.id })),
+      put(b, 'l', 'want a job', (e) => openFrom(e.currentTarget, () => dig({ beach: 1, id: I.id }))),
       !wide && c[1] > s.y1 - 30
         ? {
             tight: 1,
