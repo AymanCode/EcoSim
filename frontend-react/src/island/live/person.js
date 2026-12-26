@@ -61,7 +61,6 @@ export class Person {
 
   get id() { return this.#town.folk.ids[this.i] }
   get age() { return this.#town.folk.ages[this.i] }
-  get rent() { return this.#town.folk.rent[this.i] }
   get name() { return personName(this.id, this.#seen) }
   get P() { return this.#town.folk }
 
@@ -72,6 +71,7 @@ export class Person {
   get pay() { return this.#row('W') }
   get owe() { return this.#row('O') }
   get x() { return this.#row('X') }
+  rentAt(k) { return this.#row('R')[k] }
 
   // 'w' works, 'l' looks for work, 'o' cannot work, 'x' gone.
   get s() { return this.#read('s', code => STATE_LETTER[code] ?? 'w', true) }

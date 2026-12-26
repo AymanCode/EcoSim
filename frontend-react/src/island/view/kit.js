@@ -19,6 +19,7 @@ import {
   grow,
   hv,
   kOf,
+  lerp,
   life,
   loop,
   mix,
@@ -40,7 +41,8 @@ import {
 } from './core.js'
 import { Cards } from './cards.js'
 import { FID, T, towns } from './towns.js'
-import { GONE, UNABLE } from '../codes.js'
+import { GONE, UNABLE, tickOfStep } from '../codes.js'
+import { Person } from '../live/person.js'
 import { Graph } from './graph.js'
 import { Hall } from './hall.js'
 import { LEADERS, PLACES, need } from './recorded.js'
@@ -71,7 +73,15 @@ export const low = (n) => n.replace('The', 'the').replace('Fixed', 'fixed'),
     const x = Math.sin(n * 127.1 + 11.7) * 43758.5453
     return x - Math.floor(x)
   }
-export const saved = (h, t) => Math.max(0, hv(h, 'c', t)),
+const secondReadingWeek = tickOfStep(1) - 1
+export const householdValue = (h, key, t) => {
+  if (h instanceof Person && h.P.k >= 1 && t < secondReadingWeek) {
+    const values = h[key]
+    return lerp(values[0], values[1], Math.max(0, t) / secondReadingWeek)
+  }
+  return hv(h, key, t)
+}
+export const saved = (h, t) => Math.max(0, householdValue(h, 'c', t)),
   alive = (f, k) => k >= f.from_ && k - f.from_ < f.st.length && f.z[k - f.from_] !== 'x',
   staff = (f, k) => (alive(f, k) ? f.st[k - f.from_] : 0),
   weak = (f, k) => alive(f, k) && f.z[k - f.from_] === 's'

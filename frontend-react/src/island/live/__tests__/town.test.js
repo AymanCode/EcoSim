@@ -246,7 +246,7 @@ describe('ten thousand people', () => {
     const town = create(n, 520)
     const firms = Array.from({ length: 300 }, (_, i) => shop(i + 1))
     const blocks = Object.values(town.folk).filter(ArrayBuffer.isView)
-    expect(blocks).toHaveLength(7)
+    expect(blocks).toHaveLength(8)
     for (const block of blocks) expect(block).toHaveLength(n * 131)
     const took = []
     for (const message of weeksOf(1, 40, n, { frame: () => ({ firms }), person: tick => i => ({ firm: 1 + ((i + tick) % 300), savings: (i * 7919) % 90000 }) })) {
