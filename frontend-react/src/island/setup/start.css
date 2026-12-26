@@ -551,6 +551,42 @@
   .island .st-options b { margin-top: 4px; font-size: 22px; }
   .island .st-tree { height: 48px; }
 }
+/* A laptop can lose over a hundred pixels to the browser toolbar. Put the
+   trees beside the years and keep Start outside the scrolling choices. */
+@media (min-width: 900px) and (min-height: 561px) and (max-height: 749px) {
+  .island .start-town { --row: clamp(72px, 16dvh - 30px, 80px); --gap: 6px; }
+  .island .st-dock { padding-block: 8px 10px; }
+  .island .st-policy dl div { min-height: 25px; }
+  .island .st-panes { min-height: 0; overflow-y: auto; gap: 6px; }
+  .island .st-options { margin-inline: 0; }
+  .island .st-options.ideas button { padding-block: 3px; }
+  .island .st-options.ideas button > :first-child {
+    max-width: calc(var(--row) - 41px);
+    max-height: calc(var(--row) - 41px);
+  }
+  .island .st-options.years button {
+    display: grid;
+    grid-template-columns: auto auto;
+    justify-content: center;
+    column-gap: 6px;
+    row-gap: 0;
+  }
+  .island .st-tree { grid-row: span 2; height: 40px; width: 36px; }
+  .island .st-options b { margin-top: 0; }
+  .island .st-seed { row-gap: 4px; }
+}
+@media (min-width: 900px) and (max-width: 1239px) and (min-height: 561px) and (max-height: 749px) {
+  .island .st-dock { padding-inline: 16px; }
+  .island .st-seed p { font-size: 14px; }
+}
+@media (min-width: 900px) and (min-height: 561px) and (max-height: 629px) {
+  .island .start-town { --row: 64px; }
+  .island .st-size input[type=range] { height: 36px; }
+  .island .st-options.ideas button { padding-block: 2px; gap: 0; }
+  .island .st-options.ideas button > :first-child { width: 24px; height: 24px; }
+  .island .st-pane:has(.years) { display: grid; grid-template-columns: 56px 1fr; align-items: center; }
+  .island .st-tree { width: 28px; }
+}
 @media (min-width: 1120px) and (min-height: 561px), (min-width: 640px) and (max-width: 899px) and (min-height: 561px) {
   .island .two .st-stage { grid-template-columns: 1fr 1fr; }
   .island .two .st-town { grid-template: auto auto minmax(0, min(37vw, 52dvh)) 44px / 1fr; align-content: center; justify-items: center; padding: 0 12px; }

@@ -23,6 +23,38 @@ async function openSetup(page) {
   return { dialog, exact, slider, start, compare, setups, sockets: () => sockets }
 }
 
+test('Start is fully visible before scrolling, even with the laptop toolbar', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 640 })
+  const { dialog, start, compare, exact, sockets } = await openSetup(page)
+  for (const pair of [false, true]) {
+    if (pair) {
+      await exact.fill('10000')
+      await compare.click()
+      await expect(exact).toHaveValue('5000')
+    }
+    for (const [width, height] of [[1280, 640], [1366, 720], [1366, 768], [1280, 580]]) {
+      await page.setViewportSize({ width, height })
+      await expect(start).toBeInViewport({ ratio: 1 })
+      await expect(start).toBeEnabled()
+      const hidden = await dialog.evaluate(root => {
+        const dock = root.querySelector('.st-dock')
+        const panes = root.querySelector('.st-panes')
+        const b = dock.querySelector('.st-go')
+        const r = b.getBoundingClientRect()
+        return {
+          covered: !b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)),
+          scrolled: dock.scrollTop,
+          choices: panes.scrollHeight - panes.clientHeight,
+        }
+      })
+      expect(hidden.covered).toBe(false)
+      expect(hidden.scrolled).toBe(0)
+      if (height >= 640) expect(hidden.choices).toBeLessThanOrEqual(1)
+    }
+  }
+  expect(sockets()).toBe(0)
+})
+
 test('a laptop can set a precise count and a custom policy before connecting', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 })
   const { dialog, exact, slider, start, setups, sockets } = await openSetup(page)
