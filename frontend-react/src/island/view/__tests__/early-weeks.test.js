@@ -134,7 +134,7 @@ describe('what the slider says about the first weeks', () => {
     expect(slider()).toHaveAttribute('aria-valuemin', '13')
     expect(slider()).toHaveAttribute('aria-valuenow', '13')
     expect(host.querySelector('.early')).toHaveAttribute('data-gone')
-    expect(host.querySelector('.why')).toHaveTextContent('The recording starts in week 13, once the town is set up.')
+    expect(host.querySelector('.lead-in')).toHaveTextContent('The recording starts in week 13, once the town is set up.')
     bar.marks([{ t: 12 }])
     bar.draw()
     expect(slider()).toHaveAccessibleDescription(new RegExp('1 town hall decision.*starts in week 13'))

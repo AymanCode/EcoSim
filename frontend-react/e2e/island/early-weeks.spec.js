@@ -3,6 +3,7 @@ import { ExperimentRegister } from '../../scripts/island/made-up-rules.mjs'
 import { Session } from '../../scripts/island/made-up-server.mjs'
 
 const WEEKS = [1, 3, 5, 8, 12]
+test.use({ actionTimeout: 15_000 })
 const LAPTOPS = [[1366, 768], [1280, 640]]
 const trk = page => page.locator('.trk')
 
@@ -52,7 +53,7 @@ async function shows(page, week) {
 // The sentence has room of its own: inside the slider, clear of the week and of the year names.
 async function noteFits(page) {
   expect(await page.evaluate(() => {
-    const box = s => document.querySelector(s).getBoundingClientRect(), why = box('.trk .why'), bar = box('.trk'), at = box('.trk .at')
+    const box = s => document.querySelector(s).getBoundingClientRect(), why = box('.trk .lead-in'), bar = box('.trk'), at = box('.trk .at')
     const years = [...document.querySelectorAll('.trk span:not(.off)')].map(n => n.getBoundingClientRect())
     return why.width > 0 && why.left >= at.right && why.right <= bar.right + 1 && why.bottom <= innerHeight &&
       years.every(y => y.right <= why.left || y.left >= why.right)
@@ -74,13 +75,13 @@ for (const mode of ['3d', '2d']) {
         await clickWeek(page, week)
         await shows(page, week)
         if (week === 3 || week === 5) {
-          await expect(page.locator('.trk .why')).toHaveText('The town is setting up. The co-ops hire almost everyone.')
+          await expect(page.locator('.trk .lead-in')).toHaveText('The town is setting up. The co-ops hire almost everyone.')
           await noteFits(page)
           await page.screenshot({ path: info.outputPath(`week-${week}-${mode}-${width}x${height}.png`) })
         }
       }
-      await expect(page.locator('.trk .why')).toBeHidden()
-      await page.locator('#more').click()
+      await expect(page.locator('.trk .lead-in')).toBeHidden()
+      await page.getByRole('button', { name: 'How the town is doing' }).click()
       await page.getByRole('tab', { name: 'Pay', exact: true }).click()
       const chart = sheet.locator('.his')
       for (const week of WEEKS) {
@@ -116,10 +117,10 @@ for (const mode of ['3d', '2d']) {
       await expect(trk(page)).toHaveAccessibleDescription(
         /The recording starts in week 13\. In weeks 1 to 10 the town was setting up, and the co-ops hired almost everyone\./)
       await trk(page).press('End')
-      await expect(page.locator('.trk .why')).toBeHidden()
+      await expect(page.locator('.trk .lead-in')).toBeHidden()
       await clickWeek(page, 3)
       await expect(trk(page)).toHaveAttribute('aria-valuenow', '13')
-      await expect(page.locator('.trk .why')).toContainText('The recording starts in week 13')
+      await expect(page.locator('.trk .lead-in')).toContainText('The recording starts in week 13')
       await noteFits(page)
       await page.screenshot({ path: info.outputPath(`recorded-${mode}-${width}x${height}.png`) })
       await trk(page).press('End')

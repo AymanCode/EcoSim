@@ -370,13 +370,13 @@ export function timebar(host) {
     years_ = () =>
       Array.from({ length: count_() }, (_, i) => `<span><b>${i === 0 ? 'Year 1' : i + 1}</b></span>`).join('')
   host.classList.add('tb')
-  host.innerHTML = `<button id="play" aria-label="Play"><svg viewBox="0 0 24 24" width="24" height="24"><path class="i" d=""/></svg></button><div class="trk" role="slider" tabindex="0" aria-label="Week" aria-valuemin="1"><div class="rail"></div><div class="early" hidden></div><div class="lived"></div><div class="fill"></div>${years_()}<div class="mk"></div><div class="knob"></div><div class="at"></div><div class="why" aria-hidden="true" hidden></div></div><button id="live"><i></i><b></b></button>`
+  host.innerHTML = `<button id="play" aria-label="Play"><svg viewBox="0 0 24 24" width="24" height="24"><path class="i" d=""/></svg></button><div class="trk" role="slider" tabindex="0" aria-label="Week" aria-valuemin="1"><div class="rail"></div><div class="early" hidden></div><div class="lived"></div><div class="fill"></div>${years_()}<div class="mk"></div><div class="knob"></div><div class="at"></div><div class="lead-in" aria-hidden="true" hidden></div></div><button id="live"><i></i><b></b></button>`
   const trk = $('.trk', host),
     fill = $('.fill', host),
     rail = $('.rail', host),
     lived = $('.lived', host),
     early = $('.early', host),
-    why = $('.why', host),
+    why = $('.lead-in', host),
     knob = $('.knob', host),
     ic = $('.i', host),
     btn = $('#play', host),
