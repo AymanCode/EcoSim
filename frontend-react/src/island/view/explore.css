@@ -21,6 +21,10 @@
   box-shadow: inset 0 0 0 1px #84bdbc;
   transition: scale .14s var(--ease), background-color .14s;
 }
+.island #explore button:disabled {
+  opacity: .6;
+  cursor: default;
+}
 .island #explore button:first-child {
   border-radius: 12px 4px 4px 12px;
 }
@@ -120,6 +124,7 @@
   }
   .island #explore button:not(#explore-action) span {
     display: block;
+    min-width: 0;
     text-align: left;
     color: var(--soft);
   }

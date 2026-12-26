@@ -3,13 +3,14 @@
 import { GONE, NOT_WORKING } from '../codes.js'
 import { $, ICON, SETTLED, avg, clock, decisionsOf, el, go, grow, kOf, money, route, size, wk } from './core.js'
 import { Hall } from './hall.js'
-import { alive, dig, dock, labels, openFrom, sells, sheet, shows } from './kit.js'
+import { businesses, neighbors } from './browse.js'
+import { alive, dig, dock, labels, openFrom, q, sel, sells, sheet, shows } from './kit.js'
 import { isYours } from './readings.js'
 import { T } from './towns.js'
 import './explore.css'
 
 const typical = (id, t) => money(avg(id, 'pay', t)) + ' typical weekly pay'
-const subjects = { resident: 'Resident', shop: 'Shop', rules: 'Town hall', pay: 'Pay' }
+const subjects = { resident: 'Resident', shop: 'Business', rules: 'Town hall', pay: 'Pay' }
 
 function enter(id) {
   const town = T(id)
@@ -82,7 +83,14 @@ export function explore(choice) {
   const [prev, action, next] = bar.children
   const [title, result] = action.children
   const before = $('b', prev), after = $('b', next)
-  let places, current, ids
+  let places, current, ids, business
+  function controls(noun, disable = false) {
+    if (prev.getAttribute('aria-label') !== 'Previous ' + noun) {
+      prev.setAttribute('aria-label', 'Previous ' + noun)
+      next.setAttribute('aria-label', 'Next ' + noun)
+    }
+    if (prev.disabled !== disable) prev.disabled = next.disabled = disable
+  }
 
   function view() {
     places = route.v === 'places'
@@ -93,15 +101,52 @@ export function explore(choice) {
       choice.id = route.a
       choice.stop = 'resident'
     }
-    const noun = places ? 'town' : 'stop'
+    business = null
     bar.setAttribute('aria-label', places ? 'Explore towns' : 'Explore ' + T(route.a).name)
-    prev.setAttribute('aria-label', 'Previous ' + noun)
-    next.setAttribute('aria-label', 'Next ' + noun)
+    controls(places ? 'town' : 'stop')
+  }
+
+  function preview(left, right) {
+    if (before.textContent !== left) before.textContent = left
+    if (after.textContent !== right) after.textContent = right
+  }
+  function feature(item) {
+    current = item
+    if (title.textContent !== item.title) title.textContent = item.title
+    if (result.textContent !== item.result) result.textContent = item.result
+  }
+
+  function browse(direction) {
+    const id = route.a
+    const k = kOf(id, clock.t)
+    const list = businesses(id, k)
+    controls('business', list.length < 2)
+    if (action.disabled !== !list.length) action.disabled = !list.length
+    if (!list.length) {
+      business = null
+      preview('', '')
+      return feature({ title: 'No businesses open', result: 'Try another week' })
+    }
+    if (sel?.id === id && sel.f && sells(sel.f)) business = sel.f
+    if (!business) business = list[0]
+    const options = neighbors(list, business, 'id')
+    if (direction || options.index < 0) business = direction < 0 ? options.prev : options.next
+    const { index, prev, next } = neighbors(list, business, 'id')
+    const f = business
+    preview(prev.n, next.n)
+    feature({
+      title: 'Visit ' + f.n,
+      result: `${index + 1} of ${list.length} \u00b7 ${money(f.rv[k - f.from_] * grow(id))} in sales`,
+      open: () => dig({ id, f }),
+    })
   }
 
   // Called by the same week/reading invalidation as the other dock text.
   function update(direction = 0) {
     if (bar.hidden) return
+    if (!places && q === 'biz') return browse(direction)
+    controls(places ? 'town' : 'stop')
+    if (action.disabled) action.disabled = false
     const list = places ? ids : stops(route.a)
     const index = places ? list.indexOf(choice.id) : list.findIndex((stop) => stop.key === choice.stop)
     const at = (d) => list[(Math.max(0, index) + direction + d + list.length) % list.length]
@@ -114,12 +159,9 @@ export function explore(choice) {
         labels.querySelector(`[data-town="${item}"]`)?.setAttribute('data-featured', '')
       }
     } else choice.stop = item.key
-    const preview = (option) => places ? T(option).name : subjects[option.key]
-    if (before.textContent !== preview(at(-1))) before.textContent = preview(at(-1))
-    if (after.textContent !== preview(at(1))) after.textContent = preview(at(1))
-    current = places ? enter(item) : item
-    if (title.textContent !== current.title) title.textContent = current.title
-    if (result.textContent !== current.result) result.textContent = current.result
+    const label = (option) => places ? T(option).name : subjects[option.key]
+    preview(label(at(-1)), label(at(1)))
+    feature(places ? enter(item) : item)
   }
 
   prev.onclick = () => update(-1)
@@ -130,5 +172,11 @@ export function explore(choice) {
     update(e.key === 'ArrowLeft' ? -1 : 1)
   }
   action.onclick = () => places ? current.open() : openFrom(action, current.open)
-  return { view, update }
+  return {
+    view,
+    update,
+    get business() {
+      return business
+    },
+  }
 }

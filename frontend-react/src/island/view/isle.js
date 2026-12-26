@@ -42,6 +42,7 @@ import {
   dig,
   disc,
   drawAsk,
+  featuredBusiness,
   giant,
   grab,
   headline,
@@ -361,11 +362,7 @@ export function bootIsle(onReady) {
           ? s === S
             ? 2
             : 0.82
-          : lens === 'biz'
-            ? s === I.boss
-              ? 1
-              : 0.4
-            : 1
+          : lens === 'biz' && !s.live ? 0.4 : 1
     const pk = [lens, me?.f?.id || '', touched?.id === I.id ? touched.f?.id || '' : ''].join(),
       draw_ = moved || busy || I.pk !== pk
     if (draw_) {
@@ -1528,6 +1525,9 @@ export function bootIsle(onReady) {
     }
     if (z.f) {
       const s = I.by[z.f.id]
+      // A business can move from its old field to a market stall.
+      const stall = !s?.live && Land.stallSpot(I, z.f)
+      if (stall) return box(stall.x, stall.y, 3.2 * h, 0.3 * h, 0.6)
       if (s && (s.live || s.shut)) {
         const w = Math.max(2.5 * h, s.box[2] * 2 * U * 1.5),
           d = s.box[3] * 2 * U
@@ -1542,8 +1542,6 @@ export function bootIsle(onReady) {
           ),
         }
       }
-      const stall = Land.stallSpot(I, z.f)
-      if (stall) return box(stall.x, stall.y, 3.2 * h, 0.3 * h, 0.6)
       if (z.f.k === 'Healthcare') return aim(I, { care: 1 })
       return aim(I, { hall: 1 })
     }
@@ -1884,8 +1882,7 @@ export function bootIsle(onReady) {
           sy = (1 - (V[1] * X + V[5] * Y + V[9] * Z + V[13]) / w) * 0.5 * G.h
         return w > 0 && sx > cl[0] - mx && sx < cl[2] + mx && sy > cl[1] - mx && sy < cl[3] + mx + ph
       }
-    const top = I.boss,
-      keep = !lens
+    const keep = !lens
         ? null
         : (p) =>
             lens === 'health'
@@ -1893,7 +1890,7 @@ export function bootIsle(onReady) {
                 ? 1
                 : 0
               : lens === 'biz'
-                ? top && p.key === 'S' + top.f.id
+                ? p.key?.[0] === 'S'
                   ? 1
                   : 0
                 : Math.abs(p.h.m[k] - 50) > 10
@@ -1978,7 +1975,7 @@ export function bootIsle(onReady) {
     const U_ = {
         ...P_.paint(L.K, I.mood),
         uWinB: I.winB || [0, 0, 0, 0],
-        uGK: lens === 'biz' && I.boss ? I.boss.slot + 1 : 0,
+        uBusiness: lens === 'biz' ? 1 : 0,
         uFine: 1 + 1.3 * (I.city || 0),
         uTown: I.city ? 1 : 0,
       },
@@ -2123,8 +2120,13 @@ export function bootIsle(onReady) {
       else {
         I.signs ||= createSigns()
         I.signs.begin()
-        const b = I.boss
-        if (b && b.bays.size && (q === 'all' || q === 'biz')) {
+        const featured = q === 'biz' && v === 'place' ? featuredBusiness() : null
+        const b = featured ? I.by[featured.id] : I.boss
+        const stall = featured && !b?.live && Land.stallSpot(I, featured)
+        if (stall) {
+          const [x, y] = cam.px([stall.x * U, stall.h, stall.y * U])
+          name_ = () => plate(c, x, y - 20, featured.n, '#ffd778', '#33240a', show_)
+        } else if (b && b.bays.size && (q === 'all' || q === 'biz')) {
           const p = cam.px(roofTop(I, b))
           if (p[0] > x0 && p[0] < x1) {
             const lo = v === 'compare' ? Math.max(y0, s.y0) + 80 : s.y0 + 52
@@ -2255,7 +2257,7 @@ export function bootIsle(onReady) {
           if (w !== 's' && w !== 'g') continue
           const p = cam.px(roofTop(I, s_)),
             up = w === 'g',
-            y = p[1] + (s_ === I.boss ? 14 : -4),
+            y = p[1] + (s_.f === featuredBusiness() || (v === 'compare' && s_ === I.boss) ? 14 : -4),
             x = p[0],
             z = one_ ? 9 : 7
           c.globalAlpha = show_
@@ -3057,7 +3059,7 @@ export function bootIsle(onReady) {
               ? i('ct', 'Pink coat: poor health') + i('bd', 'In bed: too ill to work')
               : i('fd', 'More sales, more land') + i('sn', 'Snow: mood under 40'),
           health: i('pk', 'Health under 50') + i('bd', 'In bed: too ill to work'),
-          biz: i('gd', 'Biggest') + i('up', 'Hiring') + i('dn', 'Struggling'),
+          biz: i('gd', v === 'place' ? 'Selected' : 'Biggest') + i('up', 'Hiring') + i('dn', 'Struggling'),
           mood: i('go', '60 or more') + i('bl', 'Under 40') + i('sn', 'Snow: town under 40'),
           old: i('fd', 'One field, one shop. More sales, more land'),
         }[q] || ''
@@ -3143,7 +3145,7 @@ export function bootIsle(onReady) {
     },
     held: () => held,
     select() {
-      if (q !== 'all') {
+      if (q === 'old') {
         page.q = 'all'
         drawAsk()
       }

@@ -5,7 +5,6 @@ import {
   P,
   RM,
   avg,
-  busiest,
   clock,
   doing,
   el,
@@ -22,10 +21,11 @@ import {
   yearWeek,
 } from './core.js'
 import { FID, T, towns } from './towns.js'
-import { hasNoHome, howMany, isGone, lasted, lastHere, lively, series, version, who, worksIn } from './readings.js'
+import { hasNoHome, howMany, isGone, lasted, lastHere, series, version, who, worksIn } from './readings.js'
 import { frame, onClose } from './lease.js'
 import { Folk } from './folk.js'
 import { GONE, LOOKING, NOT_WORKING, UNABLE } from '../codes.js'
+import { browseCard } from './browse.js'
 import { Graph } from './graph.js'
 import {
   HEALTH,
@@ -41,6 +41,7 @@ import {
   householdValue,
   saved,
   sel,
+  selectCard,
   sells,
   sheet,
   show,
@@ -152,8 +153,9 @@ const build = () => {
         )
         .join(
           '',
-        )}</div><canvas class="his" style="height:${Graph.tall(short())}px"></canvas></div><p class="cap"></p><div class="duo">${PLAY}<button class="go in"></button><button class="go nx">Someone else</button></div>`,
+        )}</div><canvas class="his" style="height:${Graph.tall(short())}px"></canvas></div><p class="cap"></p><div class="duo">${PLAY}<button class="go in"></button></div>`,
     )
+    const browse = browseCard(sel, selectCard)
     const B = $$('.who b', sheet),
       S4 = $$('.who span', sheet)[3],
       sub = $('.dn_', sheet),
@@ -176,6 +178,7 @@ const build = () => {
         v = hp(h, k),
         sv = left ? h.c[k] : saved(h, t)
       tick()
+      browse()
       const now2 = stamp(id, now_)
       if (seen_ !== now2) {
         seen_ = now2
@@ -208,13 +211,6 @@ const build = () => {
     bi.onclick = () => {
       app.enter(!app.inside)
       upd()
-    }
-    $('.nx', sheet).onclick = () => {
-      const L = T(id).recorded ? busiest(id) : lively(id),
-        i = L.indexOf(h.i)
-      page.sel = { h: T(id).hh[L[(i + 1) % L.length]], id }
-      app.select?.()
-      person()
     }
   }
   const split_ = (id) => id.startsWith('L_') && id !== 'L_fixed' && route.v === 'leaders'
@@ -404,6 +400,7 @@ const build = () => {
         f.n,
         `${open ? tabs_(V, pick_()) : ''}<p class="cut"><b></b><span></span>${PLAY}</p>${plot()}${S ? '<div class="flow"><p></p><div><canvas></canvas><div></div><time></time></div></div>' : ''}${open ? '' : '<div class="fate"></div>'}<p class="cap"></p><div class="crew"></div>`,
       )
+      const browse = browseCard(sel, selectCard)
       switch_(null, (v) => (view_ = v))
       const sub = $('.dn_', sheet),
         B = $('.cut b', sheet),
@@ -452,6 +449,7 @@ const build = () => {
           end = lastDay(f)
         }
         if (on !== state) return build(on)
+        browse()
         tick()
         const key = on ? pick_() : S ? 'sales' : 'staff',
           v = V[key]

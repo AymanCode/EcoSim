@@ -99,6 +99,55 @@ afterEach(() => {
 })
 
 describe('mountIsland', () => {
+  test('browses every open shop and returns to Business at the same week', async () => {
+    const { mountIsland } = await import('../mount.js')
+    const { T } = await import('../towns.js')
+    const { alive, eco, sells } = await import('../kit.js')
+    const host = document.body.appendChild(document.createElement('div'))
+    const find = (s) => host.querySelector(s)
+    const before = location.href
+    history.replaceState(null, '', '/#halden')
+    vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockReturnValue(600)
+    const view = mountIsland(host)
+    try {
+      await settled(host)
+      const key = (node, key) => node.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
+      for (const k of ['Home', 'PageUp', 'PageUp']) key(find('.trk'), k)
+      await step(3)
+      const lens = () => find('[data-q="biz"]')
+      lens().click()
+      const action = find('#explore-action')
+      expect(action).toHaveAccessibleName(/^Visit /)
+      const expected = T('halden').firms.filter((f) => sells(f) && alive(f, 29))
+      expect(expected).toHaveLength(29)
+      const first = action.textContent
+      key(action, 'ArrowLeft')
+      expect(action.textContent).not.toBe(first)
+      key(action, 'ArrowRight')
+      action.click()
+      const original = eco.sel.f
+      const seen = new Set()
+      for (let i = 0; i < expected.length; i++) {
+        expect(find('.shead h2')).toHaveTextContent(eco.sel.f.n)
+        seen.add(eco.sel.f.id)
+        find('#sheet [aria-label="Next business"]').click()
+      }
+      expect(seen).toEqual(new Set(expected.map((f) => f.id)))
+      expect(eco.sel.f).toBe(original)
+      expect(eco.trail).toHaveLength(0)
+      const next = find('#sheet [aria-label="Next business"]')
+      expect(next).toHaveFocus()
+      key(next, 'Escape')
+      await step(3)
+      expect(action).toHaveFocus()
+      expect(lens()).toHaveAttribute('aria-pressed', 'true')
+      expect(view.clock.t).toBe(116)
+    } finally {
+      view.dispose()
+      history.replaceState(null, '', before)
+    }
+  }, 60_000)
+
   test('explores a named town and keeps the stop and paused week across both maps and Back', async () => {
     const { mountIsland } = await import('../mount.js')
     const { avg, money } = await import('../core.js')

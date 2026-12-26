@@ -404,8 +404,7 @@ void main(){vec2 p=uV.xy+vQ*uV.z;float px=uV.z/512.,r=length(p),R=outR(atan(p.y,
  c=mix(c,uRoad*(.94+.12*g2),yard*.92);
  float gap=smoothstep(.62,.5,e);c=mix(c,uRoad*(.94+.12*g2),gap);c=mix(c,vec3(1.,.95,.78),step(1.5,I.w)*smoothstep(1.35,1.1,e)*smoothstep(.55,.7,e));if(I.w<1.)c=mix(c*.55+vec3(.03,.06,.07),c,I.w);
  float al=smoothstep(-.35,.1,land);if(ln<0.){c=mix(uRoad*(.94+.12*g2),c,smoothstep(-.35,.1,dL));al=smoothstep(-.35,.1,dO);}oA=vec4(c*al,al);float big=kind==4?1.:0.;yard=max(yard,big*.1*max(smoothstep(3.5,3.,db),smoothstep(3.1,2.7,abs(pa.x))*step(0.,pa.y)*smoothstep(G.z+1.,G.z,pa.y)));oB=vec4((floor(own.w/16.+.01)+1.)/255.,clamp((e-big*1.2)/8.,0.,1.),yard,1.);}`
-  const FRAG = `uniform vec3 uG1,uG2,uFo,uRo,uSa,uS1,uS2,uRd;uniform vec4 uWinB;uniform float uSnow,uFar,uA,uGK,uFine,uTown;uniform sampler2D uMap,uWin;uniform highp sampler2D uMeta;
-float own(vec2 q){vec2 x=q*1024.,i=floor(x),f=x-i,a=.5*(1.-f)*(1.-f),c=.5*f*f,b=1.-a-c;float s=0.;for(int j=0;j<3;j++)for(int k=0;k<3;k++)s+=(k==0?a.x:k==1?b.x:c.x)*(j==0?a.y:j==1?b.y:c.y)*step(abs(texelFetch(uMeta,ivec2(clamp(i+vec2(k-1,j-1),0.,1023.)),0).r*255.-uGK),.5);return smoothstep(.08,.92,s);}
+  const FRAG = `uniform vec3 uG1,uG2,uFo,uRo,uSa,uS1,uS2,uRd;uniform vec4 uWinB;uniform float uSnow,uFar,uA,uBusiness,uFine,uTown;uniform sampler2D uMap,uWin;uniform highp sampler2D uMeta;
 void main(){
  float h=vA.x;
  vec3 c;
@@ -438,7 +437,7 @@ void main(){
  float n4=vn(vec3(vL.x,0.,vL.z)*21.);c=mix(uG1,uG2,smoothstep(.3,.72,n1*.6+n2*.4));c*=.93+.14*n4;float sl=1.-n.y;vec2 w=(vL.xz-uWinB.xy)/uWinB.z;vec4 m=uWinB.z>0.&&max(abs(w.x),abs(w.y))<.985?texture(uWin,w*.5+.5):texture(uMap,vL.xz/24.+.5);float on=m.a*(1.-uTown*step(texture(uMeta,vL.xz/24.+.5).r*255.,.5)*smoothstep(.24,.42,sl));c=c*(1.-on)+m.rgb*(on/max(m.a,.001))*(.94+.1*n4);c=mix(c,vec3(.55,.70,.38)*(.94+.1*n4),vA.z);
  float be=1.-smoothstep(.13,.27,h+n2*.05);c=mix(c,uSa*(.95+.08*n4),be*(1.-on)*(1.-vA.z));c=mix(c,uSa*.76,(1.-smoothstep(.0,.05,h))*(1.-vA.z)*.6);float rk=smoothstep(.14,.32,sl+n2*.04)*(1.-on);if(rk>.0){float ly=vn(vL*vec3(1.6,9.,1.6)+n1*3.),bl=vn(vL*vec3(2.1,3.2,2.1)+11.),b2=vn(vL*vec3(5.2,7.5,5.2)+5.);c=mix(c,uRo*(.66+.12*ly+.30*bl+.18*b2)*(.94+.12*n4),rk);}
  if(uSnow>.02){float s0=mix(1.6,.12,pow(uSnow,.62)),sn=smoothstep(s0-.04,s0+.2,min(h,2.)*.22+n1*.38+n2*.3+n4*.12-sl*.5);c=mix(c,mix(vec3(.80,.87,.96),vec3(.96,.975,1.),smoothstep(-.2,.6,dot(n,uSun))),sn*mix(.93,.42,on));}
- vec3 z=lit(c,n,vP,1.,uGK>0.?on*own(vL.xz/24.+.5):0.);o=vec4(z,1.)*uA;}`
+ vec3 z=lit(c,n,vP,1.,uBusiness*on*step(.5,texture(uMeta,vL.xz/24.+.5).r*255.));o=vec4(z,1.)*uA;}`
   const ground = {},
     wake = (st) => {
       const L = land(st)
@@ -1021,6 +1020,7 @@ precision highp float;void main(){}`,
         brand: (f) => P_.brand(I.id, f),
         crop: CROP,
         weak: (f) => weak(f, o.k),
+        keep: (f) => o.lens === 'biz' && alive(f, o.k) ? 1 : 0,
         far: o.far,
         snow: o.snow,
       })
@@ -1517,7 +1517,7 @@ precision highp float;void main(){}`,
       }
       const b = P_.brand(I.id, s.f),
         bad = weak(s.f, k) || (s.live && s.f.sh[k] < 0.004),
-        keep = lens ? (lens === 'biz' && s === I.boss ? 1 : 0) : 0,
+        keep = lens === 'biz' && s.live ? 1 : 0,
         F = s.sk ? sized(F0(I, s.bx, s.by, 0, s.lift || 0), 1 - smooth(0, 1, s.sk)) : F0(I, s.bx, s.by, 0, s.lift || 0),
         m = s.m
       const cutaway = open?.s === s ? open.u : 0
@@ -1620,7 +1620,7 @@ precision highp float;void main(){}`,
       if (s.P.length < 3) continue
       const sty = s.g > 0.5 ? 3 : s.f.id % 3,
         IN = Geo.inset(s.P, 0.8),
-        k = { keep: lens === 'biz' && s === I.boss ? 1 : 0 },
+        k = { keep: lens === 'biz' && s.live ? 1 : 0 },
         step = (sty === 3 ? 2.6 : 1.9) * lerp(1, z, 0.5) * (far ? 1.9 : 1),
         key = [far, sty, I.hs, s.live].join()
       const lay = () => {

@@ -607,7 +607,7 @@ precision highp float;void main(){}`,
           b,
           {
             snow,
-            keep: lens === 'biz' && s === I.boss ? 1 : 0,
+            keep: lens === 'biz' && s.live ? 1 : 0,
             weak: bad,
             big: 0,
             n: t,

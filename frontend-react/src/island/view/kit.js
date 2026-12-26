@@ -55,6 +55,7 @@ const page_ =
 <div id="dock"><div id="say"><p></p><button id="more" hidden><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button></div><div id="key"></div><div id="ask" hidden></div><div id="tb"></div><nav aria-label="Main"><a href="#places">Places</a><a href="#compare">Compare</a><a href="#leaders">Leaders</a></nav></div><aside id="sheet"></aside><div id="pick" role="dialog" aria-label="Choose a place"></div>`
 export let cv, labels, dock, sheet, say, ask
 let guide
+export const featuredBusiness = () => guide.business
 const TRADE = {
     f: ['Food', '#ef6f5c'],
     s: ['Services', '#5fa9e6'],
@@ -198,9 +199,10 @@ export const lensSay = (id, t) => {
   }
   if (q === 'biz') {
     const g = giant(id, k)
-    return !g
-      ? 'No shops yet'
-      : g.sh[k] >= GIANT
+    const count = T(id).firms.filter((f) => sells(f) && alive(f, k)).length
+    if (route.v === 'place' || !g)
+      return count ? `<b>${count}</b>${count === 1 ? 'business open' : 'businesses open'} this week` : 'No businesses open this week'
+    return g.sh[k] >= GIANT
         ? `<b>$${Math.round(g.sh[k] * 100)}</b>of every $100 ${spent(g)} goes to ${esc(g.n)}`
         : `<b>$${Math.round(g.sh[k] * 100)}</b>of every $100 ${spent(g)} is the most any shop gets`
   }
@@ -300,6 +302,11 @@ export function dig(z) {
     ran = clock.on
     clock.on = false
   }
+  selectCard(z)
+}
+
+// Replacing a detail keeps its original opener, clock and Back destination.
+export function selectCard(z) {
   sel = z
   app.select?.()
   card()
@@ -693,7 +700,10 @@ function pointers() {
     }
     const { kind, ...z } = best
     if (sel && same(sel, z)) return
-    dig(z)
+    if (sel?.id === z.id && ((sel.h && z.h) || (sel.f && z.f))) {
+      selectCard(z)
+      sheet.scrollTop = 0
+    } else dig(z)
   }
   cv.addEventListener('pointerup', up)
   cv.addEventListener('pointercancel', up)
