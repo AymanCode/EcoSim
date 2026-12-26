@@ -174,4 +174,71 @@ describe('the panel', () => {
     expect(screen.getByLabelText('Tax on paychecks')).toHaveAttribute('aria-valuetext', '30%')
     expect(screen.getByRole('button', { name: 'Start this rule' })).toBeInTheDocument()
   })
+
+  describe('once the year is worked out', () => {
+    const NEXT = 'This year is already worked out. The change can start next year.'
+    const show = props => <Rules town={town} rules={DEFAULT_POLICY} pending={null} onApply={() => {}} {...props} />
+    const said = () => document.querySelector('.ru-said.ru-on')?.textContent
+    const buttons = () => [...document.querySelectorAll('.ru-do button')].map(b => b.getAttribute('aria-label') ?? b.textContent)
+
+    it('says so before any press, and offers one year with the same choice', () => {
+      const onApply = vi.fn()
+      const { rerender } = render(show({ onApply }))
+      slide('Tax on paychecks', 5)
+      expect(buttons()).toEqual(['Undo', 'Start this rule'])
+      expect(said()).toBeUndefined()
+      rerender(show({ onApply, next: 'year' }))
+      expect(said()).toBe(NEXT)
+      expect(buttons()).toEqual(['Undo', 'Add a year and apply'])
+      expect(screen.queryByRole('alert')?.textContent ?? '').toBe('')
+      press('Add a year and apply')
+      expect(onApply).toHaveBeenCalledExactlyOnceWith({ wage_tax_rate: 0.25 })
+    })
+
+    it('keeps a change that crossed the end as a draft, and lets it go with Undo', () => {
+      const changes = { wage_tax_rate: 0.25 }, onUndo = vi.fn()
+      const { rerender } = render(show({ pending: { changes, error: null } }))
+      rerender(show({ pending: { changes, error: null, later: true }, next: 'year', onUndo }))
+      expect(screen.queryByRole('status')).toBeNull()
+      expect(screen.getByLabelText('Tax on paychecks')).toBeEnabled()
+      expect(said()).toBe(NEXT)
+      press('Undo')
+      expect(onUndo).toHaveBeenCalledOnce()
+      expect(screen.getByLabelText('Tax on paychecks')).toHaveAttribute('aria-valuetext', '15%')
+    })
+
+    it('puts the sentence in the place of a refusal, and gives the refusal back after a new one', () => {
+      const pending = { changes: { wage_tax_rate: 0.25 }, error: 'refused' }
+      const { rerender } = render(show({ pending, next: 'year' }))
+      expect(said()).toBe(NEXT)
+      expect(screen.getByRole('alert')).toBeEmptyDOMElement()
+      rerender(show({ pending }))
+      expect(said()).toBeUndefined()
+      expect(screen.getByRole('alert')).toHaveTextContent('The town hall could not make this change.')
+      expect(buttons()).toEqual(['Undo', 'Try again'])
+    })
+
+    it('has no way on at the last week a town can have', () => {
+      render(show({ next: 'last' }))
+      slide('Tax on paychecks', 5)
+      expect(said()).toBe('This town has reached its last week, so its rules can no longer change.')
+      expect(buttons()).toEqual(['Undo'])
+    })
+
+    it('keeps the focus in the panel from the press to the end', () => {
+      const changes = { wage_tax_rate: 0.25 }
+      const { rerender } = render(show({}))
+      slide('Tax on paychecks', 5)
+      const scale = screen.getByLabelText('Tax on paychecks')
+      act(() => scale.focus())
+      act(() => screen.getByRole('button', { name: 'Start this rule' }).focus())
+      rerender(show({ next: 'year' }))
+      expect(screen.getByRole('button', { name: 'Add a year and apply' })).toHaveFocus()
+      press('Add a year and apply')
+      rerender(show({ pending: { changes, error: null } }))
+      expect(document.querySelector('.ru-foot')).toHaveFocus()
+      rerender(show({ rules: { ...DEFAULT_POLICY, ...changes } }))
+      expect(scale).toHaveFocus()
+    })
+  })
 })

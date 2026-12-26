@@ -225,6 +225,16 @@ run.pause() run.resume() run.setRules(i, changes) run.extend(weeks) run.finish()
 `setRules` lands within those few weeks. Its receipt becomes an entry in `ai` with `mine: true`, so the list of
 decisions shows what the player did in the same place as what a leader did.
 
+The server works up to 8 weeks ahead, so a year can be finished there while the screen is still in week 45. A finished
+run takes no change of rules. From then on `session.current().over` holds, for each town, `'year'` when another year can
+be added, `'last'` at the longest run (5,200 weeks) and null otherwise. The town hall then says that the change can start
+next year and offers **Add a year and apply**. `session.addYearWith(i, changes)` keeps the choice as pending, sends one
+`EXTEND`, and sends the `CONFIG` once every town of the run has the longer horizon. A year that is already being added
+takes the choice along. Nothing is extended without a press, and the date shown is the one on the receipt.
+A change still without an answer when the run ends is kept as `rules[i].later` and offered for the next year; if its
+receipt comes after all, it has started and is no longer offered. If the run is lost first, the choice moves to `failed`.
+At the end of a finished year the rules can still be changed for as long as a year can be added or is being added.
+
 Diamonds on the week slider mark town hall decisions, including decisions to leave the rules
 alone. Up and Down move one week. In Town Hall, the decision week shows one reading.
 Once a later week is available, a changed rule compares the last reading before it took effect
