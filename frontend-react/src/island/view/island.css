@@ -1318,6 +1318,48 @@
     gap: 2px;
   }
 }
+.island .no-gl {
+  height: 100%;
+  overflow: auto;
+  display: grid;
+  justify-items: center;
+  align-items: safe center;
+  padding: 28px 24px;
+  text-align: center;
+}
+.island .no-gl > div {
+  max-width: 23rem;
+}
+.island .no-gl h1 {
+  margin-top: 14px;
+  font-size: clamp(28px, 7vw, 34px);
+}
+.island .no-gl p {
+  margin: 8px auto 0;
+  color: var(--soft);
+  text-wrap: balance;
+}
+.island .no-gl a {
+  display: block;
+  margin: 28px auto 0;
+  padding: 13px;
+  background: var(--acc);
+  color: var(--on);
+  border-radius: var(--r);
+  font: 600 19px/1.2 var(--tf);
+  text-decoration: none;
+}
+.island .no-gl a.own-run {
+  background: var(--dock);
+  color: var(--ink);
+}
+.island .no-gl a:focus-visible {
+  outline-offset: 4px;
+}
+.island .no-gl a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .island .lost {
   position: fixed;
   inset: 0;

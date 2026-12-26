@@ -93,8 +93,27 @@ export function mountIsland(host, { onReady } = {}) {
   open = dispose
   bootKit()
   bootGX()
-  if (!GX) root.classList.remove('waiting')
-  else {
+  if (!GX) {
+    // Replace the loading screen and its controls so Tab only reaches usable links.
+    root.classList.remove('waiting')
+    root.innerHTML = `<main class="no-gl">
+      <div>
+        <svg viewBox="0 0 150 54" width="150" aria-hidden="true">
+          <path d="M9 43q66-11 132 0M37 49q31 3 65 0" fill="none" stroke="#65adba" stroke-width="2" stroke-linecap="round"/>
+          <path d="M19 40q20-30 54-21t56 21" fill="#81be92"/>
+          <path fill="#fdf8ea" d="M47 33V18l12-9 12 9v15zm31 2V24l9-7 9 7v11z"/>
+          <path fill="#f7cf6b" d="m42 19 17-13 17 13zm32 6 13-10 13 10z"/>
+          <path fill="#245969" d="M56 33V23h6v10zm29 2v-7h4v7z"/>
+        </svg>
+        <h1>Explore EcoSim in 2D</h1>
+        <p>This browser can’t draw the 3D island.</p>
+        <a href="?view=next&amp;demo" aria-describedby="demo-info">Watch the 2D demo</a>
+        <p id="demo-info">Two recorded sample towns, separate from the island.</p>
+        <a class="own-run" href="?view=next" aria-describedby="run-info">Set up a 2D run</a>
+        <p id="run-info">Start your own town with a running EcoSim server.</p>
+      </div>
+    </main>`
+  } else {
     for (const boot of PARTS) boot()
     bootIsle(arrive(root, onReady))
   }

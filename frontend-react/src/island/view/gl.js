@@ -1,5 +1,5 @@
 // One small 3D painter shared by Small worlds and Whose land. No library: WebGL2, a handful of unit shapes, soft sun shadows.
-import { RM, root } from './core.js'
+import { RM } from './core.js'
 import { cv, now } from './kit.js'
 import { onClose } from './lease.js'
 
@@ -20,13 +20,7 @@ const build = () => {
     premultipliedAlpha: true,
     powerPreference: 'high-performance',
   })
-  if (!gl) {
-    root.insertAdjacentHTML(
-      'beforeend',
-      '<p style="position:fixed;inset:0;margin:0;padding:24px;display:grid;place-content:center;text-align:center;font-size:19px;line-height:1.4;z-index:9;background:var(--bg)">This one is drawn in 3D, and 3D is turned off in this browser. Another browser should show it.</p>',
-    )
-    return null
-  }
+  if (!gl) return null
   const F32 = Float32Array,
     sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]],
     add = (a, b, s = 1) => [a[0] + b[0] * s, a[1] + b[1] * s, a[2] + b[2] * s],

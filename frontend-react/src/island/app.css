@@ -1,3 +1,7 @@
+/* A link to an expired run can also open on a browser without 3D. */
+:has(> .island > .no-gl) + .play-host {
+  display: none;
+}
 /* The start screen lies over the island, and lets it through once it has left. */
 .island.start-host {
   z-index: 20;
