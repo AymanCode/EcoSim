@@ -2801,6 +2801,7 @@ export function bootIsle(onReady) {
         })
       for (const [I, on] of L) draw(I, clamp(I.a, 0, 1), route.v === 'places' ? stepOf(weekOf(I.id)) : k, dt, !!I.c.full)
       over(c, s, L)
+      player.onDraw?.((id) => L.some(([I, on]) => on && I.id === id && I.c.full && I.ready))
       if (opening) {
         opening = false
         onReady?.()

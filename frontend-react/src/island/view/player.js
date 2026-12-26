@@ -3,6 +3,7 @@ export const player = {
   mine: () => [], // ids of the player's towns of this visit, the running ones first
   fresh: () => false, // (id) true once, for a town that has only just been made
   ready: false, // a town can be started from here
+  onDraw: null, // while starting a town, ask which towns were drawn in this frame
   setup() {}, // open the start screen
   at() {}, // (id or null) the player's town on screen
   dock() {}, // (px) how high the dock is
