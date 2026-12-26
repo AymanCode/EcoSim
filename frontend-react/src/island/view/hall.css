@@ -1,0 +1,22 @@
+.island .news-week {
+  color: var(--soft);
+  font-size: 16px;
+}
+.island .news > button[data-job-staff] {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding-block: 9px;
+}
+.island .news [data-job-staff] b {
+  color: var(--acc);
+  overflow-wrap: anywhere;
+}
+.island .news [data-job-staff] span {
+  display: block;
+  margin-top: 5px;
+  font: var(--tw) 20px/1.1 var(--tf);
+  font-variant-numeric: tabular-nums;
+}
+.island .news [data-job-staff]:focus-visible {
+  outline: 2px solid var(--acc);
+  outline-offset: 2px;
+}

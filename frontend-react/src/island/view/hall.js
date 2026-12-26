@@ -1,6 +1,8 @@
 // The town hall. One building that answers five questions: its money, its leader, who holds the savings, who is losing their home, and what happened this week.
 // Each question has its own picture in the card and its own place on the island: the strongroom, the notice board, the gold over the roofs, the red notices on the doors, the whole island.
 import './panels.css'
+import './hall.css'
+import { newsLoss, staffChange } from './staffing.js'
 import {
   $,
   $$,
@@ -35,6 +37,7 @@ import {
   mixh,
   near,
   now,
+  openStaff,
   page,
   rnd,
   rr,
@@ -42,7 +45,6 @@ import {
   sells,
   sheet,
   show,
-  staff,
   upd,
   wide,
 } from './kit.js'
@@ -672,8 +674,9 @@ const build = (panelOnly) => {
 
     // News: hired against laid off, week by week, then what else happened
     news(id, host) {
-      host.innerHTML = `<div class="pair now"><p><b></b><span>hired</span></p><p><b></b><span>laid off</span></p>${PLAY}</div><canvas class="bars"></canvas><h3></h3><div class="news"></div>`
+      host.innerHTML = `<div class="news-week"></div><div class="pair now"><p><b></b><span>hired</span></p><p><b></b><span>laid off</span></p>${PLAY}</div><canvas class="bars"></canvas><h3></h3><div class="news"></div>`
       const [A, B] = $$('.pair b', host),
+        week = $('.news-week', host),
         C = fit($('.bars', host)),
         list = $('.news', host),
         h3 = $('h3', host),
@@ -687,23 +690,25 @@ const build = (panelOnly) => {
         if (w === was) return
         was = w
         const g = T(id).g
-        put_(A, num(g.hired[w] * grow(id)))
-        put_(B, num(g.laid[w] * grow(id)))
+        put_(week, `Across town · Week ${w + 1}`)
+        put_(A, num(g.hired[w]))
+        put_(B, num(g.laid[w]))
         bars(C, g, w, T(id).recorded ? FIRST - 2 : 1)
         const L = news(id, w)
         put_(
           h3,
           L.length ? (w < 8 ? 'So far' : 'Last 8 weeks') : w < 8 ? 'Nothing else yet' : 'Nothing else in 8 weeks',
         )
-        const key = L.map((e) => e.k + e.t + e.s + !!e.go).join()
+        const key = L.map((e) => [e.k, e.t, e.s, !!e.go, e.firm?.id].join('|')).join()
         if (list.key !== key) {
           list.key = key
           list.innerHTML = ''
           for (const e of L) {
-            const n = el(e.go ? 'button' : 'div', '', `<canvas></canvas><p>${e.s}</p><small></small>`)
+            const n = el(e.go ? 'button' : 'div', '', `${e.firm ? '' : '<canvas></canvas>'}<p>${e.s}</p><small></small>`)
+            if (e.firm) n.dataset.jobStaff = e.firm.id
             if (e.go) n.onclick = e.go
             list.append(n)
-            icon(fit($('canvas', n)), e.k)
+            if (!e.firm) icon(fit($('canvas', n)), e.k)
             n.e_ = e
           }
         }
@@ -811,7 +816,7 @@ const build = (panelOnly) => {
         E.push({
           k: 'close',
           t: t - 1,
-          s: `<b>${esc(n)}</b> closed${v ? `, ${num(v * grow(id))} ${Math.round(v * grow(id)) === 1 ? 'job' : 'jobs'} gone` : ''}`,
+          s: `<b>${esc(n)}</b> closed${v ? `, ${num(v)} ${v === 1 ? 'job' : 'jobs'} gone` : ''}`,
           go: shop(z),
           i: 9,
         })
@@ -842,9 +847,22 @@ const build = (panelOnly) => {
       n = sum(id, 'no', w, 8) * grow(id)
     if (o > 1) E.push({ k: 'home', t: w, w: 'in all', s: `<b>${num(o)}</b> homes lost`, go: () => to('rent'), i: 8.5 })
     if (n > 1) E.push({ k: 'care', t: w, w: 'in all', s: `<b>${num(n)}</b> doctor visits refused`, i: 7.5 })
-    return E.sort((a, b) => b.i - a.i || b.t - a.t)
+    const entries = E.sort((a, b) => b.i - a.i || b.t - a.t)
       .slice(0, 6)
       .sort((a, b) => (a.w ? 1 : 0) - (b.w ? 1 : 0) || b.t - a.t)
+    const loss = newsLoss(T(id), w)
+    if (loss) {
+      const { firm, from, to, before, after } = loss
+      entries.unshift({
+        k: 'staff',
+        firm,
+        t: to - 1,
+        w: `Weeks ${from}–${to}`,
+        s: `<b>${esc(firm.n)}</b> <span>Staff ${num(before)} → ${num(after)}</span>`,
+        go: () => openStaff(id, firm),
+      })
+    }
+    return entries
   }
   function icon(g, k) {
     const c = g.c,
@@ -1369,30 +1387,36 @@ const build = (panelOnly) => {
       }
     }
     if (tab === 'news') {
-      const L = I.shops
+      const clip = I.c?.clip,
+        lo = Math.max(s.x0, clip?.[0] ?? s.x0),
+        hi = Math.min(s.x1, clip?.[2] ?? s.x1),
+        top = Math.max(s.y0, clip?.[1] ?? s.y0),
+        bottom = Math.min(s.y1, clip?.[3] ?? s.y1),
+        L = I.shops
           .filter((z) => (z.live || z.shut) && z.bays.size)
           .map((z) => {
             const f = z.f,
-              n = alive(f, k) ? staff(f, k) : 0,
-              o = k && alive(f, k - 1) ? staff(f, k - 1) : 0
-            return [
-              z,
-              n - o,
-              alive(f, k) && !alive(f, k - 1) ? 'opened' : !alive(f, k) && alive(f, k - 1) ? 'closed' : '',
-            ]
+              change = staffChange(f, k),
+              d = change ? change.after - change.before : 0,
+              event = alive(f, k) && !alive(f, k - 1) ? 'opened' : !alive(f, k) && alive(f, k - 1) ? 'closed' : ''
+            return [z, d, event, change]
           })
           .filter((z) => z[2] || Math.abs(z[1]) >= 2)
           .sort((a, b) => (b[2] ? 99 : 0) + Math.abs(b[1]) - (a[2] ? 99 : 0) - Math.abs(a[1])),
         used = []
       let n = 0
-      for (const [z, d, w] of L) {
+      for (const [z, d, w, change] of L) {
         if (n > 4) break
         const q = cam.px([z.bx * U, Land.height(I, z.bx, z.by) + 1.4 * I.hs, z.by * U]),
-          t = w || `${d > 0 ? '+' : '−'}${num(Math.abs(d) * grow(I.id))} jobs this month`
-        if (q[1] < s.y0 + 20 || used.some((u) => Math.abs(u[0] - q[0]) < 160 && Math.abs(u[1] - q[1]) < 40)) continue
-        used.push(q)
+          t = w || `${d > 0 ? '+' : '−'}${num(Math.abs(d))} jobs · weeks ${change.from}–${change.to}`
+        c.font = '600 16px "Figtree Variable"'
+        const half = c.measureText(t).width / 2 + 10
+        if (hi - lo < 2 * half + 12 || q[1] < top + 34 || q[1] > bottom) continue
+        const x = clamp(q[0], lo + half + 6, hi - half - 6)
+        if (used.some(([cx, cy, r]) => Math.abs(cx - x) < r + half + 6 && Math.abs(cy - q[1]) < 40)) continue
+        used.push([x, q[1], half])
         n++
-        plate(c, q[0], q[1] - 20, t, w === 'closed' || d < 0 ? '#ffd2c4' : '#d6f0c4', '#1f2a22', a)
+        plate(c, x, q[1] - 20, t, w === 'closed' || d < 0 ? '#ffd2c4' : '#d6f0c4', '#1f2a22', a)
       }
     }
   }
