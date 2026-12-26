@@ -43,6 +43,7 @@ from household_banking import money_in_reach
 from household_liquidity import accessible_liquidity
 from owned_bank import lending_rate, savings_rate
 from owner_character import OwnerCharacter, short_staffed_weeks, staff_hold_weeks
+from starter_shops import PublicGrocer, plan_staff
 from policy_schema import (
     LAND_TAX_DEFAULT, ORDERED_LEVERS as POLICY_ORDERED_LEVERS, SIMPLE_ENUM_LEVERS, TAX_LIMITS, VALID_LEVERS,
     normalize_food_credit_budget,
@@ -2285,6 +2286,7 @@ class FirmAgent(AgentMixin):
     owner: Optional[OwnerCharacter] = None  # The owner's traits (owners_have_character)
     profit_goal: float = 0.0  # Share of sales the owner wants left after every cost
     owner_margin: float = 0.0  # Share of sales left after every cost lately, as the owner sees it
+    public_grocer: Optional[PublicGrocer] = None  # What the public grocer knows of the food trade (starter_shops_step_back)
     quality_spending_seen: float = 0.0  # accumulated_rd_investment at the owner's last look
     recent_staff_targets: List[int] = field(default_factory=list)  # Staff it needed in recent weeks, newest last
     sees_job_changers: bool = False  # Healthy, nobody spare: may take on someone who asks (owner_picks_staff)
@@ -4134,7 +4136,10 @@ class FirmAgent(AgentMixin):
             and self.cash_balance >= bootstrap_cash_needed
             and self.expected_sales_units >= firm_config.min_expected_sales
         )
-        if needs_bootstrap:
+        if self.public_grocer is not None and not in_warmup:
+            target_workers, hire_limit, fire_limit = plan_staff(self, total_households)
+            liquidation_tier = "orders"
+        elif needs_bootstrap:
             target_workers = bootstrap_target
             planned_hires = min(target_workers - current_workers, hire_limit)
         elif self.burn_mode:

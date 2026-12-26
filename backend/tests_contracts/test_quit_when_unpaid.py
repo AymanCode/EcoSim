@@ -137,6 +137,7 @@ def test_a_services_project_gets_no_extra_opening_while_wages_are_owed(factory):
 def _town(quit_rule, sequence="income_first", weeks=40):
     cfg = clone_config()
     cfg.households.quit_when_unpaid = quit_rule
+    cfg.firms.starter_shops_step_back = False  # town hall would pay the staff this town leaves unpaid
     setup = SimpleNamespace(num_households=200, num_firms=5, enable_llm_government=False, initial_policy={},
                             disable_stabilizers=False, disabled_agents=[], payment_sequence=sequence)
     longest_wait, left = 0, []
