@@ -337,11 +337,14 @@ def test_a_payout_names_a_business_only_when_it_is_the_one_they_own(banking):
     assert flows.columns()["firm"].tolist() == [7, 0, 0, 8, 8, 0]
 
 
-def test_someone_gone_or_never_paid_has_no_flows(banking):
+def test_someone_who_leaves_takes_their_flows_along(banking):
     flows = HouseholdFlows([1, 2], [_earner(1, deposit=40.0), _earner(2, deposit=40.0)])
+    flows.add(_economy(_earner(1, deposit=40.0), _earner(2, deposit=40.0, wage=30.0, dividends=5.0, payers=[7]),
+                       shops=[(7, [2])]))
+    assert flows.columns()["paid"].tolist() == [0, 30] and flows.columns()["firm"].tolist() == [0, 7]
     flows.add(_economy(_earner(1, deposit=40.0)))
-    assert {name: values.tolist() for name, values in flows.columns().items()} == {
-        **{name: [0, 0] for name in FLOWS if name != "bank"}, "bank": [0, -40], "firm": [0, 0]}
+    flows.add(_economy(_earner(1, deposit=40.0)))
+    assert all(values.tolist() == [0, 0] for values in flows.columns().values())
 
 
 def test_weeks_that_could_not_be_sent_go_with_the_next_message(town, monkeypatch):

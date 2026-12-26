@@ -121,6 +121,9 @@ class HouseholdFlows:
         self._deposits = deposits
         self._totals += (wage + taxes, transfers + stimulus, dividends, business, pool, other - business, goods,
                          rent, healthcare + education, bank + kept)
+        gone = [i for i, h in enumerate(people) if h is None]
+        self._totals[:, gone] = 0.0
+        self._payer[gone] = 0
         for i in np.flatnonzero(dividends):
             payer = self._owned_payer(economy, people[i])
             self._payer[i] = payer if self._payer[i] in (0, payer) else SEVERAL
