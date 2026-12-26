@@ -8,11 +8,11 @@
 //
 // 100, 250 and 1,000 households: the week 1 messages the simulator sent for seed 78460 under income_first,
 // kept in setup-art-week1.json.
-// 2,500, 5,000 and 10,000 households are CONSTRUCTED, not simulated: the 1,000 town repeated, with the factory's
+// 2,500, 5,000 and 10,000 households are CONSTRUCTED, not simulated: the people of the 1,000 town repeated evenly, with the factory's
 // opening rules (run_large_simulation.create_large_economy). The four public providers are the only firms; food,
 // housing and clinic staff grow with the town, the services co-op stays at its 5 places, and savings and homes
 // repeat with the people.
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import process from 'node:process'
@@ -48,7 +48,8 @@ export function construct(n, base = recorded['1000']) {
   const columns = {}
   for (const [name, Type] of Object.entries(COLUMNS)) {
     const from = read(Type, base.people.columns[name])
-    columns[name] = Type.from({ length: n }, (_, i) => from[i % m])
+    // taken evenly, so the doctors, who have the highest ids, keep their share
+    columns[name] = Type.from({ length: n }, (_, i) => from[Math.floor((i * m) / n)])
   }
   const services = base.frame.firms.find(firm => firm.sector === 'Services')
   let places = SERVICES_PLACES
@@ -207,7 +208,11 @@ export async function serveApp(dist) {
   const outDir = dist ? resolve(dist) : mkdtempSync(join(tmpdir(), 'setup-art-'))
   if (!dist) await build({ root, logLevel: 'warn', build: { outDir, emptyOutDir: true } })
   const server = await preview({ root, logLevel: 'warn', build: { outDir }, preview: { port: 48357, strictPort: false, host: '127.0.0.1' } })
-  return { url: `http://127.0.0.1:${server.httpServer.address().port}`, close: () => server.close() }
+  const close = async () => {
+    await server.close()
+    if (!dist) rmSync(outDir, { recursive: true, force: true })
+  }
+  return { url: `http://127.0.0.1:${server.httpServer.address().port}`, close }
 }
 
 async function main() {

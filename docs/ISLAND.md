@@ -29,8 +29,8 @@ the local rule. The town may pay less when money runs short.
 to edit the rules directly. The slider goes from 0 to 10,000 households in steps of one. You can also
 type the exact number. Starting a town takes at least 3 households.
 
-The island behind **New town** is the town as it opens: the public food, services and housing co-ops, the
-clinic, the town hall, homes and open land, with no private shops. The pictures in `src/island/setup/art/`
+The island behind **New town** is the town as it opens: the public food and services co-ops, the clinic, the
+town hall, homes and open land, with no private shops. The housing co-op is shown by the homes. The pictures in `src/island/setup/art/`
 come from the app's own 3D view. `node scripts/island/setup-art.mjs` (from `frontend-react/`) makes them again.
 For 100, 250 and 1,000 households it replays the simulator's week 1 readings for one seed. For 2,500, 5,000
 and 10,000 the reading is constructed from the 1,000 town with the same opening rules. The count only picks the
