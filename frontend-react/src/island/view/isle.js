@@ -2858,7 +2858,7 @@ export function bootIsle(onReady) {
                 (gallery ? 'align-items:center;text-align:center' : 'text-align:left'),
               html: `<b${l.own ? ' class="own"' : ''}>${esc(l.name)}</b>` +
                 (v === 'places'
-                  ? `<span class="town-policy" data-n="policy:${l.id}"></span><span data-n="share:${l.id}"><u></u><em></em></span>`
+                  ? `<small class="town-policy" data-n="policy:${l.id}"></small><span data-n="share:${l.id}"><u></u><em></em></span>`
                   : `<span><u data-n="n:${l.id}"></u><em data-n="x:${l.id}"></em></span>`),
               go: () => go(v === 'places' ? l.id : 'leaders-' + l.id.slice(2)),
             }

@@ -32,6 +32,11 @@
   color: var(--ink);
   font-size: 15px;
 }
+.island #labels .isl .town-policy {
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.05;
+}
 .island #labels .isl u {
   font-size: 19px;
   margin-right: 4px;

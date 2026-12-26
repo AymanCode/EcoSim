@@ -197,7 +197,7 @@ export function bootRush(ready) {
         return compare
           ? [
               { ...open, y: y + 46, h: h - 46, html: '<strong>' + detail + '</strong>' },
-              { ...swap(i), x, y, w, h: 44, cls: 'switch-town', html: name + ICON.down + policy },
+              { ...swap(i), x, y, w, h: 44, cls: 'town-choice', html: `<span class="switch-town">${name}${ICON.down}</span>${policy}` },
             ]
           : [open]
       })
