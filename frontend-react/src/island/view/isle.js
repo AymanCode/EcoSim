@@ -2829,7 +2829,10 @@ export function bootIsle(onReady) {
               cls: 'isl',
               hit: v === 'places' ? 'place' : 'leader',
               css: 'text-align:left;display:flex;flex-direction:column;justify-content:flex-start',
-              html: `<b${l.own ? ' class="own"' : ''}>${esc(l.name)}</b><span><u data-n="n:${l.id}"></u><em data-n="x:${l.id}"></em></span>`,
+              html: `<b${l.own ? ' class="own"' : ''}>${esc(l.name)}</b>` +
+                (v === 'places'
+                  ? `<span data-n="share:${l.id}"><u></u><em></em></span>`
+                  : `<span><u data-n="n:${l.id}"></u><em data-n="x:${l.id}"></em></span>`),
               go: () => go(v === 'places' ? l.id : 'leaders-' + l.id.slice(2)),
             }
           })
@@ -2837,7 +2840,7 @@ export function bootIsle(onReady) {
           out.push(
             wide
               ? { x: s.x0 + 40, y: s.y1 - 116, w: 220, html: KEY }
-              : { x: s.x0 + w * 0.55, y: s.y1 - Math.min(H - 34, 122), w: w * 0.43, html: KEY },
+              : { x: s.x0 + w * 0.515, y: s.y1 - clamp(H - 34, 94, 122), w: w * 0.475, html: KEY },
           )
         return out
       }
@@ -2911,6 +2914,17 @@ export function bootIsle(onReady) {
       return []
     },
     beat: () => q + (rel() > 2),
+    share(node, id) {
+      const k = stepOf(weekOf(id))
+      const shop = giant(id, k)
+      const sector = shop?.k === 'Food' ? 'food' : 'services'
+      const percent = shop ? Math.round(shop.sh[k] * 100) + '%' : ''
+      const label = shop ? `Top in ${sector}` : 'No shops yet'
+      node.firstElementChild.textContent = percent
+      node.lastElementChild.textContent = label
+      const detail = shop ? `Top shop takes ${percent} of ${sector} sales` : label
+      node.parentElement.setAttribute('aria-label', `${P(id).name}. ${detail}`)
+    },
     num: (k, id, t_, t = weekOf(id)) =>
       route.v === 'compare' && 'nx'.includes(k) && !settled(id, t)
         ? (k === 'x' ? `joins in week ${SETTLED + 1}` : '')
@@ -2926,9 +2940,7 @@ export function bootIsle(onReady) {
                 ? { health: 'of 100 in poor health', mood: 'mood, of 100', biz: 'of $100 to one shop' }[q] ||
                   (route.v === 'leaders'
                     ? 'of 100 have work'
-                    : wide || G.w > 420
-                      ? 'of $100 to one shop'
-                      : 'of $100 to one')
+                    : 'of $100 to one shop')
                 : q === 'health'
                   ? per(id, sick(id, t))
                   : q === 'mood'

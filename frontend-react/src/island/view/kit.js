@@ -555,6 +555,7 @@ export function words(force) {
   const t = clock.t
   $$('[data-n]', labels).forEach((n) => {
     const [k, id] = n.dataset.n.split(':')
+    if (k === 'share') return app.share(n, id)
     n.textContent = app.num(k, id, t)
   })
   const s = one(app.say(t)),
