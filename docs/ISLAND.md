@@ -13,6 +13,14 @@ so the original session stays open.
 It plays two kinds of town: recorded ones, which ship as files, and live ones, which come from the server while
 they run. Both are the same object, so nothing that draws needs to know which it has.
 
+## Loading the islands
+
+The 3D view prepares one town per frame and lifts the loading screen after drawing the first complete
+scene. While **New town** covers Places, the clock keeps stepping and the server can deliver readings.
+The first frame of a new town can draw as soon as the route changes.
+
+For a machine running WebGL in software, open `/?mode=2d` to skip 3D startup altogether.
+
 ## The 2D street map
 
 Choose **2D** beside the navigation, or open `/?mode=2d` or `/?view=island&mode=2d` directly.
@@ -32,7 +40,8 @@ employer at the displayed reading. Only that route is highlighted. Reduced motio
 The map in `src/island/rush/` samples up to 64 households and has up to 42 business sites, depending on
 street space. The counts use the whole town. Food and Services shops grow with their share of sales in their
 own trade. Pink marks poor health. Lower mood brings cooler colors and snow, using the island's four-week
-average. The street drawing is cached between weather changes. Moving scenes target 20 frames per second
+average. The street drawing is cached between weather changes. The camera skips buildings beyond the
+visible area, leaving room for shadows and lights. Moving scenes target 20 frames per second
 and stop drawing while hidden, covered by setup or at rest.
 
 ## Where things live

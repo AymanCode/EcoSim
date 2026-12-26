@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer'
 import { readFileSync } from 'node:fs'
 import { constants, deflateSync } from 'node:zlib'
 import { afterEach, expect, test, vi } from 'vitest'

@@ -9,10 +9,10 @@ import { bootFolk } from './folk.js'
 import { GX, bootGX } from './gl.js'
 import { bootGraph } from './graph.js'
 import { bootHall } from './hall.js'
-import { Isle, bootIsle } from './isle.js'
+import { bootIsle } from './isle.js'
 import { bootKit } from './kit.js'
 import { bootLand } from './land.js'
-import { closeLease, frame, later, on, openLease } from './lease.js'
+import { closeLease, later, on, openLease } from './lease.js'
 import { bootPeople } from './people.js'
 import { bootPlanet } from './planet.js'
 import { bootRecord } from './record.js'
@@ -49,7 +49,7 @@ const WATER = `<div class="water" role="status"><svg viewBox="0 0 400 200" aria-
   .join('')}</svg><p></p></div>`
 function arrive(root, onReady) {
   const water = root.querySelector('.water')
-  const lift = () => {
+  return () => {
     root.classList.remove('waiting')
     later(() => water.remove(), 500)
     onReady?.()
@@ -57,12 +57,6 @@ function arrive(root, onReady) {
     later(async () => {
       for (const { id } of PLACES) if (!(await need(id).catch(() => null))) return
     }, 1500)
-  }
-  // islands are raised one per frame and fade in under the water, which lifts when all of them stand
-  return () => {
-    let left = 90
-    const look = () => (Object.values(Isle.isl).every((I) => I.c && I.a > 0.95) || !left-- ? lift() : frame(look))
-    frame(look)
   }
 }
 

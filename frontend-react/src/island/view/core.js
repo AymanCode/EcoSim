@@ -403,20 +403,25 @@ export function timebar(host) {
       }
       turn = clock.turn
       if (clock.t !== wt || clock.live !== wl) {
+        const weekChanged = Math.floor(wt) !== Math.floor(clock.t)
+        const endChanged = Math.floor(wl) !== Math.floor(clock.live)
         wt = clock.t
         wl = clock.live
+        if (endChanged) trk.setAttribute('aria-valuemax', Math.floor(clock.live) + 1)
+        if (weekChanged) {
+          const q = yearWeek(clock.t)
+          const s = `Year ${q.y}, week ${q.w}`
+          if (pill.textContent !== s) pill.textContent = s
+          trk.setAttribute('aria-valuenow', Math.floor(clock.t) + 1)
+          trk.setAttribute('aria-valuetext', s)
+        }
+        // Read all the label widths before moving anything. Reading after
+        // changing the track forced another layout on every animation frame.
         const p = pc(clock.t),
-          q = yearWeek(clock.t),
-          s = `Year ${q.y}, week ${q.w}`
-        fill.style.width = p + '%'
-        knob.style.left = p + '%'
-        lived.style.width = pc(clock.live) + '%'
-        if (pill.textContent !== s) pill.textContent = s
-        const w = trk.clientWidth,
-          h = pill.offsetWidth / 2
-        const x = clamp((p / 100) * w, h, Math.max(h, w - h))
-        pill.style.left = x + 'px'
-        const yw = (52 / (long + 1)) * w,
+          w = trk.clientWidth,
+          h = pill.offsetWidth / 2,
+          x = clamp((p / 100) * w, h, Math.max(h, w - h)),
+          yw = (52 / (long + 1)) * w,
           every = Math.ceil(years.length / 5),
           wide = years.map((n) => n.offsetWidth),
           hidden = (i) => {
@@ -425,14 +430,15 @@ export function timebar(host) {
             return i % every > 0 || (i > 0 && b > w + 6) || (a < x + h + 3 && b > x - h - 3)
           },
           tight = !hidden(0) && every * yw < wide[0] + 10
+        fill.style.width = p + '%'
+        knob.style.left = p + '%'
+        lived.style.width = pc(clock.live) + '%'
+        pill.style.left = x + 'px'
         // Settled in one go: hiding a label again after showing it would restart its fade, and it would never go.
         years.forEach((n, i) => {
           n.style.left = `${((i * 52) / (long + 1)) * 100}%`
           n.classList.toggle('off', hidden(i) || (tight && i === every))
         })
-        trk.setAttribute('aria-valuemax', Math.floor(clock.live) + 1)
-        trk.setAttribute('aria-valuenow', Math.floor(clock.t) + 1)
-        trk.setAttribute('aria-valuetext', s)
         this.marks()
       }
       const m = clock.back ? 'back' : clock.done ? 'done' : clock.on ? 'on' : 'wait'

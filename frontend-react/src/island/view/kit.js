@@ -779,6 +779,9 @@ function run() {
     tone_ = null
   const animate = app.loop ?? loop
   animate((dt, n) => {
+    // Setup covers Places. The clock and server still run, and a new town
+    // can draw under the leaving screen as soon as its first week arrives.
+    if (route.v === 'places' && root.parentElement?.inert) return
     now = n / 1000
     const c = G.c,
       s = stage()

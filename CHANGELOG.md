@@ -4,6 +4,12 @@ Notable changes and decisions for EcoSim, newest first. The project does not use
 
 ## Unreleased
 
+### 2026-12-25 — Faster island startup
+
+I found that Places kept redrawing all five islands while **New town** covered them. I stopped those draws and kept the clock and live connection running. I also sped up reading the recorded towns and cut out the partial pictures behind the loading screen.
+
+When you zoom in on the 2D map, I skip buildings outside the camera’s view. The work count and charts still cover the whole town.
+
 ### 2026-12-25 — Islands on the homepage
 
 I made the five recorded islands the first thing you see at `/`. Each name shows how much of the food or services market the biggest shop has. I kept the Run screen at `/?view=next` and put the old dashboard behind **Classic** at `/?view=classic`.
