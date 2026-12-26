@@ -324,7 +324,7 @@ export function paint(p, density, m, w, snow) {
     }
     c.stroke()
   }
-  // paved ground round the shops and the town hall
+  // Paved ground round the town hall. Shop yards appear with each shop.
   const pave = (x, y, rx, ry) => {
     c.beginPath()
     c.ellipse(x, y, rx, ry, 0, 0, 7)
@@ -333,13 +333,6 @@ export function paint(p, density, m, w, snow) {
   c.fillStyle = K('pave')
   c.globalAlpha = 0.62
   pave(p.hall.x, p.hall.y + 4, 47, 40)
-  p.lots.forEach(
-    (l) =>
-      l &&
-      (l.max > 40
-        ? rr(c, l.cx - l.max / 2 - 7, l.cy - l.max / 2 - 5, l.max + 14, l.max + 14, 16, K('pave'))
-        : pave(l.cx, l.cy + 5, 21, 17)),
-  )
   c.globalAlpha = 1
   // parks, each its own kind
   p.parks.forEach((g, n) => {

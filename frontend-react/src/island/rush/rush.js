@@ -1,5 +1,5 @@
-import { $, clock, count, esc, go, ICON, kOf, P, RM, root, route, ruleNow, wk } from '../view/core.js'
-import { cv, dig, dock, hits, sel, shows, start, swap } from '../view/kit.js'
+import { $, clock, count, esc, go, ICON, kOf, P, root, route, ruleNow, wk } from '../view/core.js'
+import { cv, dig, dock, hits, sel, sheet, shows, start, swap } from '../view/kit.js'
 import { on, watchSize } from '../view/lease.js'
 import { player } from '../view/player.js'
 import { T } from '../view/towns.js'
@@ -18,15 +18,18 @@ function boxes(s, ids) {
   const compare = route.v === 'compare'
   const cols = compare ? (w > 700 ? 2 : 1) : w > 800 ? (ids.length === 4 ? 2 : 3) : 2
   const rows = Math.ceil(ids.length / cols)
-  const width = (w - gap) / cols,
-    height = (h - gap) / rows
-  return ids.map((id, i) => ({
-    id,
-    x: s.x0 + gap + (i % cols) * width,
-    y: s.y0 + gap + Math.floor(i / cols) * height,
-    w: width - gap,
-    h: height - gap,
-  }))
+  const height = (h - gap) / rows
+  return ids.map((id, i) => {
+    const row = Math.floor(i / cols)
+    const width = (w - gap) / Math.min(cols, ids.length - row * cols)
+    return {
+      id,
+      x: s.x0 + gap + (i % cols) * width,
+      y: s.y0 + gap + row * height,
+      w: width - gap,
+      h: height - gap,
+    }
+  })
 }
 
 function pick(x, y) {
@@ -76,6 +79,13 @@ export function bootRush(ready) {
     settling = false,
     first = true
   let wake = () => {}
+  const motion = matchMedia('(prefers-reduced-motion: reduce)')
+  const side = matchMedia('(min-width: 660px) and (max-height: 540px)')
+  if (motion.addEventListener)
+    on(motion, 'change', () => {
+      if (motion.matches && !clock.feed) clock.on = false
+      wake()
+    })
   const trip = document.createElement('button')
   trip.className = 'trip'
   trip.hidden = true
@@ -87,7 +97,6 @@ export function bootRush(ready) {
   cv.setAttribute('aria-label', 'Street map. Choose a person, business or town hall.')
   watchSize(dock, () => player.dock(dock.offsetHeight))
   watchSize($('header'), () => wake())
-  on(document, 'fontsloadingdone', () => wake())
 
   function select() {
     inside = paused = false
@@ -107,6 +116,10 @@ export function bootRush(ready) {
     pic,
     loop(draw) {
       wake = schedule(draw, () => settling || following)
+    },
+    stage() {
+      if (side.matches && sheet.classList.contains('on'))
+        return { x0: 0, y0: $('header').offsetHeight, x1: innerWidth - sheet.offsetWidth, y1: innerHeight }
     },
     resize() {
       maps.clear()
@@ -133,7 +146,8 @@ export function bootRush(ready) {
         corner.innerHTML = '<button class="hall-link">Town hall</button>'
         $('.hall-link').onclick = () => dig({ id: route.a, hall: 1 })
       }
-      if (first && !RM && !clock.feed && route.v !== 'leaders') clock.on = true
+      if (first && !motion.matches && !clock.feed && route.v !== 'leaders') clock.on = true
+      if (route.v === 'leaders' && route.a) clock.on = false
       trip.hidden = true
     },
     labels(s) {
@@ -199,6 +213,7 @@ export function bootRush(ready) {
       wake()
     },
     frame(c, dt, s) {
+      const RM = motion.matches
       const mini = gallery() || route.v === 'compare'
       if (!RM && (clock.on || following) && !(sel?.h && paused)) day = (day + dt / 22) % 1
       settling = following = false
@@ -214,7 +229,7 @@ export function bootRush(ready) {
           box.h -= 46
         }
         const time = route.v === 'places' && !t.recorded ? (clock.fronts.get(id) ?? 0) : clock.t
-        const drawn = map.draw(c, box, kOf(id, time), day, dt, inside, time)
+        const drawn = map.draw(c, box, kOf(id, time), day, dt, inside, time, RM)
         if (!drawn) continue
         settling ||= drawn.settling
         const { me, a } = drawn

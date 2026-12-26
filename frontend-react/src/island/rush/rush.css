@@ -141,6 +141,40 @@
     padding-block: 4px;
   }
 }
+@media (min-width: 660px) and (max-height: 540px) {
+  .island.rush {
+    --card: min(48vw, 420px);
+    --pad: 15px;
+  }
+  .island.rush #sheet {
+    inset: 0 0 0 auto;
+    width: var(--card);
+    max-height: none;
+    transform: translateX(105%);
+  }
+  .island.rush #sheet.on {
+    transform: none;
+  }
+  .island.rush:has(#sheet.on) #dock {
+    visibility: hidden;
+  }
+  .island.rush:has(#sheet.on) header {
+    right: var(--card);
+  }
+  .island.rush h1 {
+    font-size: 24px;
+  }
+  .island.rush #key {
+    font-size: 13px;
+    gap: 2px 10px;
+  }
+  .island.rush #say {
+    min-height: 35px;
+  }
+  .island.rush #say b {
+    font-size: 24px;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   .island.rush *,
   .island.rush *::before {

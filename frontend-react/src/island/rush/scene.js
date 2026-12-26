@@ -1,4 +1,4 @@
-import { clamp, lerp, RM } from '../view/core.js'
+import { clamp, lerp } from '../view/core.js'
 import { G, hits, mixh, rnd, sel, SICK } from '../view/kit.js'
 import { paint, house, shop, traveller, lights, dark } from './art.js'
 import { streets } from './streets.js'
@@ -54,7 +54,7 @@ export function scene(town, portrait, mini) {
     get sample() {
       return reading
     },
-    draw(c, box, k, day, dt, inside, time) {
+    draw(c, box, k, day, dt, inside, time, RM) {
       const { x, y, w, h } = box
       if (w < 2 || h < 2) return
       const selected = sel?.id === id ? sel : null
@@ -78,7 +78,9 @@ export function scene(town, portrait, mini) {
           : selected?.hall
             ? map.hall
             : null
-      const fit = Math.min(w / (map.w + 54), h / (map.h + 54))
+      const fit = mini
+        ? Math.max(w / (map.w + margin), h / (map.h + margin))
+        : Math.min(w / (map.w + 54), h / (map.h + 54))
       const focus = aim && (!RM || inside || !me?.way)
       const goal = focus ? Math.max(inside ? 2.5 : me ? 1.55 : 1, fit * (inside ? 3.3 : me ? 2.25 : 1.6)) : fit
       // Keep the last camera while a card slides away. Both the viewport
@@ -143,6 +145,12 @@ export function scene(town, portrait, mini) {
       hit('hall', { hall: 1 }, map.hall.x, map.hall.y, 27)
       const night = dark(day)
       for (const { lot, a, f } of shops) {
+        c.fillStyle = 'rgba(230,211,170,.25)'
+        c.beginPath()
+        c.roundRect(lot.cx - a.r / 2 - 3, lot.cy - a.r / 2 - 1, a.r + 6, a.r + 6, 4)
+        c.fill()
+        c.fillStyle = 'rgba(26,26,21,.32)'
+        c.fillRect(lot.cx - a.r / 2 + 4, lot.cy - a.r / 2 + 3, a.r, a.r)
         shop(c, lot, a, f, brand(id, f).awn, snow, night)
         hit('shop', { f }, lot.cx, lot.cy - a.h * 0.25, a.r / 2)
       }

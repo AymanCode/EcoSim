@@ -113,7 +113,7 @@ export let G = null,
   now = 0
 const isOn = () => sheet.classList.contains('on')
 // The part of the screen the picture may use right now.
-export const stage = () => ({
+export const stage = () => app.stage?.() ?? ({
   x0: 0,
   y0: $('header').offsetHeight * (app.under ? 0 : 1),
   x1: isOn() && wide ? G.w - 420 : G.w,
