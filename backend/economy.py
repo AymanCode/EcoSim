@@ -66,6 +66,7 @@ from inflation import ConsumerPriceIndex, WageReview
 from household_banking import everyday_banking, money_in_reach, money_to_bank, savings_held
 from firm_hiring import pick_applicants, weakest_first
 from owner_character import between, give_character, review_profit, yearly_raise
+from owner_lessons import count_hires, learn_experience_worth
 from household_cushion import comfort_shares, cushion_budgets, cushion_gap, cushion_target, hard_times_worry, own_job_worry, trait_position, worry_level
 from firm_research import PROJECT_MODELS, RESEARCH_CATEGORIES, ResearchState, sample_entry_quality
 from owned_bank import close_bank_week
@@ -3256,6 +3257,8 @@ class Economy:
             self._update_continuing_employee_wages()
         if payment_arm:
             enforce_private_payroll(self, firm_labor_outcomes, household_labor_outcomes)
+            if not self.in_warmup:
+                count_hires(self.firms, CONFIG.firms)
             self._record_failed_hiring_events(tick.firm_production_plans, firm_labor_outcomes)
         for household, anchor in deferred_private_history:
             employer = self.firm_lookup.get(household.employer_id)
@@ -6705,12 +6708,14 @@ class Economy:
 
         # Calculate average productivity multiplier for the workforce
         total_productivity_multiplier = 0.0
+        total_without_years = 0.0  # the same staff if they were new to the trade
         for employee_id in workers:
             # Find the household
             household = self.household_lookup.get(employee_id)
             if household is None:
                 # Employee not found (shouldn't happen, but handle gracefully)
                 total_productivity_multiplier += 1.0
+                total_without_years += 1.0
                 continue
 
             # Base multiplier is 1.0
@@ -6733,6 +6738,7 @@ class Economy:
             productivity_multiplier *= wellbeing_multiplier
 
             total_productivity_multiplier += productivity_multiplier
+            total_without_years += (1.0 + skill_bonus) * wellbeing_multiplier
 
         # Calculate average productivity multiplier
         avg_productivity_multiplier = total_productivity_multiplier / len(workers)
@@ -6751,6 +6757,14 @@ class Economy:
             firm.production_capacity_units,
             worker_capacity
         )
+
+        if firm.owner_picks_staff and len(workers) > 1 and CONFIG.firms.owners_learn_people:
+            years_multiplier = total_productivity_multiplier / total_without_years
+            made_without_years = min(
+                planned_production_units * avg_productivity_multiplier / years_multiplier,
+                firm.production_capacity_units, worker_capacity,
+            )
+            learn_experience_worth(firm, CONFIG.firms, actual_production, made_without_years, years_multiplier - 1.0)
 
         return actual_production
 

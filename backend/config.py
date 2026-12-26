@@ -765,6 +765,10 @@ class FirmBehaviorConfig:
     #   judge applicants better the more people they have hired, and Food owners
     #   learn what experience really adds in their own shop.
     owners_learn_people: bool = True
+    owner_eye_hires: float = 20.0  # hires after which first impressions are half as far off
+    owner_eye_floor: float = 0.25  # the best eye still misjudges by this part of applicant_misjudgement
+    owner_lesson_speed_range: Tuple[float, float] = (0.02, 0.10)  # weight of the newest week: most patient, most hasty
+    owner_experience_floor: float = 0.5  # credit every owner gives for years in the trade, whatever they have seen
 
     # owners_learn_trade (income_first only; needs owners_have_character). Owners
     #   grow careful after a near miss, take back a price rise that cost them
