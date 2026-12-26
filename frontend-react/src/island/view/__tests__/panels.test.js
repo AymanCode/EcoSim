@@ -236,6 +236,21 @@ describe('the rules of a town you run', () => {
     town.ingest({ type: 'CONFIG_APPLIED', effectiveTick: tick, applied: { wage_tax_rate: value }, rejected: {} })
     X.towns.grew('mine')
   }
+  it('shows your rule in News for eight weeks starting on its effective week, even on rewind', async () => {
+    await weeks(44)
+    change(36, 0.3)
+    X.kit.dig({ hall: 1, id: 'mine' })
+    tab('news')
+    const when = (week) => {
+      X.clock.t = week - 1
+      X.kit.upd()
+      const item = [...card().querySelectorAll('.news > *')].find((row) => row.textContent.startsWith('You '))
+      return item?.querySelector('small').textContent
+    }
+    expect([35, 36, 37, 43, 44, 36, 35].map(when)).toEqual([
+      undefined, 'this week', 'last week', '7 weeks ago', undefined, 'this week', undefined,
+    ])
+  })
   it('are listed when nothing can change them', async () => {
     X.kit.dig({ hall: 1, id: 'mine' })
     expect(text()).toContain('You set the rules')

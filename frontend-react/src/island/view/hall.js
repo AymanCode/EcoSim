@@ -822,11 +822,12 @@ const build = () => {
     for (const [t, i] of T(id).loan)
       if (t <= w + 1 && t > since_)
         E.push({ k: 'loan', t: t - 1, s: `<b>${esc(f(i)?.n || 'A shop')}</b> missed its loan`, go: shop(f(i)), i: 8 })
+    // Decisions already use the clock's zero-based week, unlike event ticks.
     for (const d of decisionsOf(id))
-      if (d.t <= w + 1 && d.t > since_ && !d.kept)
+      if (d.t <= w && d.t >= since_ && !d.kept)
         E.push({
           k: 'rule',
-          t: d.t - 1,
+          t: d.t,
           s: `${d.mine ? 'You' : 'AI leader'} <b>${d.list[0].title.replace(/^./, (m) => m.toLowerCase())}</b>`,
           go: () => to('leader', d),
           i: 10,
