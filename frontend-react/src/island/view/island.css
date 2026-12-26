@@ -108,6 +108,9 @@
 .island #say > [data-loss] b.long {
   font-size: 32px;
 }
+.island #say > [data-loss] b.longest {
+  font-size: 28px;
+}
 .island [data-loss] b svg {
   width: 0.56em;
   height: 0.56em;
@@ -141,6 +144,9 @@
   }
   .island #say > [data-loss] b.long {
     font-size: 38px;
+  }
+  .island #say > [data-loss] b.longest {
+    font-size: 30px;
   }
   /* An open card stacks the dock. Both lines then share the height one had. */
   .island #dock.side #say:has(> [data-loss]:not([hidden])) {

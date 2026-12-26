@@ -19,15 +19,26 @@ for (const mode of ['3d', '2d']) for (const [width, height] of [[1366, 768], [12
     const track = page.locator('.island:not(.waiting) .trk')
     await expect(track).toBeVisible({ timeout: 90_000 })
     await track.press('Home')
+    // The label follows on a later frame, and the street map draws up to 20 a second. Read it once it is still.
+    const settled = async () => {
+      let last, same = 0
+      await expect.poll(async () => {
+        const now = await track.getAttribute('aria-valuenow')
+        same = now === last ? same + 1 : 0
+        last = now
+        return same
+      }, { intervals: [60] }).toBeGreaterThan(2)
+      return Number(last)
+    }
     const at = async (week) => {
       const box = await track.boundingBox()
       await page.mouse.click(box.x + (box.width * (week - 1)) / 259, box.y + box.height / 2)
       for (let i = 0; i < 6; i++) {
-        const now = Number(await track.getAttribute('aria-valuenow'))
+        const now = await settled()
         if (now === week) break
         await track.press(now < week ? 'ArrowUp' : 'ArrowDown')
       }
-      await expect(track).toHaveAttribute('aria-valuenow', String(week))
+      expect(await settled()).toBe(week)
     }
     // Everything a player can press or read stays on the screen, in its own place.
     const fits = () => page.evaluate(() => {
@@ -48,7 +59,10 @@ for (const mode of ['3d', '2d']) for (const [width, height] of [[1366, 768], [12
       return wrong
     })
     const edges = () => page.evaluate(() => [document.querySelector('header').offsetHeight, document.querySelector('#dock').offsetTop])
-    const shot = (name) => SHOTS && page.screenshot({ path: `${SHOTS}/headline-${size}-${name}.png` })
+    const shot = async (name, week) => {
+      expect(await settled()).toBe(week)
+      if (SHOTS) await page.screenshot({ path: `${SHOTS}/headline-${size}-${name}.png` })
+    }
     return { track, at, fits, edges, shot, loss: page.locator('[data-loss]'), card: page.locator('#sheet') }
   }
 
@@ -60,14 +74,14 @@ for (const mode of ['3d', '2d']) for (const [width, height] of [[1366, 768], [12
     await expect(loss).toBeHidden()
     const quiet = await edges()
     const beside = await place()
-    await shot('quiet')
+    await shot('quiet', 36)
 
     await at(40)
     await expect(loss).toHaveAccessibleName('105 to 70 staff at Town Food Co-op, weeks 36 to 40')
     const words = await loss.textContent()
     if (mode === '3d') await expect(page.locator('#say p')).toContainText('of every $100')
     await page.waitForTimeout(400)
-    await shot('loss')
+    await shot('loss', 40)
     expect(await fits()).toEqual([])
     expect(await edges()).toEqual(quiet)
     expect(await place()).toBe(beside)
@@ -81,7 +95,7 @@ for (const mode of ['3d', '2d']) for (const [width, height] of [[1366, 768], [12
     await loss.click()
     await staff()
     await page.waitForTimeout(600)
-    await shot('staff')
+    await shot('staff', 40)
     // The dock under an open card keeps its height, whether or not a loss is in it.
     const open_ = await edges()
     await track.press('ArrowDown')
@@ -128,7 +142,7 @@ for (const mode of ['3d', '2d']) for (const [width, height] of [[1366, 768], [12
     await at(40)
     await expect(loss).toHaveAccessibleName('9,250 to 4,380 staff at Town Healthcare Co-op, weeks 36 to 40')
     await page.waitForTimeout(400)
-    await shot('longest')
+    await shot('longest', 40)
     expect(await fits()).toEqual([])
     expect(await edges()).toEqual(quiet)
   })

@@ -31,6 +31,11 @@
     color: var(--acc);
     font-variant-numeric: tabular-nums;
   }
+  .island.rush #corner > [data-loss] b svg {
+    width: 0.9em;
+    height: 0.9em;
+    vertical-align: -0.08em;
+  }
   .island.rush #corner > [data-jobless] svg {
     width: 16px;
     transform: rotate(180deg);
