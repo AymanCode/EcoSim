@@ -1,4 +1,4 @@
-"""Owners learn about people from the ones they hired (``firms.owners_learn_people``)."""
+"""Owners learn about people from the ones they hired."""
 
 import contextlib
 import io
@@ -24,10 +24,6 @@ def _shop(factory, category="Food", patience=0.5, picks=True, **fields):
     shop.owner_picks_staff = picks
     shop.owner = replace(MIDDLE, patience=patience) if picks else None
     return shop
-
-
-def test_on_by_default():
-    assert clone_config().firms.owners_learn_people is True
 
 
 # --- a better eye with practice -----------------------------------------------
@@ -64,22 +60,19 @@ def test_a_hire_the_shop_could_not_pay_is_not_counted(factory):
     economy._left_for_better_job = {}
     outcome = {9: {"hired_households_ids": [2, 3], "confirmed_layoffs_ids": [], "actual_wages": {}}}
     enforce_private_payroll(economy, outcome, {})
-    count_hires([shop], CONFIG.firms)
+    count_hires([shop])
     assert len(shop.employees) == 2 and shop.people_hired == 1
 
 
 # --- what experience is worth here --------------------------------------------
 
-def _make(factory, *, planned, years=5, staff=6, on=True, **shop_fields):
+def _make(factory, *, planned, years=5, staff=6, **shop_fields):
     """One week's production in a shop whose staff all have ``years`` in the trade."""
     people = [factory.household(household_id=i, employer_id=9, skills_level=0.5,
                                 category_experience={"Food": 52 * years}) for i in range(1, staff + 1)]
     shop = _shop(factory, employees=[p.household_id for p in people], production_capacity_units=1e6, **shop_fields)
     economy = factory.economy(households=people, firms=[shop], government=factory.government())
-    cfg = clone_config()
-    cfg.firms.owners_learn_people = on
-    with use_config(cfg):
-        return shop, economy._calculate_experience_adjusted_production(shop, planned)
+    return shop, economy._calculate_experience_adjusted_production(shop, planned)
 
 
 def test_the_owner_loses_faith_in_experience_only_where_headcount_is_the_limit(factory):
@@ -104,7 +97,7 @@ def test_a_patient_owner_changes_their_mind_slowly(factory):
     assert (slow, fast) == (pytest.approx(0.98), pytest.approx(0.90))
 
 
-@pytest.mark.parametrize("week", [{"staff": 1}, {"years": 0}, {"planned": 0.0}, {"picks": False}, {"on": False}])
+@pytest.mark.parametrize("week", [{"staff": 1}, {"years": 0}, {"planned": 0.0}, {"picks": False}])
 def test_weeks_that_show_nothing_teach_nothing(factory, week):
     shop, _ = _make(factory, **{"planned": 1e5, **week})
     assert shop.experience_worth == 1.0
@@ -112,7 +105,7 @@ def test_weeks_that_show_nothing_teach_nothing(factory, week):
 
 @pytest.mark.parametrize("planned", [1.0, 37.0, 1e5])
 def test_what_the_shop_makes_does_not_change(factory, planned):
-    assert _make(factory, planned=planned)[1] == _make(factory, planned=planned, on=False)[1]
+    assert _make(factory, planned=planned)[1] == _make(factory, planned=planned, picks=False)[1]
 
 
 def test_an_owner_who_saw_no_gain_from_experience_hires_the_beginner(factory):
@@ -141,12 +134,10 @@ def test_a_services_owner_does_not_judge_by_it():
 
 # --- a whole town -------------------------------------------------------------
 
-def _town(on, sequence="income_first", weeks=70, watch=None):
-    cfg = clone_config()
-    cfg.firms.owners_learn_people = on
+def _town(weeks=70, watch=None):
     setup = SimpleNamespace(num_households=150, num_firms=5, enable_llm_government=False, initial_policy={},
-                            disable_stabilizers=False, disabled_agents=[], payment_sequence=sequence)
-    with use_config(cfg), contextlib.redirect_stdout(io.StringIO()):
+                            disable_stabilizers=False, disabled_agents=[], payment_sequence="income_first")
+    with use_config(clone_config()), contextlib.redirect_stdout(io.StringIO()):
         economy, _ = build_economy_from_setup(setup, 5)
         for _ in range(weeks):
             economy.step()
@@ -164,17 +155,10 @@ def test_owners_count_the_people_they_took_on_after_warm_up_and_nobody_else_lear
             if event["event_type"] == "hire" and firm is not None and firm.owner_picks_staff and not economy.in_warmup:
                 counted[firm.firm_id] = counted.get(firm.firm_id, 0) + 1
 
-    economy = _town(True, watch=watch)
+    economy = _town(watch=watch)
     assert sum(counted.values()) > 20
     for firm in economy.firms:
         assert firm.people_hired == counted.get(firm.firm_id, 0)
         if not firm.owner_picks_staff or firm.good_category != "Food":
             assert firm.experience_worth == 1.0
     assert any(firm.experience_worth < 1.0 for firm in economy.firms)
-
-
-@pytest.mark.parametrize("sequence", ["income_late", "legacy"])
-def test_other_sequences_are_untouched(sequence):
-    cash = [[(round(agent.cash_balance, 6)) for agent in (*town.households, *town.firms)]
-            for town in (_town(on, sequence, 45) for on in (True, False))]
-    assert cash[0] == cash[1]

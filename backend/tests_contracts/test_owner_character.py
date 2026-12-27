@@ -1,4 +1,4 @@
-"""Every private shop has an owner with a character and a profit goal (``firms.owners_have_character``)."""
+"""Every private shop has an owner with a character and a profit goal."""
 
 import contextlib
 import io
@@ -29,10 +29,6 @@ def _shop(factory, category="Food", firm_id=8, **traits):
     finally:
         owner_character.draw_character = drawn
     return shop
-
-
-def test_on_by_default():
-    assert clone_config().firms.owners_have_character is True
 
 
 def test_traits_and_luck_are_drawn_apart_and_change_with_the_town():
@@ -319,12 +315,10 @@ def test_a_services_owner_losing_money_lets_idle_staff_go_one_a_week(factory):
 
 # --- a whole town -------------------------------------------------------------
 
-def _town(on, sequence="income_first", weeks=70, seed=5):
-    cfg = clone_config()
-    cfg.firms.owners_have_character = on
+def _town(sequence="income_first", weeks=70, seed=5):
     setup = SimpleNamespace(num_households=150, num_firms=5, enable_llm_government=False, initial_policy={},
                             disable_stabilizers=False, disabled_agents=[], payment_sequence=sequence)
-    with use_config(cfg), contextlib.redirect_stdout(io.StringIO()):
+    with use_config(clone_config()), contextlib.redirect_stdout(io.StringIO()):
         economy, _ = build_economy_from_setup(setup, seed)
         for _ in range(weeks):
             economy.step()
@@ -332,7 +326,7 @@ def _town(on, sequence="income_first", weeks=70, seed=5):
 
 
 def test_only_private_food_and_services_shops_get_an_owner_and_keep_them():
-    economy = _town(True)
+    economy = _town()
     shops = [firm for firm in economy.firms if not firm.is_baseline and firm.good_category in ("Food", "Services")]
     assert len(shops) > 3
     for firm in economy.firms:
@@ -343,6 +337,10 @@ def test_only_private_food_and_services_shops_get_an_owner_and_keep_them():
 
 
 @pytest.mark.parametrize("sequence", ["income_late", "legacy"])
-def test_other_sequences_are_untouched(sequence):
-    cash = [[round(h.cash_balance, 6) for h in _town(on, sequence, 40).households] for on in (True, False)]
-    assert cash[0] == cash[1]
+def test_other_payment_orders_have_no_owners_who_learn(sequence):
+    economy = _town(sequence, 40)
+    assert any(not firm.is_baseline and firm.good_category in ("Food", "Services") for firm in economy.firms)
+    for firm in economy.firms:
+        assert firm.owner is None and firm.trade_memory is None and firm.public_grocer is None
+        assert (firm.owner_setback, firm.people_hired, firm.experience_worth, firm.owner_lean_weeks) == (0.0, 0, 1.0, 0)
+        assert firm.price_in_mind is None and not firm.saving_for_space

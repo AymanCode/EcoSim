@@ -1,4 +1,4 @@
-"""When a Food owner changes the price on the shelf (``firms.owners_have_character``).
+"""When a Food owner changes the price on the shelf.
 
 An owner thinks about the price every week and changes the tag only now and then.
 ``FirmAgent.price`` is the tag, what customers pay. ``price_in_mind`` is what the

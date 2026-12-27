@@ -2289,17 +2289,17 @@ class FirmAgent(AgentMixin):
     property_tax_rate: float = 0.0  # Annual property tax rate based on units
     land_tax_rate: float = 0.0  # Government's land tax this week, dollars per space (land_tax_all_businesses)
     owner_picks_staff: bool = False  # Whether this shop's owner follows firms.owners_choose_staff this week
-    owner: Optional[OwnerCharacter] = None  # The owner's traits (owners_have_character)
+    owner: Optional[OwnerCharacter] = None  # The owner's traits (owner_character.py)
     profit_goal: float = 0.0  # Share of sales the owner wants left after every cost
     owner_margin: float = 0.0  # Share of sales left after every cost lately, as the owner sees it
     price_in_mind: Optional[float] = None  # What a Food owner would charge if new tags cost no trouble
     price_held_weeks: int = 0  # Weeks since the price last changed
-    people_hired: int = 0  # Hires since warm-up (owners_learn_people)
+    people_hired: int = 0  # Hires since warm-up (owner_lessons.py)
     experience_worth: float = 1.0  # How much of the usual gain from years in the trade the owner believes in
-    owner_lean_weeks: int = 0  # Weeks in a row the shop left its owner less than an ordinary wage (founders_have_reasons)
-    public_grocer: Optional[PublicGrocer] = None  # What the public grocer knows of the food trade (starter_shops_step_back)
+    owner_lean_weeks: int = 0  # Weeks in a row the shop left its owner less than an ordinary wage (founders.py)
+    public_grocer: Optional[PublicGrocer] = None  # What the public grocer knows of the food trade (starter_shops.py)
     quality_spending_seen: float = 0.0  # accumulated_rd_investment at the owner's last look
-    # What the owner learned about the trade (owners_learn_trade)
+    # What the owner learned about the trade (owner_trade_lessons.py)
     owner_setback: float = 0.0  # 1 in a week of nearly running out of money, then fading
     trade_memory: Optional[TradeMemory] = None  # Prices tried and the last look at other shops
     recent_staff_targets: List[int] = field(default_factory=list)  # Staff it needed in recent weeks, newest last

@@ -17,7 +17,6 @@ def world(factory, request):
     cfg = clone_config()
     cfg.payment_sequence = request.param
     cfg.payment_bank_startup_loans_enabled = True
-    cfg.firms.founders_have_reasons = False  # these loans have no founder; test_founders.py covers those that do
     with use_config(cfg):
         hh = factory.household(household_id=1, cash_balance=0.0)
         firm = factory.firm(firm_id=91, category="Food", is_baseline=False, cash_balance=10_000.0)
@@ -120,6 +119,10 @@ def test_setup_bool_lock_and_snapshot():
     with pytest.raises(ValueError, match="fixed at SETUP"):
         asyncio.run(first.update_config({"payment_bank_startup_loans_enabled": True}))
 
+# A town on income_first opens shops through founders: test_founders.py covers it.
+without_founders = pytest.mark.parametrize("world", ["income_late"], indirect=True)
+
+
 class FixedTier:
     def __init__(self, roll):
         self.roll = roll
@@ -133,6 +136,7 @@ class FixedTier:
         return (low + high) / 2
 
 
+@without_founders
 @pytest.mark.parametrize("roll,principal", [(0.01, 30_000), (0.20, 20_000), (0.99, 0)])
 def test_recurring_entry_bank_and_founder_routes(world, monkeypatch, roll, principal):
     ec, _, bank = world
@@ -155,6 +159,7 @@ def test_recurring_entry_bank_and_founder_routes(world, monkeypatch, roll, princ
         assert not bank.active_loans
 
 
+@without_founders
 def test_failed_recurring_entry_is_atomic_and_id_not_consumed(world, monkeypatch):
     ec, _, bank = world
     monkeypatch.setattr("economy.random.Random", lambda _: FixedTier(.01))
@@ -174,6 +179,7 @@ def test_failed_recurring_entry_is_atomic_and_id_not_consumed(world, monkeypatch
     assert ec.firms[0].owners == [1]
 
 
+@without_founders
 def test_committed_private_id_not_reused_after_exit(world, monkeypatch):
     ec, _, bank = world
     monkeypatch.setattr("economy.random.Random", lambda _: FixedTier(.01))
@@ -218,6 +224,7 @@ def test_ordinary_product_still_requires_history(world):
     assert not bank.active_loans
 
 
+@without_founders
 def test_no_bank_fallback_to_founder(world, monkeypatch):
     ec, _, _ = world
     monkeypatch.setattr("economy.random.Random", lambda _: FixedTier(.01))

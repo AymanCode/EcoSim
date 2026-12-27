@@ -1,4 +1,4 @@
-"""Owners learn about their trade: near misses, price rises that backfire, and rivals (``firms.owners_learn_trade``)."""
+"""Owners learn about their trade: near misses, price rises that backfire, and rivals."""
 
 import contextlib
 import io
@@ -71,10 +71,6 @@ def _wanted_price(shop, cost=2.0):
     shop.pricing_operating_unit_cost = cost
     return shop.plan_pricing(sell_through_rate=0.6, unemployment_rate=0.1,
                              health_snapshot=SimpleNamespace(inventory_weeks=1.0))["price_next"]
-
-
-def test_on_by_default():
-    assert clone_config().firms.owners_learn_trade is True
 
 
 # --- a near miss ----------------------------------------------------------------
@@ -257,12 +253,10 @@ def test_the_goal_has_a_floor_and_comes_back_only_to_where_it_began(factory):
 
 # --- a whole town -------------------------------------------------------------------
 
-def _town(on, sequence="income_first", weeks=70, seed=5):
-    cfg = clone_config()
-    cfg.firms.owners_learn_trade = on
+def _town(weeks=70, seed=5):
     setup = SimpleNamespace(num_households=150, num_firms=5, enable_llm_government=False, initial_policy={},
-                            disable_stabilizers=False, disabled_agents=[], payment_sequence=sequence)
-    with use_config(cfg), contextlib.redirect_stdout(io.StringIO()):
+                            disable_stabilizers=False, disabled_agents=[], payment_sequence="income_first")
+    with use_config(clone_config()), contextlib.redirect_stdout(io.StringIO()):
         economy, _ = build_economy_from_setup(setup, seed)
         for _ in range(weeks):
             economy.step()
@@ -272,19 +266,8 @@ def _town(on, sequence="income_first", weeks=70, seed=5):
 def test_only_private_shops_with_an_owner_learn(monkeypatch):
     started = []
     monkeypatch.setattr(lessons, "PriceTrial", lambda *args: started.append(args) or PriceTrial(*args))
-    economy = _town(True)
+    economy = _town()
     assert started
     for firm in economy.firms:
         assert firm.owner is not None or (firm.trade_memory is None and firm.owner_setback == 0.0)
     assert any(firm.trade_memory is not None for firm in economy.firms)
-
-
-def test_nothing_is_learned_with_the_switch_off():
-    assert all(firm.trade_memory is None and firm.owner_setback == 0.0 for firm in _town(False, weeks=40).firms)
-
-
-@pytest.mark.parametrize("sequence", ["income_late", "legacy"])
-def test_other_sequences_are_untouched(sequence):
-    cash = [[h.cash_balance for h in town.households] + [f.cash_balance for f in town.firms]
-            for town in (_town(on, sequence, 40) for on in (True, False))]
-    assert cash[0] == cash[1]

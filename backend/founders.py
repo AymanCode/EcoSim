@@ -1,4 +1,4 @@
-"""Who opens a private Food or Services shop, why, and when they close it (``firms.founders_have_reasons``).
+"""Who opens a private Food or Services shop, why, and when they close it.
 
 A founder picks the trade they know, guesses what a shop like the others would
 leave them, and opens it if that beats what they live on now. They can guess

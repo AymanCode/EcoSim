@@ -1,4 +1,4 @@
-"""What the owner of a private Food or Services shop learns about their trade (``firms.owners_learn_trade``).
+"""What the owner of a private Food or Services shop learns about their trade.
 
 A shop that nearly runs out of money makes its owner more careful for a year or
 so. An owner who raised the price checks a few weeks later whether it paid off,

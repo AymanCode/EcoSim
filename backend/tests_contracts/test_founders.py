@@ -1,4 +1,4 @@
-"""People open a shop for a reason, with their own money, run it, and close it when it pays too little (``firms.founders_have_reasons``)."""
+"""People open a shop for a reason, with their own money, run it, and close it when it pays too little."""
 
 import contextlib
 import io
@@ -21,16 +21,16 @@ SMALL, MEDIUM, BIG = 0.99, 0.20, 0.01  # rolls that open a shop with $5,000, $20
 
 
 @pytest.fixture
-def switch():
-    """Settings for a whole test: ``switch(False)`` turns the rule off."""
+def settings():
+    """Settings a test may change."""
     cfg = clone_config()
     cfg.payment_sequence = "income_first"
     with use_config(cfg):
-        yield lambda on: setattr(CONFIG.firms, "founders_have_reasons", on)
+        yield cfg
 
 
 @pytest.fixture
-def town(factory, switch, monkeypatch):
+def town(factory, settings, monkeypatch):
     """A small town with an open slot. ``guess`` fixes how hopeful everyone is, ``roll`` the size of the new shop."""
     def build(people, shops=(), *, roll=SMALL, bank_cash=100_000.0, guess=1.0):
         monkeypatch.setattr("economy.random", random)  # the town itself is built with real dice
@@ -67,10 +67,6 @@ def _opened(economy):
     return new[0] if new else None
 
 
-def test_on_by_default():
-    assert clone_config().firms.founders_have_reasons is True
-
-
 # --- who ----------------------------------------------------------------------
 
 def _who_opens(factory, people, weeks=400, **town):
@@ -84,14 +80,7 @@ def _who_opens(factory, people, weeks=400, **town):
     return counts
 
 
-def test_off_the_lowest_id_opens_the_shop_and_a_bank_loan_shop_has_no_owner(factory, switch, town):
-    switch(False)
-    crowd = [_person(factory, i) for i in (1, 2)]
-    assert _opened(town(crowd)).owners == [1]
-    assert _opened(town(crowd, roll=MEDIUM)).owners == []
-
-
-def test_years_in_the_trade_make_someone_likelier_to_open(factory, switch):
+def test_years_in_the_trade_make_someone_likelier_to_open(factory, settings):
     crowd = [_person(factory, 1), _person(factory, 2, category_experience={"Food": 5 * 52}),
              _person(factory, 3, category_experience={"Food": 30 * 52})]
     counts = _who_opens(factory, crowd)
@@ -100,7 +89,7 @@ def test_years_in_the_trade_make_someone_likelier_to_open(factory, switch):
     assert counts[3] / counts[2] < 1.5  # more than five years add nothing
 
 
-def test_who_cannot_open_a_shop(factory, switch):
+def test_who_cannot_open_a_shop(factory, settings):
     crowd = [_person(factory, 1), _person(factory, 2, health=0.05), _person(factory, 3, medical_training_status="student"),
              _person(factory, 4, money=4_000.0), _person(factory, 5)]
     economy = Economy(crowd, [], factory.government(), bank=None,
@@ -224,16 +213,14 @@ def _manager_pay(factory, *, manager=1, owners=(1,), made=0.0, cash=10_000.0, **
     return book.funded_ceo.get(8, 0.0)
 
 
-def test_a_founder_takes_home_no_more_than_the_shop_made(factory, switch):
+def test_a_founder_takes_home_no_more_than_the_shop_made(factory, settings):
     assert _manager_pay(factory, made=-20.0) == 0.0
     assert _manager_pay(factory, made=70.0) == pytest.approx(70.0)
     assert _manager_pay(factory, made=900.0) == pytest.approx(120.0)  # three times the middle wage, as before
     assert _manager_pay(factory, made=0.0, owners=[5]) == pytest.approx(120.0)  # a hired manager is paid either way
-    switch(False)
-    assert _manager_pay(factory, made=0.0) == pytest.approx(120.0)
 
 
-def test_a_founder_saving_for_space_lives_on_an_ordinary_wage(factory, switch):
+def test_a_founder_saving_for_space_lives_on_an_ordinary_wage(factory, settings):
     def pay(ambition, saving=True, made=900.0, **more):
         return _manager_pay(factory, made=made, saving_for_space=saving,
                             owner=OwnerCharacter(ambition, 0.5, 0.5, 0.5), **more)
@@ -243,7 +230,7 @@ def test_a_founder_saving_for_space_lives_on_an_ordinary_wage(factory, switch):
     assert pay(1.0, owners=[5]) == pytest.approx(120.0)  # a hired manager is not asked to
 
 
-def test_a_founder_does_not_take_home_the_banks_money(factory, switch):
+def test_a_founder_does_not_take_home_the_banks_money(factory, settings):
     def takes(loan, manager=1, spare_cash=True):
         CONFIG.firms.owners_take_spare_cash = spare_cash
         shop = factory.firm(firm_id=8, is_baseline=False, owners=[1], ceo_household_id=manager, cash_balance=20_000.0,
@@ -258,8 +245,6 @@ def test_a_founder_does_not_take_home_the_banks_money(factory, switch):
     assert takes(18_000.0) == 0.0 < takes(4_000.0) < takes(0.0)
     assert takes(18_000.0, spare_cash=False) == 0.0 < takes(0.0, spare_cash=False)  # not as a share of the profit either
     assert takes(18_000.0, manager=None) == takes(0.0)  # owners who do not run the shop follow the usual rule
-    switch(False)
-    assert takes(18_000.0) == takes(0.0)
 
 
 # --- their own savings --------------------------------------------------------
@@ -287,7 +272,7 @@ def _everything(economy, shop, founder):
     return shop.cash_balance + founder.cash_balance + founder.bank_deposit
 
 
-def test_a_founder_buys_space_with_savings_they_can_spare(factory, switch):
+def test_a_founder_buys_space_with_savings_they_can_spare(factory, settings):
     grew, economy, shop, founder = _crowded_shop(factory)
     assert not grew and shop.saving_for_space and shop.cash_balance == 4_800.0  # nothing saved, and the bank says no
     grew, economy, shop, founder = _crowded_shop(factory, own=8_000.0)
@@ -299,7 +284,7 @@ def test_a_founder_buys_space_with_savings_they_can_spare(factory, switch):
     assert spent > 0.0 and founder.last_business_money == pytest.approx(-spent)  # the island tells them where it went
 
 
-def test_the_bank_lends_what_the_founder_cannot_add(factory, switch):
+def test_the_bank_lends_what_the_founder_cannot_add(factory, settings):
     none, few = (_crowded_shop(factory, own=own, cashflow=15.0) for own in (0.0, 4_500.0))
     assert not none[0] and few[0]  # $15 a week carries a small loan and not a big one
     _, economy, shop, founder = few
@@ -308,14 +293,14 @@ def test_the_bank_lends_what_the_founder_cannot_add(factory, switch):
     assert _everything(economy, shop, founder) == pytest.approx(4_800.0 + 4_500.0 + loan["principal"] - 5_000.0)
 
 
-def test_a_refused_founder_keeps_their_savings(factory, switch):
+def test_a_refused_founder_keeps_their_savings(factory, settings):
     grew, economy, shop, founder = _crowded_shop(factory, own=2_000.0)
     assert not grew and shop.saving_for_space
     assert (founder.cash_balance, founder.bank_deposit, shop.cash_balance) == (0.0, 2_000.0, 4_800.0)
 
 
 @pytest.mark.parametrize("bank_cash", [3_000.0, 5_000.0, 6_000.0, 7_000.0])
-def test_nobody_spends_money_the_bank_cannot_pay_out(factory, switch, bank_cash):
+def test_nobody_spends_money_the_bank_cannot_pay_out(factory, settings, bank_cash):
     """The bank holds enough for the loan, but perhaps not for the loan and the founder's withdrawal together."""
     grew, economy, shop, founder = _crowded_shop(factory, own=4_500.0, cashflow=100.0, bank_cash=bank_cash)
     lent = sum(loan["principal"] for loan in economy.bank.active_loans)
@@ -332,15 +317,9 @@ def test_nobody_spends_money_the_bank_cannot_pay_out(factory, switch, bank_cash)
     {"ceo_household_id": 7},  # a hired manager runs it
     {"bank_cash": 100.0},  # the bank cannot pay their deposit out
 ])
-def test_a_founder_does_not_risk_money_they_cannot_spare(factory, switch, change):
+def test_a_founder_does_not_risk_money_they_cannot_spare(factory, settings, change):
     grew, _, shop, founder = _crowded_shop(factory, own=8_000.0, **change)
     assert not grew and founder.bank_deposit == 8_000.0 and shop.cash_balance == 4_800.0
-
-
-def test_without_the_rule_a_founder_adds_nothing(factory, switch):
-    switch(False)
-    grew, _, shop, founder = _crowded_shop(factory, own=8_000.0)
-    assert not grew and founder.bank_deposit == 8_000.0
 
 
 # --- closing by choice --------------------------------------------------------
@@ -393,15 +372,13 @@ def test_nobody_walks_away_from_wages_or_a_loan(factory, town, owed):
     assert _close(town, factory, _tired_shop(factory), **owed).firms
 
 
-def test_no_closing_by_choice_without_the_switch_or_an_owner_or_with_tax_to_come(factory, town, switch):
+def test_no_closing_by_choice_without_an_owner_or_with_tax_to_come(factory, town):
     unowned, pending = _tired_shop(factory), _tired_shop(factory)
     unowned.owners = []
     assert _close(town, factory, unowned).firms
     economy = town([_person(factory, 1, 0.0)], [pending])
     economy.payment_state["services_pending_receipts"] = {8: 50.0}
     assert founders.owners_closing(economy) == set()
-    switch(False)
-    assert _close(town, factory, _tired_shop(factory)).firms
 
 
 def test_lean_weeks_have_to_come_in_a_row(factory, town):
@@ -414,26 +391,23 @@ def test_lean_weeks_have_to_come_in_a_row(factory, town):
     assert shop.owner_lean_weeks == 0
 
 
-def test_a_week_with_costs_and_no_sales_is_a_bad_week(factory, switch):
+def test_a_week_with_costs_and_no_sales_is_a_bad_week(factory, settings):
     def after(costs):
         shop = _tired_shop(factory, made=-costs, last_revenue=0.0, last_tick_total_costs=costs, owner_margin=0.1)
         review_profit(shop, CONFIG.firms)
         return shop.owner_margin
     assert after(80.0) < 0.0 and after(0.0) == 0.1
-    switch(False)
-    assert after(80.0) == 0.1
 
 
 # --- a whole town -------------------------------------------------------------
 
-def _run(sequence="income_first", on=True, weeks=70, seed=5, each_week=lambda economy: None, **rules):
+def _run(weeks=70, seed=5, each_week=lambda economy: None, **rules):
     """A town with room for more shops than it starts with, so that people do open some."""
     cfg = clone_config()
-    cfg.firms.founders_have_reasons = on
     for name, value in rules.items():
         setattr(cfg.firms, name, value)
     setup = SimpleNamespace(num_households=150, num_firms=2, enable_llm_government=False, initial_policy={},
-                            disable_stabilizers=False, disabled_agents=[], payment_sequence=sequence)
+                            disable_stabilizers=False, disabled_agents=[], payment_sequence="income_first")
     with use_config(cfg), contextlib.redirect_stdout(io.StringIO()):
         economy, _ = build_economy_from_setup(setup, seed)
         CONFIG.firms.target_firms_per_1000_households = 120
@@ -462,11 +436,3 @@ def test_no_money_appears_or_vanishes_as_shops_open_and_close():
     economy = _run(weeks=45, each_week=note, owner_lean_weeks_range=(2, 4), owner_closes_after_weeks=5)
     assert economy.opened and closed
     assert max(held) - min(held) < 1e-4
-
-
-@pytest.mark.parametrize("sequence", ["income_late", "legacy"])
-def test_other_sequences_are_untouched(sequence):
-    towns = [_run(sequence, on, 40) for on in (True, False)]
-    assert towns[0].opened or sequence == "legacy"
-    cash = [[agent.cash_balance for agent in (*town.households, *town.firms)] for town in towns]
-    assert cash[0] == cash[1]

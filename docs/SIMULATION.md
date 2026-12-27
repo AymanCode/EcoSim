@@ -158,7 +158,7 @@ Baseline firms are protected from bankruptcy and provide a safety-net floor. Pub
 - **The weakest fit goes first**, by the same comparison without the misjudgement. Each year at the shop counts 5% in a person's favor, up to 25%. The same order applies when a shop cannot fund its payroll.
 - These are the owner's beliefs. What people actually produce has not changed, and extra skill still adds nothing in a Food shop that is at its headcount limit.
 
-**Owners have a character** (`CONFIG.firms.owners_have_character`, default on, `income_first` only). Every private Food and Services shop is run by a person. They draw four traits from 0 to 1, each on its own: ambition, caution, patience and care for staff. How productive a Food shop's staff are is drawn apart from all four. This replaces the aggressive, moderate and conservative labels for those shops.
+**Owners have a character** (`income_first` only; `backend/owner_character.py`). Every private Food and Services shop is run by a person. They draw four traits from 0 to 1, each on its own: ambition, caution, patience and care for staff. How productive a Food shop's staff are is drawn apart from all four. This replaces the aggressive, moderate and conservative labels for those shops.
 
 - **A profit goal.** The most ambitious owner is happy with 4% of sales after every cost, the most contented wants 14% (`owner_profit_goal_range`). US restaurants keep about 9% and grocers less. Above the goal, a Food owner cuts prices while there is food left to sell and cash to spare. When the shop sells out, they take on staff if one more person would earn their pay and there is money for it, and charge more if not. Well under it, they try a higher price. A Services owner builds the goal into the price, or one more wage for themselves in a shop too small for the goal to pay one. The shop's own costs set its lowest price.
 - **Holding a price.** A Food owner thinks about the price every week and changes it only now and then. Sales, profit and costs move the price they have in mind as above. The price on the shelf follows once it has stood for 13 weeks and the two are at least 8% apart, by 15% at most. Mixed weeks move the price in mind up and back, so only a clear shift brings a new price. A cut to clear a pile of unsold food waits 4 weeks. The owner does not wait when a sale costs more than it brings in, when a rise drove customers away, or when the shop is running out of money. A new shop tries prices freely for its first 26 weeks.
@@ -167,17 +167,17 @@ Baseline firms are protected from bankruptcy and provide a safety-net floor. Pub
 - **Short of cash but busy.** A shop that turned customers away, is not losing money, and earns more from its last worker than they cost keeps everyone, even with under four weeks of cash. It stops paying for quality until it has about four weeks of pay again.
 - **Losing money.** An owner pays for quality only while there is some left to gain, and a Services price then no longer includes it. A Services shop that has been losing money and sells less than 90% of what it could lets one person a week go.
 
-**Owners learn about people** (`CONFIG.firms.owners_learn_people`, default on, `income_first` only). First impressions get sharper with every hire: half as far off after 20, and at best a quarter of the usual error. A Food owner compares what the staff made with what the same people would have made with no years in the trade, and trusts experience less when it adds nothing. They always keep at least half their trust in it.
+**Owners learn about people** (`income_first` only; `backend/owner_lessons.py`). First impressions get sharper with every hire: half as far off after 20, and at best a quarter of the usual error. A Food owner compares what the staff made with what the same people would have made with no years in the trade, and trusts experience less when it adds nothing. They always keep at least half their trust in it.
 
-**Owners learn about their trade** (`CONFIG.firms.owners_learn_trade`, default on, `income_first` only).
+**Owners learn about their trade** (`income_first` only; `backend/owner_trade_lessons.py`).
 
 - **Near misses.** A week in survival mode or without cash makes an owner more careful. It wears off over about a year.
 - **Price rises that backfire.** The owner checks a rise of 2% or more after 4 to 8 weeks of sales. If it lost customers and more than 3% of weekly takings, they go back to the old price and do not raise it for 13 weeks. They do not blame the price when the shop sold out anyway or when the other shops emptied as much.
 - **Rivals.** Every 13 to 26 weeks the owner looks at the other shops' prices, quality and staff. If their own sales fell while a cheaper shop of similar quality grew, they settle for one point less profit, up to five points below where they started. The goal recovers when sales do.
 
-**The public grocer steps back** (`CONFIG.firms.starter_shops_step_back`, default on, `income_first` only). After warm-up it keeps staff for the orders it gets. Once private grocers sell half the town's food over 8 weeks, it shrinks to one person per 200 households, at least two. It grows back when they sell less than 40% or none is left. From its first look at the trade on, the treasury pays the part of its wages that its own cash cannot (`gov_public_grocer_pay_this_tick`), and promises nothing when it is empty. The other public shops keep the earlier rules.
+**The public grocer steps back** (`income_first` only; `backend/starter_shops.py`). After warm-up it keeps staff for the orders it gets. Once private grocers sell half the town's food over 8 weeks, it shrinks to one person per 200 households, at least two. It grows back when they sell less than 40% or none is left. From its first look at the trade on, the treasury pays the part of its wages that its own cash cannot (`gov_public_grocer_pay_this_tick`), and promises nothing when it is empty. The other public shops keep the earlier rules.
 
-**People open and close shops for a reason** (`CONFIG.firms.founders_have_reasons`, default on, `income_first` only).
+**People open and close shops for a reason** (`income_first` only; `backend/founders.py`).
 
 - **Who and what.** One person with money to spare thinks about it each week, more likely someone with years in Food or Services. They pick the trade they know, or the one where more shops have a queue at the door.
 - **Why.** They work out what a shop like the usual one would leave them, with a personal guess at sales from 40% too low to 40% too high. A new Services shop has five places for staff, so there they judge a shop of that size. They open it if that beats their wage or benefit.
@@ -186,7 +186,7 @@ Baseline firms are protected from bankruptcy and provide a safety-net floor. Pub
 - **Growing it.** When customers wait and ten more places are worth it, the shop's own spare cash goes first. Then the founder adds savings of their own, down to what they want to keep for themselves. The bank is asked for the rest. If it says no, nobody's money moves.
 - **Closing.** After the first year, an owner whose shop leaves them less than an ordinary wage for 13 to 52 weeks in a row, longer for patient owners, pays everyone in full and closes it. The event is `firm_closed` with the reason `closed_by_owner`, and it does not count as a bankruptcy.
 
-With all five switches off, and on `income_late` and `legacy`, runs match the earlier behavior exactly.
+On `income_late` and `legacy`, runs match the earlier behavior exactly. The numbers behind these rules are in `CONFIG.firms`.
 
 ## Labor Market
 

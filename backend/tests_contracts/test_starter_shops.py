@@ -1,4 +1,4 @@
-"""The public grocer steps back once private grocers sell the food (``firms.starter_shops_step_back``)."""
+"""The public grocer steps back once private grocers sell the food."""
 
 import contextlib
 import io
@@ -14,10 +14,6 @@ from starter_shops import PublicGrocer, cover_pay, note_food_sales, review_publi
 from tests_contracts.conftest import total_money, total_money_net_of_injections
 
 LOOK = CONFIG.firms.public_grocer_look_weeks
-
-
-def test_on_by_default():
-    assert clone_config().firms.starter_shops_step_back is True
 
 
 # --- how many people it keeps ---------------------------------------------------
@@ -233,12 +229,10 @@ def test_people_apply_again_only_when_town_hall_can_pay_them(factory):
 
 # --- a whole town -------------------------------------------------------------
 
-def _town(on=True, sequence="income_first", weeks=45, seed=5, then=None):
-    cfg = clone_config()
-    cfg.firms.starter_shops_step_back = on
+def _town(weeks=45, seed=5, then=None):
     setup = SimpleNamespace(num_households=150, num_firms=5, enable_llm_government=False, initial_policy={},
-                            disable_stabilizers=False, disabled_agents=[], payment_sequence=sequence)
-    with use_config(cfg), contextlib.redirect_stdout(io.StringIO()):
+                            disable_stabilizers=False, disabled_agents=[], payment_sequence="income_first")
+    with use_config(clone_config()), contextlib.redirect_stdout(io.StringIO()):
         economy, _ = build_economy_from_setup(setup, seed)
         for _ in range(weeks):
             economy.step()
@@ -281,9 +275,3 @@ def test_the_fallback_keeps_paid_staff_and_comes_back_when_private_shops_close()
     assert min(staff) >= 2 and max(staff) > 6  # nobody is let go in the week it has to step in
     assert min(sold[1:]) > 0.0
     assert sum(sold[-8:]) / 8 > 0.8 * 150 * CONFIG.households.min_food_per_tick
-
-
-@pytest.mark.parametrize("sequence", ["income_late", "legacy"])
-def test_other_sequences_are_untouched(sequence):
-    cash = [[round(person.cash_balance, 6) for person in _town(on, sequence, 40)[0].households] for on in (True, False)]
-    assert cash[0] == cash[1]

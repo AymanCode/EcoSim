@@ -1,4 +1,4 @@
-"""The public grocer steps back once private grocers sell the food (``firms.starter_shops_step_back``).
+"""The public grocer steps back once private grocers sell the food.
 
 It opens the town, so it starts out large. After warm-up it keeps the people
 its orders call for. Once private shops sell most of the food it shrinks to a
@@ -37,7 +37,7 @@ def _private_grocers(economy: Any) -> list:
 
 def review_public_grocer(economy: Any) -> None:
     """Start of the week: decide whether private shops still cover the need."""
-    if economy.payment_sequence != "income_first" or not CONFIG.firms.starter_shops_step_back:
+    if economy.payment_sequence != "income_first":
         return
     cfg = CONFIG.firms
     for firm in economy.firms:

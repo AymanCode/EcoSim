@@ -1,4 +1,4 @@
-"""A Food owner keeps a price for months and changes it when sales or costs clearly shift (``firms.owners_have_character``)."""
+"""A Food owner keeps a price for months and changes it when sales or costs clearly shift."""
 
 from types import SimpleNamespace
 

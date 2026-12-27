@@ -1,4 +1,4 @@
-"""What owners learn about people from the ones they hired (``firms.owners_learn_people``).
+"""What owners learn about people from the ones they hired.
 
 Two lessons, both from the owner's own shop. Every hire makes the next first
 impression a little better. And a Food owner sees how much more staff with years
@@ -18,12 +18,11 @@ def first_impression_spread(firm: Any, cfg: Any) -> float:
     return cfg.applicant_misjudgement * max(cfg.owner_eye_floor, 1.0 / (1.0 + firm.people_hired / cfg.owner_eye_hires))
 
 
-def count_hires(firms: Iterable[Any], cfg: Any) -> None:
+def count_hires(firms: Iterable[Any]) -> None:
     """Add this week's new staff to what each owner has seen. Hires the shop could not pay are already gone."""
-    if cfg.owners_learn_people:
-        for firm in firms:
-            if firm.owner_picks_staff:
-                firm.people_hired += firm.last_tick_actual_hires
+    for firm in firms:
+        if firm.owner_picks_staff:
+            firm.people_hired += firm.last_tick_actual_hires
 
 
 def learn_experience_worth(firm: Any, cfg: Any, made: float, made_without_years: float, extra_expected: float) -> None:

@@ -3,6 +3,7 @@
 import contextlib
 import io
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 
@@ -137,11 +138,12 @@ def test_a_services_project_gets_no_extra_opening_while_wages_are_owed(factory):
 def _town(quit_rule, sequence="income_first", weeks=40):
     cfg = clone_config()
     cfg.households.quit_when_unpaid = quit_rule
-    cfg.firms.starter_shops_step_back = False  # town hall would pay the staff this town leaves unpaid
     setup = SimpleNamespace(num_households=200, num_firms=5, enable_llm_government=False, initial_policy={},
                             disable_stabilizers=False, disabled_agents=[], payment_sequence=sequence)
     longest_wait, left = 0, []
-    with use_config(cfg), contextlib.redirect_stdout(io.StringIO()):
+    # Otherwise town hall would pay the staff this town leaves unpaid.
+    no_town_hall_pay = patch("economy.review_public_grocer", lambda economy: None)
+    with use_config(cfg), no_town_hall_pay, contextlib.redirect_stdout(io.StringIO()):
         eco, _ = build_economy_from_setup(setup, 7)
         for _ in range(weeks):
             owing = {f.firm_id for f in eco.firms if f.payment_wage_arrears > 0.01}

@@ -737,9 +737,9 @@ class FirmBehaviorConfig:
     replacement_cost_weeks: int = 8  # weekly pay it costs to replace someone (about 16% of a year's pay)
     short_staffed_weeks: int = 2
 
-    # owners_have_character (income_first only; off: the aggressive, moderate or
-    #   conservative label sets how a shop is run and how productive its Food
-    #   staff are). Private Food and Services shops only.
+    # Owners with a character (income_first only). Private Food and Services
+    #   shops only; everywhere else the aggressive, moderate or conservative
+    #   label sets how a shop is run and how productive its Food staff are.
     #   - Each owner draws ambition, caution, patience and care for staff
     #     separately, and Food productivity apart from all four. The ranges
     #     below keep the averages the labels gave.
@@ -748,7 +748,6 @@ class FirmBehaviorConfig:
     #     goal a Food owner stops raising prices, and cuts them while there is
     #     food left to sell and cash to spare. Well under it, they try a higher
     #     price. A Services owner builds the goal into the price.
-    owners_have_character: bool = True
     owner_risk_tolerance_range: Tuple[float, float] = (0.10, 0.95)  # most cautious, boldest
     owner_price_step_range: Tuple[float, float] = (0.01, 0.11)  # most patient, most hasty
     owner_weekly_staff_change_range: Tuple[int, int] = (1, 3)  # hires by ambition, layoffs by how little they care
@@ -766,19 +765,17 @@ class FirmBehaviorConfig:
     owner_space_growth_range: Tuple[float, float] = (0.10, 0.20)  # by ambition
     owner_raise_range: Tuple[float, float] = (0.01, 0.05)  # yearly raise by care
 
-    # owners_learn_people (income_first only; needs owners_choose_staff). Owners
+    # What owners learn about people (income_first only; needs owners_choose_staff). Owners
     #   judge applicants better the more people they have hired, and Food owners
     #   learn what experience really adds in their own shop.
-    owners_learn_people: bool = True
     owner_eye_hires: float = 20.0  # hires after which first impressions are half as far off
     owner_eye_floor: float = 0.25  # the best eye still misjudges by this part of applicant_misjudgement
     owner_lesson_speed_range: Tuple[float, float] = (0.02, 0.10)  # weight of the newest week: most patient, most hasty
     owner_experience_floor: float = 0.5  # credit every owner gives for years in the trade, whatever they have seen
 
-    # owners_learn_trade (income_first only; needs owners_have_character). Owners
+    # What owners learn about their trade (income_first only). Owners
     #   grow careful after a near miss, take back a price rise that cost them
     #   customers, and look at their rivals a few times a year.
-    owners_learn_trade: bool = True
     owner_setback_caution: float = 0.5  # share of the way to most careful that a fresh setback takes an owner
     owner_setback_weeks: float = 52.0  # a setback loses 1/52 of its weight a week once the danger is over
     owner_price_rise_noticed: float = 0.02  # a price this much above the last settled one is put on trial
@@ -792,10 +789,9 @@ class FirmBehaviorConfig:
     owner_goal_most_given_up: float = 0.05  # never further below the goal they opened with
     owner_goal_lowest: float = 0.03  # and never below this
 
-    # starter_shops_step_back (income_first only). The public starter shops staff
+    # The public grocer steps back (income_first only). The public starter shops staff
     #   for the orders they get, and the public grocer shrinks to a small
     #   fallback once private grocers sell most of the food.
-    starter_shops_step_back: bool = True
     public_grocer_spare_staff: float = 1.15  # staff for this many times its usual weekly orders
     public_grocer_weekly_change: float = 0.25  # share of its staff it can let go, or add, in a week
     public_grocer_look_weeks: int = 8  # weeks of the town's food sales it goes by
@@ -803,10 +799,9 @@ class FirmBehaviorConfig:
     public_grocer_return_share: float = 0.40  # and the share below which it comes back
     public_grocer_households_per_place: int = 200  # one place per this many households as a fallback, at least two
 
-    # founders_have_reasons (income_first only). A new shop is opened by someone
+    # Founders (income_first only). A new shop is opened by someone
     #   who expects it to pay, with their own money in it, and they run it. An
     #   owner can also close a shop that keeps losing money.
-    founders_have_reasons: bool = True
     founder_experience_years: float = 5.0  # years in Food or Services that count: each one makes opening a shop likelier
     founder_optimism_range: Tuple[float, float] = (0.6, 1.4)  # a person's guess at sales, against a fair one
     founder_stake_share: float = 0.10  # the founder's own part of a shop opened with a bank loan

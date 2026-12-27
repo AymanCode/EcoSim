@@ -1,4 +1,4 @@
-"""Who owns a private Food or Services shop, and what profit they want (``firms.owners_have_character``).
+"""Who owns a private Food or Services shop, and what profit they want.
 
 Each owner has four traits from 0 to 1, drawn separately, so any mix can turn up.
 How much a Food shop's staff produce is drawn on its own: a careful owner is not
@@ -85,14 +85,14 @@ def review_profit(firm: Any, cfg: Any) -> None:
     Counts wages, tax, quality spending, loan interest and wear on equipment.
     Paying back a loan or buying equipment is not a cost: the owner still has it.
     Reaching the best quality there is also changes what the price has to cover.
-    A week with costs and no sales is as bad as a week gets (``founders_have_reasons``).
+    A week with costs and no sales is as bad as a week gets.
     """
     price_for_goal(firm, cfg)
     left = left_last_week(firm, cfg)
     firm.quality_spending_seen = firm.accumulated_rd_investment
     if firm.last_revenue > 1e-6:
         margin = max(-1.0, left / firm.last_revenue)
-    elif cfg.founders_have_reasons and firm.last_tick_total_costs > 0.0:
+    elif firm.last_tick_total_costs > 0.0:
         margin = -1.0
     else:
         return
@@ -100,7 +100,7 @@ def review_profit(firm: Any, cfg: Any) -> None:
 
 
 def caution_now(firm: Any, cfg: Any) -> float:
-    """The owner's caution, higher for a while after a near miss (``owners_learn_trade``)."""
+    """The owner's caution, higher for a while after a near miss."""
     caution = firm.owner.caution
     return caution + (1.0 - caution) * cfg.owner_setback_caution * firm.owner_setback
 

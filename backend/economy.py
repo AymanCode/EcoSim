@@ -1353,13 +1353,12 @@ class Economy:
                 and is_private_payroll_firm(self, firm))
 
     def _owner_has_character(self, firm: FirmAgent) -> bool:
-        """Whether this shop is run the way its owner is (``CONFIG.firms.owners_have_character``)."""
-        return (self.payment_sequence == "income_first" and CONFIG.firms.owners_have_character
-                and is_private_payroll_firm(self, firm))
+        """Whether this shop is run the way its owner is."""
+        return self.payment_sequence == "income_first" and is_private_payroll_firm(self, firm)
 
     def _founders_have_reasons(self) -> bool:
-        """Whether this town follows ``CONFIG.firms.founders_have_reasons``."""
-        return self.payment_sequence == "income_first" and CONFIG.firms.founders_have_reasons
+        """Whether shops are opened and closed by the people who own them."""
+        return self.payment_sequence == "income_first"
 
     def _short_of_savings(self, household: HouseholdAgent) -> bool:
         """Whether a household has less saved than it wanted at its last weekly shop."""
@@ -2687,8 +2686,7 @@ class Economy:
                 if firm.owner is None:
                     give_character(firm, CONFIG.firms, int(CONFIG.random_seed))
                 review_profit(firm, CONFIG.firms)
-        if CONFIG.firms.owners_learn_trade:
-            learn_from_last_week(self, CONFIG.firms)
+        learn_from_last_week(self, CONFIG.firms)
         review_public_grocer(self)
 
         self.last_regime_events = []
@@ -3274,7 +3272,7 @@ class Economy:
         if payment_arm:
             enforce_private_payroll(self, firm_labor_outcomes, household_labor_outcomes)
             if not self.in_warmup:
-                count_hires(self.firms, CONFIG.firms)
+                count_hires(self.firms)
             self._record_failed_hiring_events(tick.firm_production_plans, firm_labor_outcomes)
         for household, anchor in deferred_private_history:
             employer = self.firm_lookup.get(household.employer_id)
@@ -6780,7 +6778,7 @@ class Economy:
             worker_capacity
         )
 
-        if firm.owner_picks_staff and len(workers) > 1 and CONFIG.firms.owners_learn_people:
+        if firm.owner_picks_staff and len(workers) > 1:
             years_multiplier = total_productivity_multiplier / total_without_years
             made_without_years = min(
                 planned_production_units * avg_productivity_multiplier / years_multiplier,
