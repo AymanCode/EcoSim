@@ -64,6 +64,8 @@ class PaymentBook:
         self.income_settled = False
         self.benefits_settled = False
         self.funded_payroll_firms = set()
+        self.public_program_pay = {}
+        self.public_production_pay = {}
 
     def __getitem__(self, key):
         return getattr(self, key)
@@ -96,6 +98,9 @@ class PaymentBook:
         current_paid_records = {}
         firm_payment_totals = {}
         claim_updates = {}
+        expansion_claim_updates = {}
+        food_week = getattr(economy, "government_food_week", None)
+        recovered_food_wages = 0.0
         funded_ceo = {}
         arrears_by_worker = defaultdict(float)
         for firm in economy.firms:
@@ -108,7 +113,12 @@ class PaymentBook:
             # Fully funded contracts require no proportional allocation, whose
             # multiply/divide roundoff can underpay otherwise affordable wages.
             fully_funded = gap is not None and gap <= 0.0
-            current = dict(due) if fully_funded else proportional(due, available)
+            program = self.public_program_pay.get(fid)
+            if program is None:
+                current = dict(due) if fully_funded else proportional(due, available)
+            else:
+                current = program.current.paid
+                expansion_claim_updates[fid] = dict(program.expansion_remaining)
             current_total = fsum(current.values()) if fully_funded else sum(current.values())
             available = max(0.0, available - current_total)
             for hid, due in due_by_firm.get(fid, {}).items():
@@ -122,9 +132,14 @@ class PaymentBook:
                 if unpaid > MONEY_EPS:
                     claim_updates[(fid, hid)] = old_by_firm[fid].get(hid, 0.0) + unpaid
                     arrears_by_worker[hid] += unpaid
+                    if program is not None and hid in program.current.expansion_workers:
+                        tracked = expansion_claim_updates[fid]
+                        tracked[hid] = tracked.get(hid, 0.0) + unpaid
             old = old_by_firm.get(fid, {})
-            arrears_paid = proportional(old, available)
+            arrears_paid = proportional(old, available) if program is None else program.arrears
             old_total = sum(arrears_paid.values())
+            if food_week and firm.good_category.lower() == "food":
+                recovered_food_wages += old_total
             available = max(0.0, available - old_total)
             for hid, paid in arrears_paid.items():
                 payments[hid] += paid
@@ -174,6 +189,15 @@ class PaymentBook:
             arrears_by_firm[fid] += remaining
         for firm in economy.firms:
             firm.payment_wage_arrears = arrears_by_firm[firm.firm_id]
+        for fid, claims in expansion_claim_updates.items():
+            economy.firm_lookup[fid].public_grocer.expansion_claims = {
+                hid: remaining for hid, remaining in claims.items()
+                if remaining > MONEY_EPS and (fid, hid) in old_claims
+            }
+        if food_week:
+            food_week["recovered_wages"] += recovered_food_wages + state.pop("food_recovery_holds", 0.0)
+        else:
+            state.pop("food_recovery_holds", None)
         state["recovery_holds"].clear()
         for fid, (hid, funded) in funded_ceo.items():
             self.funded_ceo[fid] = funded
@@ -257,12 +281,19 @@ class PaymentBook:
     def commit_sale(self, household, firm, qty, price, *, public_amount=0.0, bank_amount=0.0, kind="goods"):
         qty, price = _amount(qty), _amount(price)
         public_amount, bank_amount = _amount(public_amount), _amount(bank_amount)
+        food_sale = kind == "goods" and firm.good_category.lower() == "food"
+        if food_sale:
+            government = self.economy.government
+            if (getattr(government, "food_price_ceiling", None) is not None
+                    or getattr(government, "public_grocer", None) is not None):
+                if price != self.economy._legal_food_price(firm, price):
+                    return False
         total = qty * price
         private = total - public_amount - bank_amount
         balances = self.economy.payment_state.get("food_credit", {})
         hid = household.household_id
         credit = 0.0
-        if balances and kind == "goods" and firm.good_category.lower() == "food":
+        if balances and food_sale:
             credit = min(balances.get(hid, 0.0), max(0.0, private))
             private -= credit
         if private < -MONEY_EPS or private > max(0.0, household.cash_balance) + MONEY_EPS:
@@ -290,6 +321,14 @@ class PaymentBook:
         self.clearing_payables[firm.firm_id] += total
         self.receipts[firm.firm_id]["units_sold"] += qty
         self.receipts[firm.firm_id]["revenue"] += total
+        food_week = getattr(self.economy, "government_food_week", None)
+        if food_week and food_sale:
+            food_week["receipts"] += total
+            food_week["cash_paid"] += max(0.0, private)
+            food_week["credit_redeemed"] += credit
+            food_week["subsidy_paid"] += public_amount
+            food_week["filled_units"] += qty
+            self.economy.government_food_households[hid]["filled_units"] += qty
         if kind != "care":
             before_qty, before_price = self.purchases[household.household_id].get(firm.good_name, (0.0, 0.0))
             merged = before_qty + qty

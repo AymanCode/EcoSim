@@ -100,7 +100,17 @@ POLICY_SCHEMA: Dict[str, Any] = {
     "food_credit_weekly_budget": {"type": "currency", "min": 0.0, "precision": 0.01},
 }
 
-VALID_LEVERS = set(POLICY_SCHEMA)
+FOOD_POLICY_LEVERS = ("food_price_ceiling", "public_grocer")
+MAX_FOOD_DOLLARS = 1_000_000_000
+MAX_PUBLIC_FOOD_UNITS = 1_000_000
+FOOD_POLICY_SCHEMA = {
+    "food_price_ceiling": {"type": "currency", "nullable": True, "min": 0.01,
+                           "max": MAX_FOOD_DOLLARS, "precision": 0.01},
+    "public_grocer": {"type": "object", "nullable": True,
+                      "required": ("weekly_units", "unit_price", "weekly_budget")},
+}
+RUNTIME_POLICY_SCHEMA = {**POLICY_SCHEMA, **FOOD_POLICY_SCHEMA}
+VALID_LEVERS = set(RUNTIME_POLICY_SCHEMA)
 
 POLICY_GROUPS: Dict[str, Tuple[str, ...]] = {
     "price_stabilization": ("price_stabilization_target", "price_stabilization_level"),
@@ -139,6 +149,36 @@ def normalize_food_credit_budget(value: Any) -> float:
                 or abs(number - normalized) > 2 * math.ulp(number)):
             raise ValueError(message)
     return 0.0 if normalized == 0 else normalized
+
+
+def normalize_food_policy(lever: str, value: Any) -> Any:
+    """Return a detached canonical value for one of the nullable Food controls."""
+    if value is None:
+        return None
+
+    def dollars(field: str, amount: Any) -> float:
+        message = f"{field} must be a positive finite number in whole cents up to {MAX_FOOD_DOLLARS}"
+        try:
+            normalized = normalize_food_credit_budget(amount)
+        except ValueError:
+            raise ValueError(message) from None
+        if not 0 < normalized <= MAX_FOOD_DOLLARS:
+            raise ValueError(message)
+        return normalized
+
+    if lever == "food_price_ceiling":
+        return dollars(lever, value)
+
+    if not isinstance(value, dict) or value.keys() != {"weekly_units", "unit_price", "weekly_budget"}:
+        raise ValueError("public_grocer requires exactly weekly_units, unit_price and weekly_budget")
+    units = value["weekly_units"]
+    if type(units) is not int or not 0 < units <= MAX_PUBLIC_FOOD_UNITS:
+        raise ValueError(f"public_grocer.weekly_units must be an integer from 1 to {MAX_PUBLIC_FOOD_UNITS}")
+    return {
+        "weekly_units": units,
+        "unit_price": dollars("public_grocer.unit_price", value["unit_price"]),
+        "weekly_budget": dollars("public_grocer.weekly_budget", value["weekly_budget"]),
+    }
 
 
 def normalize_current_policy(current_policy: Dict[str, Any]) -> Dict[str, Any]:
@@ -184,6 +224,9 @@ def is_ordered_increase(lever: str, current: Any, proposed: Any) -> bool:
 def is_spending_increase(lever: str, current: Any, proposed: Any) -> bool:
     """Return whether a proposed lever change increases discretionary spending."""
 
+    if lever == "public_grocer":
+        current_budget = current["weekly_budget"] if current is not None else 0.0
+        return proposed is not None and proposed["weekly_budget"] > current_budget
     if lever in {"public_works", "surplus_distribution", "food_credit_policy"}:
         return current == "off" and proposed == "on"
     if lever == "food_credit_weekly_budget":

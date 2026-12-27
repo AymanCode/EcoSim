@@ -49,6 +49,8 @@ from starter_shops import PublicGrocer, plan_staff
 from policy_schema import (
     LAND_TAX_DEFAULT, ORDERED_LEVERS as POLICY_ORDERED_LEVERS, SIMPLE_ENUM_LEVERS, TAX_LIMITS, VALID_LEVERS,
     normalize_food_credit_budget,
+    FOOD_POLICY_LEVERS,
+    normalize_food_policy,
 )
 
 
@@ -5646,7 +5648,9 @@ class FirmAgent(AgentMixin):
     def apply_price_and_wage_updates(
         self,
         price_plan: Dict[str, float],
-        wage_plan: Dict[str, float]
+        wage_plan: Dict[str, float],
+        *,
+        legal_food_price: Optional[float] = None,
     ) -> None:
         """
         Update price, markup, and wage offer from plans.
@@ -5672,8 +5676,9 @@ class FirmAgent(AgentMixin):
         """
         # Update price and markup
         old_price = self.price
-        self.price = max(price_plan["price_next"], self.min_price)
-        note_tag(self, old_price, price_plan.get("price_meant", self.price))
+        intended = max(price_plan["price_next"], self.min_price)
+        self.price = intended if legal_food_price is None else legal_food_price
+        note_tag(self, old_price, price_plan.get("price_meant", intended))
         self.markup = max(0.0, price_plan["markup_next"])
 
         # Update wage offer
@@ -6741,6 +6746,8 @@ class GovernmentAgent(AgentMixin):
     food_credit_policy: str = field(default="off", init=False)
     supports_food_credit: bool = field(default=False, init=False)
     food_credit_weekly_budget: float = field(default=0.0, init=False)
+    food_price_ceiling: Optional[float] = field(default=None, init=False)
+    public_grocer: Optional[Dict[str, Any]] = field(default=None, init=False)
     minimum_wage_policy: str = "neutral"      # {low, neutral, high}
     sector_subsidy_target: str = "none"       # {none, food, housing, services, healthcare}
     sector_subsidy_level: int = 0             # {0, 10, 25, 50} — percent of price govt pays
@@ -6950,7 +6957,12 @@ class GovernmentAgent(AgentMixin):
             "bailout_budget": ("bailout_budget", self.VALID_BAILOUT_BUDGETS),
         }
 
-        if lever == "food_credit_weekly_budget":
+        if lever in FOOD_POLICY_LEVERS:
+            normalized = normalize_food_policy(lever, value)
+            if normalized is not None and not self.supports_food_credit:
+                raise ValueError(f"{lever} requires income_first")
+            setattr(self, lever, normalized)
+        elif lever == "food_credit_weekly_budget":
             budget = normalize_food_credit_budget(value)
             if budget and not self.supports_food_credit:
                 raise ValueError("Grocery credit requires income_first")
@@ -7182,6 +7194,10 @@ class GovernmentAgent(AgentMixin):
             "surplus_distribution": self.surplus_distribution,
             "food_credit_policy": self.food_credit_policy,
             "food_credit_weekly_budget": self.food_credit_weekly_budget,
+            **({
+                "food_price_ceiling": self.food_price_ceiling,
+                "public_grocer": dict(self.public_grocer) if self.public_grocer is not None else None,
+            } if self.supports_food_credit else {}),
             "minimum_wage_policy": self.minimum_wage_policy,
             "sector_subsidy_target": self.sector_subsidy_target,
             "sector_subsidy_level": self.sector_subsidy_level,
