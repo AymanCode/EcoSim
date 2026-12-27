@@ -350,18 +350,18 @@ function earlyWeeks() {
       weeks = kept[0].setupWeeks
     return {
       gone: true,
-      told: `${starts}. In weeks 1 to ${weeks} the town${one ? ' was' : 's were'} setting up, and the co-ops hired almost everyone.`,
+      told: `${starts}. In weeks 1 to ${weeks} the town${one ? ' was' : 's were'} setting up, and no private shops were open.`,
       say: [`${starts}, once the town${one ? ' is' : 's are'} set up.`, `${starts}.`],
     }
   }
   if (!n) return null
-  // Private shops open once setup is over, so this holds in every one of these weeks, also while people still look for work.
+  // True in every one of these weeks and under every rule. Who hires people is not: with the rule on, the town hall does too.
   const who = clock.ids.length === 1 ? 'town is' : 'towns are',
-    jobs = 'Every job is at a town co-op.'
+    shops = 'No private shops are open yet.'
   return {
     gone: false,
-    told: `Weeks 1 to ${n}: the ${who} setting up. ${jobs}`,
-    say: [`The ${who} setting up. ${jobs}`, jobs],
+    told: `Weeks 1 to ${n}: the ${who} setting up. ${shops}`,
+    say: [`The ${who} setting up. ${shops}`, shops],
   }
 }
 

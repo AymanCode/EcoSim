@@ -86,12 +86,12 @@ for (const mode of ['3d', '2d']) {
     await page.setViewportSize({ width, height })
     const payAt = await ownTown(page, mode === '2d')
     await expect(trk(page)).toHaveAttribute('aria-valuemin', '1')
-    await expect(trk(page)).toHaveAccessibleDescription(/Weeks 1 to 10: the town is setting up\. Every job is at a town co-op\./)
+    await expect(trk(page)).toHaveAccessibleDescription(/Weeks 1 to 10: the town is setting up\. No private shops are open yet\./)
     for (const week of WEEKS) {
       await clickWeek(page, week)
       await shows(page, week)
       if (week === 3 || week === 5) {
-        await expect(page.locator('.trk .lead-in')).toHaveText('The town is setting up. Every job is at a town co-op.')
+        await expect(page.locator('.trk .lead-in')).toHaveText('The town is setting up. No private shops are open yet.')
         await noteFits(page)
         await page.screenshot({ path: info.outputPath(`week-${week}-${mode}-${width}x${height}.png`) })
       }
@@ -132,7 +132,7 @@ for (const mode of ['3d', '2d']) {
       await page.setViewportSize({ width, height })
       await expect(trk(page)).toHaveAttribute('aria-valuemin', '13')
       await expect(trk(page)).toHaveAccessibleDescription(
-        /The recording starts in week 13\. In weeks 1 to 10 the town was setting up, and the co-ops hired almost everyone\./)
+        /The recording starts in week 13\. In weeks 1 to 10 the town was setting up, and no private shops were open\./)
       await trk(page).press('End')
       await expect(page.locator('.trk .lead-in')).toBeHidden()
       await clickWeek(page, 3)
