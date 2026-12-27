@@ -16,12 +16,11 @@ async function openDemo(page, height = 900) {
 }
 
 async function play(page) {
-  await page.getByRole('button', { name: 'Play at 1× speed' }).click()
   const button = page.locator('button.nx-play')
   if (!/pause/i.test(await button.textContent())) await button.click()
 }
 
-test('while the demo plays at 1×, no world layer runs an animation: not the towns\', not Main Street\'s', async ({ page }) => {
+test('while the demo plays, no world layer runs an animation: not the towns\', not Main Street\'s', async ({ page }) => {
   await openDemo(page)
   for (const name of ['back', 'world', 'motion']) await expect(page.locator(`.lt-stage > [data-layer="${name}"]`)).toHaveCount(3)
   await expect(page.locator(`.lt-street .lt-stage > [data-layer="world"]`)).toHaveCount(1)
