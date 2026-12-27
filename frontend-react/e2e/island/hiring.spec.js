@@ -77,7 +77,7 @@ for (const [mode, width, height, people] of [
       await expect(dates).toHaveText([`year 1, week ${start}`, `weeks ${start} to ${week}`, `year 1, week ${week}`])
       const [moved, paid, left] = (await amounts.allInnerTexts()).map(dollars)
       expect(moved).toBe(16000)
-      expect(Math.abs(moved - paid - left)).toBeLessThanOrEqual(1)
+      expect(paid + left).toBe(moved)
       // The headcount and all three amounts are there without scrolling, and nothing runs off the card.
       await expect(came).toBeInViewport({ ratio: 1 })
       expect(await card.evaluate((node) => node.scrollTop)).toBe(0)

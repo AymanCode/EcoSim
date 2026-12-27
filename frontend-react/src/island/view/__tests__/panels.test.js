@@ -616,6 +616,20 @@ describe('what came of the town hall hiring people', () => {
     expect(came().previousElementSibling.className).toBe('chg')
     expect(text()).not.toMatch(bad)
   })
+  it('accounts for every dollar that was moved, in every week', async () => {
+    const frames = (tick) => {
+      const made = hired(tick), crew = made.curated.publicWorks
+      if (crew) Object.assign(crew, { paid: 64.25, left: 200000 - 64.25 * (tick - 9) }) // half dollars, every second week
+      return made
+    }
+    await play(24, { rule: [[10, ON]], frames })
+    openChange()
+    for (let week = 10; week <= 24; week++) {
+      at(week)
+      const [moved, paid, left] = amounts().map(([amount]) => Number(amount.replace(/\D/g, '')))
+      expect([week, paid + left]).toEqual([week, moved])
+    }
+  })
   it('opens the person, and Back returns to the same decision, week, scroll and link', async () => {
     await play(24, { rule: [[10, ON], [14, { wage_tax_rate: 0.3 }]] })
     openChange(0)
