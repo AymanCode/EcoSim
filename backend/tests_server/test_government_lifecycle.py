@@ -139,7 +139,9 @@ def test_invalid_retry_freezes_one_report_then_ordinary_miss_can_recover(town):
         assert first["effective_week"] == 16
         assert [r["calls"] for r in t.reviews()] == [2, 4, 5]
         assert t.provider.requests[0][0] == t.provider.requests[1][0]
-        assert t.provider.requests[1][1]
+        assert first["correction"] == t.provider.requests[1][1]
+        assert "request_report" not in first
+        assert "correction" not in third
         assert "hidden" not in str(t.messages)
         assert second["decision"] is None and third["decision"]["changes"] == {}
         assert len(t.changes) == len(t.control.economy.applied) == 1

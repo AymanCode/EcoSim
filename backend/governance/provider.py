@@ -13,6 +13,13 @@ import time
 
 import httpx
 
+from governance.request_budget import (
+    GROQ_GPT_OSS_INPUT_TOKENS,
+    GROQ_GPT_OSS_OUTPUT_TOKENS,
+    estimate_tokens,
+    uses_groq_gpt_oss,
+)
+
 
 _ENDPOINTS = {
     "groq": "https://api.groq.com/openai/v1/chat/completions",
@@ -312,6 +319,7 @@ class HostedProvider:
 
     def _prepare(self, system, report, correction, credential):
         provider = self._provider
+        groq_gpt_oss = uses_groq_gpt_oss(provider, self._model)
         if (
             not isinstance(system, str) or not isinstance(report, dict)
             or (correction is not None and not isinstance(correction, str))
@@ -339,6 +347,10 @@ class HostedProvider:
                 or (provider == "groq" and self._model.startswith(("openai/gpt-oss", "qwen/", "deepseek-")))
             ):
                 output_limit = 8192
+            if groq_gpt_oss:
+                if estimate_tokens(system) + estimate_tokens(user) > GROQ_GPT_OSS_INPUT_TOKENS:
+                    raise ProviderFailure("request_too_large")
+                output_limit = GROQ_GPT_OSS_OUTPUT_TOKENS
             body = {"model": self._model, "stream": False}
             messages = [{"role": "user", "content": user}]
             if provider == "anthropic":
@@ -359,6 +371,8 @@ class HostedProvider:
                 if provider == "groq":
                     if self._model.startswith("openai/gpt-oss"):
                         body["include_reasoning"] = False
+                        if groq_gpt_oss:
+                            body["reasoning_effort"] = "low"
                     elif self._model.startswith(("qwen/", "deepseek-")):
                         body["reasoning_format"] = "hidden"
             body["messages"] = messages
@@ -377,7 +391,10 @@ class HostedProvider:
             math.ceil(prior_input * input_bytes / max(1, prior_bytes))
             if prior_input is not None else math.ceil(input_bytes / 4) + 16
         )
-        output_tokens = usage.get("output_tokens", output_limit)
+        output_tokens = (
+            output_limit if uses_groq_gpt_oss(self._provider, self._model)
+            else usage.get("output_tokens", output_limit)
+        )
         total = input_tokens + output_tokens
         if self._provider == "openai":
             total = max(input_tokens, output_limit)

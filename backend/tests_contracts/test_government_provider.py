@@ -52,6 +52,7 @@ async def generate(host, *, report=None, on_dispatch=lambda: None, on_wait=no_wa
     "provider,model,served,url",
     [
         ("groq", "openai/gpt-oss-20b", "openai/gpt-oss-20b", "https://api.groq.com/openai/v1/chat/completions"),
+        ("groq", "openai/gpt-oss-120b", "openai/gpt-oss-120b", "https://api.groq.com/openai/v1/chat/completions"),
         ("openrouter", "meta-llama/llama-3.3-70b-instruct:free", "meta-llama/llama-3.3-70b-instruct:free",
          "https://openrouter.ai/api/v1/chat/completions"),
         ("openai", "gpt-4o-mini", "gpt-4o-mini-2024-07-18", "https://api.openai.com/v1/chat/completions"),
@@ -99,7 +100,8 @@ async def test_exact_wire_requests_and_public_reply(provider, model, served, url
             assert body["max_tokens"] == 2048
         elif provider == "groq":
             assert body["include_reasoning"] is False
-            assert body["max_completion_tokens"] > 2048
+            assert body["reasoning_effort"] == "low"
+            assert body["max_completion_tokens"] == 1536
         else:
             assert body["max_completion_tokens"] == 2048
         return reply(served, choices=[{
@@ -114,6 +116,23 @@ async def test_exact_wire_requests_and_public_reply(provider, model, served, url
             "text": '{"changes":{}}', "usage": {"input_tokens": 100, "output_tokens": 10}, "quota": {},
         }
         assert key not in repr(host) and key not in caplog.text
+    finally:
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+async def test_groq_gpt_oss_rejects_oversized_prompt_before_dispatch():
+    def unexpected(*_):
+        pytest.fail("Oversized prompt reached dispatch")
+
+    host = HostedProvider(
+        "groq", "openai/gpt-oss-120b", credential(), transport=httpx.MockTransport(unexpected),
+    )
+    try:
+        with pytest.raises(ProviderFailure) as refusal:
+            await generate(host, report={"objective": "word " * 6500}, on_dispatch=unexpected)
+        assert refusal.value.kind == "request_too_large"
+        assert not refusal.value.attempted
     finally:
         await host.aclose()
 

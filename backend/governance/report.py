@@ -6,7 +6,10 @@ from numbers import Real
 from operator import itemgetter
 from statistics import median
 
-from governance.policy import _LEVERS, _PROFILE_FIELDS, _lever_value, _public_text, _work_counts, legal_options
+from governance.policy import (
+    _LEVERS, _PROFILE_FIELDS, _check_evidence, _lever_value, _public_text, _work_counts, legal_options,
+)
+from governance.request_budget import GROQ_GPT_OSS_REPORT_TOKENS, estimate_tokens
 
 
 SYSTEM_PROMPT = (
@@ -501,3 +504,83 @@ def build_report(economy, week: int, profile: dict, policy: dict, observations: 
     while history and len(json.dumps(result, ensure_ascii=False, separators=(",", ":")).encode()) > 56 * 1024:
         history.pop(0)
     return result
+
+
+_COMPACT_LEGEND = {
+    "period": "Weeks from_week through to_week inclusive. Null is unavailable, unobserved or has no denominator. "
+              "Household groups overlap. Landlords are identified owners of active private rental firms. "
+              "Private grocer members count shops. Short of food counts households consuming below their own minimum.",
+    "town": "Counts, health and happiness are weekly means. Health and happiness range from 0 to 1. "
+            "Unemployment rate is total unemployed / total official denominators (usually labor force). "
+            "Output is period sales in dollars (tick GDP). Median pay and weekly rent are end-week dollars per household.",
+    "groups": "Counts and checkout dollars (cash or restricted credit) are weekly means. Rent arrears are end-week "
+              "dollars. Food units, shop exits and profit dollars at observed firms are period totals.",
+    "food": "Food quantities and exits are period totals. Unsold stock, lowest eligible ask and public target "
+            "(units/week), price and shortfall code are end-week snapshots. Highest prices are period maxima. "
+            "Prices are dollars/unit. "
+            "Checkout dollars, staff and short-of-food counts are weekly means. Other money fields total dollars "
+            "over the period. Payroll is earned; payroll_paid is paid. Affordable orders are funded.",
+    "public_shortfall_codes": dict(_SHORTFALL),
+    "sectors": "Firms and jobs are weekly means. Sales and revenue are period units and dollars at active firms. "
+               "Unfilled Services units and unserved visits are period totals. Empty homes and arrears dollars are end-week.",
+    "treasury": "Dollars. Cash, restrictions, debt, net position and available cash are end-week balances. "
+                "Other flows are period totals, including separate ledger payments and financing. "
+                "Additional room is next-week forecast dollars. Budget estimates and authorizations are not actual payments.",
+    "history": "observed_then precedes the decision and may match the preceding review's observed_now. "
+               "observed_now is the next observed period. Omitted costs are zero or unavailable. "
+               "Evidence paths describe the earlier report. Cite current numeric fields only.",
+}
+
+
+def _compact_history_values(node):
+    """Leave missing historical values implicit and shorten aggregate decimals."""
+    return {
+        key: _compact_history_values(value) if isinstance(value, dict)
+        else round(value, 4) if isinstance(value, float)
+        else value
+        for key, value in node.items() if value is not None
+    }
+
+
+def compact_request_report(full: dict, previous: list) -> dict:
+    """Fit recent forecasts and their outcomes around all current decision inputs."""
+    evidence_by_week = {}
+    for record in previous:
+        decision = record.get("decision")
+        effective = record.get("request_report", record.get("report"))
+        if isinstance(decision, dict) and isinstance(effective, dict):
+            try:
+                evidence_by_week[record["week"]] = _check_evidence(decision.get("evidence"), effective)
+            except ValueError:
+                continue
+    history = []
+    preceding_outcome = None
+    for review in full["previous_reviews"]:
+        entry = {key: review[key] for key in ("week", "status", "changes", "expected") if key in review}
+        if evidence := evidence_by_week.get(review["week"]):
+            entry["evidence"] = evidence
+        if values := review.get("observed_then"):
+            if preceding_outcome != values:
+                entry["observed_then"] = _compact_history_values(values)
+        preceding_outcome = review.get("observed_now")
+        if preceding_outcome:
+            entry["observed_now"] = _compact_history_values(preceding_outcome)
+        if costs := review.get("actual_costs"):
+            entry["actual_costs"] = _compact_history_values({
+                key: value for key, value in costs.items() if key == "spending" or value
+            })
+        history.append(entry)
+    compact = {**full, "read_as": _COMPACT_LEGEND, "previous_reviews": history}
+    # A newer decision's evidence and follow-up take precedence over older reviews.
+    system_tokens = estimate_tokens(SYSTEM_PROMPT)
+    while history and (
+        system_tokens
+        + estimate_tokens(json.dumps(compact, ensure_ascii=False, separators=(",", ":")))
+        > GROQ_GPT_OSS_REPORT_TOKENS
+    ):
+        history.pop(0)
+        if history and "observed_then" not in history[0]:
+            first = next(item for item in full["previous_reviews"] if item["week"] == history[0]["week"])
+            if values := first.get("observed_then"):
+                history[0]["observed_then"] = _compact_history_values(values)
+    return compact

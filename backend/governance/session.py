@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 
 from governance import policy, report
 from governance.provider import ProviderFailure
+from governance.request_budget import uses_groq_gpt_oss
 
 
 def due(week: int) -> bool:
@@ -35,6 +36,8 @@ class _Review:
     week: int
     report: dict
     remaining: float
+    request_report: dict | None = None
+    correction: str | None = None
     attempts: int = 0
     usage: dict = field(default_factory=dict)
     quota: dict = field(default_factory=dict)
@@ -42,6 +45,10 @@ class _Review:
     switch: asyncio.Event = field(default_factory=asyncio.Event)
     rate_wait: bool = False
     task: asyncio.Task | None = None
+
+    @property
+    def effective_report(self):
+        return self.report if self.request_report is None else self.request_report
 
     def account(self, usage, quota):
         for key, value in (usage or {}).items():
@@ -121,11 +128,16 @@ class GovernmentSession:
             await self._emit("FOLLOWUP", week=last["week"], followup=period)
 
     def _freeze(self, week: int) -> _Review:
+        previous = list(self.history)
         observation = report.build_report(
             self.economy, week, self.settings["profile"], self.snapshot(),
-            self.observations, list(self.history),
+            self.observations, previous,
         )
-        self.pending = _Review(week, copy.deepcopy(observation), self.settings["wait_seconds"])
+        observation = copy.deepcopy(observation)
+        request_report = None
+        if uses_groq_gpt_oss(self.settings["provider"], self.settings["model"]):
+            request_report = report.compact_request_report(observation, previous)
+        self.pending = _Review(week, observation, self.settings["wait_seconds"], request_report=request_report)
         return self.pending
 
     async def boundary(self, week: int):
@@ -203,6 +215,7 @@ class GovernmentSession:
                 raise RuntimeError("Review attempt limit reached")
             review.attempts += 1
             self.calls += 1
+            review.correction = correction
             notice = asyncio.create_task(self._status(review, "waiting"))
 
         async def cooldown(seconds):
@@ -213,7 +226,7 @@ class GovernmentSession:
         await self._status(review, "queued")
         try:
             return await self.provider.generate(
-                report.SYSTEM_PROMPT, copy.deepcopy(review.report),
+                report.SYSTEM_PROMPT, copy.deepcopy(review.effective_report),
                 on_dispatch=dispatch, on_wait=cooldown, correction=correction,
             )
         finally:
@@ -237,6 +250,8 @@ class GovernmentSession:
                     continue
                 except ProviderFailure as exc:
                     review.account(exc.usage, exc.quota)
+                    if exc.kind == "request_too_large":
+                        return "missed", None, "The government report exceeded the provider's request budget."
                     if exc.kind == "auth":
                         return "connection_error", None, "Access failed. Start a new run with a valid key and model."
                     if exc.kind == "quota":
@@ -262,7 +277,7 @@ class GovernmentSession:
                     return "connection_error", None, "The provider did not send the request."
                 review.account(response.get("usage"), response.get("quota"))
                 try:
-                    decision = policy.validate_decision(response["text"], review.report, self.economy)
+                    decision = policy.validate_decision(response["text"], review.effective_report, self.economy)
                 except ValueError as exc:
                     code = _rejection_code(exc)
                     review.rejections.append({
@@ -296,6 +311,10 @@ class GovernmentSession:
             "report": review.report, "system": report.SYSTEM_PROMPT, "decision": decision,
             "applied": applied, "rejections": review.rejections, "message": message, "followup": None,
         }
+        if review.attempts and review.request_report is not None and review.request_report != review.report:
+            record["request_report"] = review.request_report
+        if review.correction:
+            record["correction"] = review.correction
         self.pending = None
         self.consumed = review.week
         self.observations.clear()

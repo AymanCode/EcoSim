@@ -4,13 +4,17 @@ from copy import deepcopy
 import json
 from types import SimpleNamespace
 
+import httpx
 import pytest
 
 from agents import GovernmentAgent
 from config import clone_config, use_config
 from economy import Economy
 from governance.policy import validate_decision, validate_profile
+from governance.provider import HostedProvider
 from governance.report import SYSTEM_PROMPT, build_report, observe_week, summarize_period
+from governance.request_budget import GROQ_GPT_OSS_INPUT_TOKENS, estimate_tokens
+from governance.session import GovernmentSession
 from policy_schema import PROMPT_POLICY_LEVERS
 import starter_shops
 from tests_contracts.factories import make_economy
@@ -207,3 +211,88 @@ def test_maximum_multibyte_profile_and_reviews_fit_a_request_without_losing_the_
     assert result["government"] == profile
     assert result["previous_reviews"][-1]["week"] == 80
     assert len(json.dumps(result, ensure_ascii=False, separators=(",", ":")).encode()) <= 56 * 1024
+
+
+@pytest.mark.asyncio
+async def test_late_groq_review_keeps_full_archive_and_inspects_the_exact_retry(town, monkeypatch):
+    from governance import policy
+
+    week = 106
+    laws = opening(town)
+    profile = validate_profile({
+        "objective": "Keep food affordable for renters.",
+        "beliefs": "Examine whether funded orders go unfilled before adding production.",
+        "favor": ["renters"], "forbidden": ["bailout"], "risk": "cautious",
+    }, laws)
+    observed = observe_week(town, week)
+    period = summarize_period([observed])
+    decision = {
+        "changes": {}, "reason": "Wait.", "expected": "Watch food access.", "risk": "Stock may run low.",
+        "evidence": ["town.households", "food.unsold_units"],
+    }
+    history = [{
+        "week": last, "status": "held", "applied": {},
+        "decision": {**decision, "reason": "Consider tradeoffs. " * 30,
+                     "expected": "Watch renters. " * 26, "risk": "Watch shops. " * 30},
+        "report": {**period, "from_week": last - 12, "to_week": last},
+        "followup": {**period, "from_week": last + 1, "to_week": last + 13},
+    } for last in range(week - 78, week, 13)]
+    requests, validated, events = [], [], []
+
+    def transport(request):
+        body = json.loads(request.content)
+        requests.append(body)
+        answer = {**decision, "evidence": ["town.nonexistent"]} if len(requests) == 1 else decision
+        return httpx.Response(200, json={
+            "model": body["model"],
+            "choices": [{"finish_reason": "stop", "message": {"content": json.dumps(answer)}}],
+        })
+
+    def capture_validation(raw, supplied, economy):
+        validated.append(supplied)
+        return validate_decision(raw, supplied, economy)
+
+    async def send(event):
+        events.append(event)
+
+    monkeypatch.setattr(policy, "validate_decision", capture_validation)
+    model = "openai/gpt-oss-20b"
+    host = HostedProvider("groq", model, "synthetic-late-budget-key", transport=httpx.MockTransport(transport))
+    controller = GovernmentSession(town, "generation", send, lambda: laws, lambda *_: None, provider=host,
+                                   settings={"provider": "groq", "model": model, "profile": profile, "wait_seconds": 60})
+    controller.history.extend(history)
+    controller.resume()
+    try:
+        for tick in range(week - 12, week + 1):
+            controller.observe(tick)
+        await controller.boundary(week)
+    finally:
+        await controller.close()
+
+    review = next(event["review"] for event in events if event["type"] == "GOVERNMENT_REVIEW")
+    full, effective = review["report"], review["request_report"]
+    assert review["status"] == "held" and review["attempts"] == len(requests) == 2
+    assert review["rejections"] == [{"attempt": 1, "code": "evidence", "proposed": {}}]
+    assert validated == [effective, effective]
+    assert len(full["previous_reviews"]) == 6
+    recent = effective["previous_reviews"]
+    assert 1 <= len(recent) < 6
+    assert [item["week"] for item in recent] == [item["week"] for item in history[-len(recent):]]
+    assert recent[-1]["expected"] == history[-1]["decision"]["expected"].strip()
+    assert recent[-1]["evidence"] == decision["evidence"]
+    assert recent[-1]["observed_now"]["food"]["unsold_units"] == 50
+    assert recent[-1]["actual_costs"]["spending"] == 1560
+    assert effective["read_as"] != full["read_as"]
+    assert {k: v for k, v in effective.items() if k not in {"read_as", "previous_reviews"}} == {
+        k: v for k, v in full.items() if k not in {"read_as", "previous_reviews"}
+    }
+    user_message = json.dumps(effective, ensure_ascii=False, separators=(",", ":"))
+    assert requests[0]["messages"] == [
+        {"role": "system", "content": review["system"]}, {"role": "user", "content": user_message},
+    ]
+    corrected_message = user_message + "\n\n" + review["correction"]
+    assert requests[1]["messages"][-1]["content"] == corrected_message
+    assert estimate_tokens(SYSTEM_PROMPT) + estimate_tokens(corrected_message) <= GROQ_GPT_OSS_INPUT_TOKENS
+    assert estimate_tokens(SYSTEM_PROMPT) + estimate_tokens(json.dumps(full, separators=(",", ":"))) > 8000
+    published = next(event["period"] for event in events if event["type"] == "GOVERNMENT_PERIOD")
+    assert published["read_as"]["town"] == full["read_as"]["town"]
