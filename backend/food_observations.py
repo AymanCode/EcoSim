@@ -58,9 +58,7 @@ def finish_food_week(economy, tick):
                         public_receipts=receipts, public_payroll=payroll, public_payroll_paid=paid)
             plan = tick.firm_production_plans[fid]
             staff = len(firm.employees)
-            hires = plan["planned_hires_count"]
-            matched = len(tick.firm_labor_outcomes[fid].get("hired_households_ids", ()))
-            week["public_vacancies"] = hires
+            week["public_vacancies"] = firm.last_tick_unfilled_vacancies
             week["public_planned_staff"] = plan["public_desired_staff"]
             target = week["public_target"]
             if target is not None and firm.last_units_produced < target - 1e-6:
@@ -70,7 +68,7 @@ def finish_food_week(economy, tick):
                     reason = "funding"
                 elif firm.production_capacity_units < target:
                     reason = "installed_capacity"
-                elif hires > matched:
+                elif week["public_vacancies"]:
                     reason = "unfilled_vacancies"
                 else:
                     reason = "labor_capacity"

@@ -114,6 +114,15 @@ def test_public_target_limits_warmup_output_and_keeps_legal_checkout_price(town)
     )
 
 
+def test_public_vacancies_exclude_jobs_already_filled(town):
+    economy, food = town
+    economy.observe_government = True
+    economy.government.set_lever("public_grocer", {"weekly_units": 200, "unit_price": 1, "weekly_budget": 1000})
+    economy.step()
+    assert food.last_tick_actual_hires > 0
+    assert economy.government_food_week["public_vacancies"] == food.last_tick_unfilled_vacancies
+
+
 def test_public_target_cannot_create_output_without_workers(town):
     economy, food = town
     economy.observe_government = True
