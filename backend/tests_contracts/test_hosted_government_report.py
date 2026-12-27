@@ -305,9 +305,10 @@ async def test_late_groq_review_keeps_full_archive_and_inspects_the_exact_retry(
             "choices": [{"finish_reason": "stop", "message": {"content": json.dumps(answer)}}],
         })
 
-    def capture_validation(raw, supplied, economy):
+    def capture_validation(raw, supplied, economy, *, forecast):
+        assert forecast == {}
         validated.append(supplied)
-        return validate_decision(raw, supplied, economy)
+        return validate_decision(raw, supplied, economy, forecast=forecast)
 
     async def send(event):
         events.append(event)
