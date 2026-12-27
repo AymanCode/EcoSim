@@ -42,6 +42,10 @@ from firm_research import PROJECT_MODELS, RESEARCH_CATEGORIES, ResearchBudget, R
 from household_banking import money_in_reach
 from household_liquidity import accessible_liquidity
 from owned_bank import lending_rate, savings_rate
+from owner_character import OwnerCharacter, short_staffed_weeks, staff_hold_weeks
+from owner_trade_lessons import TradeMemory, highest_price
+from price_tags import holds_price, note_tag, price_in_mind, tag_price
+from starter_shops import PublicGrocer, plan_staff
 from policy_schema import (
     LAND_TAX_DEFAULT, ORDERED_LEVERS as POLICY_ORDERED_LEVERS, SIMPLE_ENUM_LEVERS, TAX_LIMITS, VALID_LEVERS,
     normalize_food_credit_budget,
@@ -2276,6 +2280,7 @@ class FirmAgent(AgentMixin):
 
     # Long-term capital expansion loan tracking (services + housing only).
     last_long_term_loan_tick: int = -10000
+    saving_for_space: bool = False  # Its owner wants the big extension and cannot pay for it yet
     total_long_term_loans_received: float = 0.0
 
     # Housing-specific properties (only for housing firms)
@@ -2284,6 +2289,19 @@ class FirmAgent(AgentMixin):
     property_tax_rate: float = 0.0  # Annual property tax rate based on units
     land_tax_rate: float = 0.0  # Government's land tax this week, dollars per space (land_tax_all_businesses)
     owner_picks_staff: bool = False  # Whether this shop's owner follows firms.owners_choose_staff this week
+    owner: Optional[OwnerCharacter] = None  # The owner's traits (owner_character.py)
+    profit_goal: float = 0.0  # Share of sales the owner wants left after every cost
+    owner_margin: float = 0.0  # Share of sales left after every cost lately, as the owner sees it
+    price_in_mind: Optional[float] = None  # What a Food owner would charge if new tags cost no trouble
+    price_held_weeks: int = 0  # Weeks since the price last changed
+    people_hired: int = 0  # Hires since warm-up (owner_lessons.py)
+    experience_worth: float = 1.0  # How much of the usual gain from years in the trade the owner believes in
+    owner_lean_weeks: int = 0  # Weeks in a row the shop left its owner less than an ordinary wage (founders.py)
+    public_grocer: Optional[PublicGrocer] = None  # What the public grocer knows of the food trade (starter_shops.py)
+    quality_spending_seen: float = 0.0  # accumulated_rd_investment at the owner's last look
+    # What the owner learned about the trade (owner_trade_lessons.py)
+    owner_setback: float = 0.0  # 1 in a week of nearly running out of money, then fading
+    trade_memory: Optional[TradeMemory] = None  # Prices tried and the last look at other shops
     recent_staff_targets: List[int] = field(default_factory=list)  # Staff it needed in recent weeks, newest last
     sees_job_changers: bool = False  # Healthy, nobody spare: may take on someone who asks (owner_picks_staff)
     staff_weeks: Dict[int, int] = field(default_factory=dict)  # Weeks each current worker has been here (owner_picks_staff)
@@ -3540,6 +3558,16 @@ class FirmAgent(AgentMixin):
             target_workers = min(target_workers, current_workers - 1)
             useful_workers = min(useful_workers, target_workers)
             self.decision_diagnostics["services_headcount_last_resort"] = True
+        elif (
+            self.owner is not None
+            and self.owner_margin < 0.0
+            and self.last_profit < 0.0
+            and self.last_units_sold < 0.90 * self.last_units_produced
+            and current_workers > 1
+        ):
+            # The shop has been losing money and has idle staff: one a week goes.
+            target_workers = min(target_workers, current_workers - 1)
+            useful_workers = min(useful_workers, target_workers)
 
         planned_layoffs: List[int] = []
         if current_workers > useful_workers:
@@ -3654,8 +3682,11 @@ class FirmAgent(AgentMixin):
         down to the most it needed in that time. It hires for a gap that lasts.
         """
         config = self._firm_config()
-        hold = max(1, int(config.replacement_cost_weeks))
-        wait = max(1, int(config.short_staffed_weeks))
+        if self.owner is not None:
+            hold, wait = staff_hold_weeks(self, config), short_staffed_weeks(self, config)
+        else:
+            hold, wait = config.replacement_cost_weeks, config.short_staffed_weeks
+        hold, wait = max(1, int(hold)), max(1, int(wait))
         recent = self.recent_staff_targets
         recent.append(int(target))
         del recent[:-max(hold, wait)]
@@ -3667,6 +3698,35 @@ class FirmAgent(AgentMixin):
         if target < current and not cut_now:
             return min(current, max(recent[-hold:])) if len(recent) >= hold else current
         return target
+
+    def _worth_keeping_everyone(self, health: FirmHealthSnapshot, *, turned_customers_away: bool) -> bool:
+        """Whether an owner short of cash still keeps all the staff.
+
+        They do while the shop is not losing money, customers were turned away
+        last week, and the last person taken on brings in more than they cost.
+        """
+        if self.owner is None or not turned_customers_away or health.smoothed_profit_margin < 0.0:
+            return False
+        return self._earns_their_pay(len(self.employees))
+
+    def _earns_their_pay(self, staff: int) -> bool:
+        """Whether the last of ``staff`` people brings in more than they cost when the shop sells all it makes."""
+        brings_in = self.price * (self._capacity_for_workers(staff) - self._capacity_for_workers(staff - 1))
+        return brings_in > self._effective_base_wage_cost()
+
+    def _would_rather_hire(self, health: FirmHealthSnapshot) -> bool:
+        """Whether the owner of a sold-out shop takes on staff instead of charging more.
+
+        They do once they make their goal, if one more person would earn their
+        pay and there is money to take someone on.
+        """
+        return (
+            self.owner is not None
+            and self.owner_margin >= self.profit_goal
+            and health.smoothed_profit_margin >= 0.0
+            and health.cash_runway_ticks >= self._firm_config().survival_mode_runway_weeks * 2.0
+            and self._earns_their_pay(len(self.employees) + 1)
+        )
 
     def plan_production_and_labor(
         self,
@@ -4117,7 +4177,10 @@ class FirmAgent(AgentMixin):
             and self.cash_balance >= bootstrap_cash_needed
             and self.expected_sales_units >= firm_config.min_expected_sales
         )
-        if needs_bootstrap:
+        if self.public_grocer is not None and not in_warmup:
+            target_workers, hire_limit, fire_limit = plan_staff(self, total_households)
+            liquidation_tier = "orders"
+        elif needs_bootstrap:
             target_workers = bootstrap_target
             planned_hires = min(target_workers - current_workers, hire_limit)
         elif self.burn_mode:
@@ -4273,7 +4336,10 @@ class FirmAgent(AgentMixin):
                     health_snapshot.smoothed_profit_margin < 0.0
                     or health_snapshot.cash_runway_ticks < (firm_config.survival_mode_runway_weeks * 2.0)
                 )
-                if financially_stressed:
+                if financially_stressed and self._worth_keeping_everyone(
+                        health_snapshot, turned_customers_away=validated_lost_sales):
+                    target_workers = current_workers  # letting staff go would lose more than it saves
+                elif financially_stressed:
                     supported_workers = skeleton_min
                     if rolling_revenue > 0.0:
                         supported_workers = max(
@@ -4532,6 +4598,22 @@ class FirmAgent(AgentMixin):
             unit_cost = (wages + debt) / capacity
         return (price / unit_cost - 1.0) if unit_cost > 0 else self.markup
 
+    def _price_toward_goal(self, start: float) -> float:
+        """Next price of a Food shop whose sales are steady, from how its profit compares with its owner's goal.
+
+        Making more than they want with cash to spare, an owner charges a little
+        less to win customers, but never so little that the goal is out of reach.
+        Making clearly less, they try a little more. ``start`` is the price they
+        have in mind; the profit was made at the price on the shelf.
+        """
+        slack = self._firm_config().owner_profit_slack
+        if self.owner_margin < self.profit_goal - slack:
+            return start * (1.0 + 0.25 * self.price_adjustment_rate)
+        if self.owner_margin > self.profit_goal + slack and self.spare_cash() > 0.0:
+            enough = self.price * (1.0 - self.owner_margin) / (1.0 - self.profit_goal)  # the price that just makes the goal
+            return max(self.min_price, enough, start * (1.0 - 0.5 * self.price_adjustment_rate))
+        return start
+
     def plan_pricing(
         self,
         sell_through_rate: float,
@@ -4749,6 +4831,7 @@ class FirmAgent(AgentMixin):
 
             # EMA smoothing to dampen oscillation.
             price_next = (self.price * 0.8) + (target_price * 0.2)
+            price_next = min(price_next, max(highest_price(self), total_cost_per_unit))
             price_next = max(self.min_price, price_next)
 
             if total_cost_per_unit > 0:
@@ -4774,18 +4857,26 @@ class FirmAgent(AgentMixin):
             }
 
         if not self.is_baseline:
-            price_next = self.price
+            holding = holds_price(self, firm_config)
+            start = price_next = price_in_mind(self) if holding else self.price
             target_weeks = max(0.5, self.target_inventory_weeks)
             inventory_weeks = health_snapshot.inventory_weeks
+            clearing = inventory_weeks >= target_weeks * 1.5
 
-            if inventory_weeks >= target_weeks * 1.5:
+            if clearing:
                 excess_ratio = inventory_weeks / max(target_weeks, 1e-6)
                 severity = min(max(0.0, excess_ratio - 1.0), 2.0)
-                price_next = max(self.min_price, self.price * (1.0 - self.price_adjustment_rate * severity))
+                price_next = max(self.min_price, start * (1.0 - self.price_adjustment_rate * severity))
             elif sell_through_rate >= 0.95 and inventory_weeks < target_weeks * 0.5:
-                price_next = max(self.min_price, self.price * (1.0 + self.price_adjustment_rate * 0.5))
+                if not self._would_rather_hire(health_snapshot):
+                    price_next = max(self.min_price, start * (1.0 + self.price_adjustment_rate * 0.5))
+                elif holding:
+                    price_next = min(start, self.price)  # no longer thinking of charging more
             elif self.last_units_produced > 0 and self.last_units_sold < self.last_units_produced:
-                price_next = max(self.min_price, self.price * (1.0 - min(0.5, self.price_adjustment_rate)))
+                price_next = max(self.min_price, start * (1.0 - min(0.5, self.price_adjustment_rate)))
+            elif self.owner is not None:
+                price_next = self._price_toward_goal(start)
+            price_next = min(price_next, highest_price(self))
 
             # Split cost floor: variable (labor, always) vs full (+ depreciation, demand-gated).
             if self.last_units_produced > 0.0:
@@ -4864,6 +4955,8 @@ class FirmAgent(AgentMixin):
                 self.decision_diagnostics["pricing_stable_cost_throughput"] = stable_throughput
                 self.decision_diagnostics["pricing_accounting_unit_cost"] = self.unit_cost
 
+            if holding:
+                price_next = tag_price(self, price_next, clearing, firm_config)
             markup_next = self._markup_for_price(price_next)
             return {
                 "price_next": price_next,
@@ -5548,7 +5641,9 @@ class FirmAgent(AgentMixin):
               config floor and the policy minimum
         """
         # Update price and markup
+        old_price = self.price
         self.price = max(price_plan["price_next"], self.min_price)
+        note_tag(self, old_price, price_plan.get("price_meant", self.price))
         self.markup = max(0.0, price_plan["markup_next"])
 
         # Update wage offer
@@ -5852,9 +5947,14 @@ class FirmAgent(AgentMixin):
             return 0.0
 
         # Feature 4: Pro-Cyclical R&D — tied to net profit margin
-        # Unprofitable firms spend nothing on R&D. Profitable firms scale up
+        # Unprofitable firms spend nothing on R&D, and neither does an owner who
+        # has less than about a month of pay left. Profitable firms scale up
         # R&D with margin, capped at a reasonable maximum.
-        if self.net_profit <= 0 or revenue <= 0:
+        short_of_cash = (
+            self.owner is not None
+            and self.cash_runway_ticks < firm_config.survival_mode_runway_weeks * 2.0
+        )
+        if self.net_profit <= 0 or revenue <= 0 or short_of_cash:
             rd_rate = 0.0
         else:
             net_margin = self.net_profit / revenue
@@ -5863,6 +5963,10 @@ class FirmAgent(AgentMixin):
 
         # Compute R&D spending
         rd_spending = revenue * rd_rate
+        if self.owner is not None and self.quality_improvement_per_rd_dollar > 0.0:
+            # An owner pays for no more quality than there is left to gain or to keep up.
+            left_to_gain = 10.0 - self.quality_level + self.quality_decay_rate
+            rd_spending = min(rd_spending, left_to_gain / self.quality_improvement_per_rd_dollar)
         if available_cash is not None:
             rd_spending = min(rd_spending, max(0.0, available_cash))
         self.accumulated_rd_investment += rd_spending
@@ -5884,7 +5988,11 @@ class FirmAgent(AgentMixin):
 
         return rd_spending
 
-    def distribute_profits(self, household_lookup: Dict[int, 'HouseholdAgent']) -> float:
+    def _share_taken_home(self) -> float:
+        """Part of a payout owners really take. The keenest leave all of it in while saving for more space."""
+        return 1.0 - self.owner.ambition if self.saving_for_space else 1.0
+
+    def distribute_profits(self, household_lookup: Dict[int, 'HouseholdAgent'], bank_money: float = 0.0) -> float:
         """
         Distribute excess cash to firm owners as dividends.
 
@@ -5893,6 +6001,7 @@ class FirmAgent(AgentMixin):
 
         Args:
             household_lookup: Dict mapping household_id -> HouseholdAgent
+            bank_money: Cash that is the bank's and not the owners' (``founders.bank_money``)
 
         Returns:
             Total dividends distributed
@@ -5915,8 +6024,8 @@ class FirmAgent(AgentMixin):
 
         # Keep six weeks of operating costs as reserve
         safety_buffer = self.last_tick_total_costs * 6.0
-        available_cash = self.cash_balance - safety_buffer
-        actual_dividend = min(target_dividend, max(0.0, available_cash))
+        available_cash = self.cash_balance - safety_buffer - bank_money
+        actual_dividend = min(target_dividend, max(0.0, available_cash)) * self._share_taken_home()
 
         if actual_dividend <= 0:
             return 0.0
@@ -5943,6 +6052,7 @@ class FirmAgent(AgentMixin):
         household_lookup: Dict[int, 'HouseholdAgent'],
         short_of_savings: Callable[['HouseholdAgent'], bool],
         manager_pay: float = 0.0,
+        bank_money: float = 0.0,
     ) -> float:
         """Let each owner take home part of their share of the spare cash (``owners_take_spare_cash``).
 
@@ -5950,13 +6060,14 @@ class FirmAgent(AgentMixin):
         safe and this week's investments are paid. An owner with less saved than
         they want takes it faster. Clinics follow their own rules and keep theirs.
         Also brings ``usual_costs`` up to this week, where ``manager_pay`` is what
-        the business paid its manager on top of its other costs. Returns the total paid.
+        the business paid its manager on top of its other costs and ``bank_money``
+        is as in ``distribute_profits``. Returns the total paid.
         """
         config = self._firm_config()
         self.usual_costs = max(self.last_tick_total_costs + manager_pay, self.usual_costs * config.owner_cost_memory)
         if not self.owners or self.survival_mode or self.good_category.lower() == "healthcare":
             return 0.0
-        share = self.spare_cash() / len(self.owners)
+        share = max(0.0, self.spare_cash() - bank_money) / len(self.owners) * self._share_taken_home()
         if share <= 0.0:
             return 0.0
         paid = 0.0

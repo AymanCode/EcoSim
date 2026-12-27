@@ -113,7 +113,7 @@ class TickEventCollector:
         other_regime: List[Dict[str, Any]] = []
         for event in getattr(economy, "last_regime_events", []) or []:
             etype = str(event.get("event_type", ""))
-            if etype == "firm_bankrupt" and event.get("entity_id") is not None:
+            if etype in ("firm_bankrupt", "firm_closed") and event.get("entity_id") is not None:
                 reasons[int(event["entity_id"])] = event.get("reason_code")
             else:
                 other_regime.append(event)

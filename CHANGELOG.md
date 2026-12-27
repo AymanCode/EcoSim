@@ -4,6 +4,48 @@ Notable changes and decisions for EcoSim, newest first. The project does not use
 
 ## Unreleased
 
+### 2026-12-26: Every shop is run by a person
+
+Private Food and Services shops used to carry one of three labels, aggressive, moderate or conservative, and nobody in them ever learned anything. Now each has an owner with a character who learns, opens a shop for a reason and can give it up. This holds on `income_first` and has no on/off switch:
+
+- **Character.** Before, the label set how a shop priced, hired and grew, and its staff's output came with it. Now each owner draws ambition, caution, patience and care for staff on their own, and wants 4% to 14% of sales left after every cost. Productivity is drawn apart from character. A full Services shop used to pay $7,000 for one or two places when ten cost $5,000. Its owner now saves for the ten. A busy shop short of cash keeps its staff, and nobody pays for quality that is already at its best. Food prices used to move nearly every week. Now an owner keeps a price for at least 13 weeks and changes it when it is 8% or more from what they want. A cut to clear unsold food waits 4 weeks, and a new or struggling shop still tries prices freely.
+- **Learning about people.** Before, every first impression was up to 10% off, forever. Now it is half as far off after 20 hires. Food owners also stop overrating years in the trade when they see no extra output.
+- **Learning the trade.** Before, nobody looked back at a price rise. Now the owner checks the takings after 4 to 8 weeks and goes back if customers left. A near miss with running out of money makes them careful for about a year. They settle for a little less profit when a cheaper shop takes their customers.
+- **Opening and closing.** Before, the lowest household id with $5,000 opened the shop, a random person was paid to manage it, and shops with a bank loan had no owner. Now one person opens one if it should beat their wage or benefit, more likely someone who knows the trade. They put in 10% next to a bank loan and run it. After a year, an owner whose shop keeps leaving them less than an ordinary wage pays everyone and closes it. The owner of a small Services shop prices in a wage for themselves, and one who is losing money lets idle staff go first. When customers wait for a full Services shop, the founder adds savings they can spare to buy ten more places, and the bank is asked for the rest. Until they can afford it they live on one to two ordinary wages.
+- **The public grocer.** Before, the public grocer lost its staff within weeks and could never hire again, because it still owed wages. Now it hires for the orders it gets and shrinks to a handful of people once private shops sell half the food. It grows back if they stop, with the treasury covering pay it cannot.
+
+Two paired towns (seeds 42 and 43, 1,000 households, 520 weeks):
+
+| | Before | After |
+|---|---|---|
+| Unemployment, weeks 11-520 | 30% | 28% |
+| Unemployment, year 2 | 54% | 49% |
+| Unemployment, years 3-5 | 41% | 29% |
+| Unemployment, years 6-8 | 14% | 18% |
+| Unemployment, years 9-10 | 16% | 18% |
+| Least skilled fifth out of work, years 9-10 | 62% | 67% |
+| People short of food, weeks 11-520, of 1,000 | 6.1 | 5.5 |
+| People short of food, years 9-10 | 2.4 | 1.6 |
+| Median savings, years 3-5 | $91 | $136 |
+| Median savings, years 9-10 | $62 | $107 |
+| Price of food, years 9-10 | $5.01 | $4.25 |
+| Price of Services, years 9-10 | $16 | $20 |
+| Food sold a week by private shops, years 9-10 | 3,636 | 3,429 |
+| Services sold a week by private shops, years 9-10 | 1,897 | 2,180 |
+| Money held by the ten richest, years 9-10 | 74% | 80% |
+
+Shops grow sooner, so far fewer people are out of work in years 2 to 5. After year 5 a few more are. The two towns disagree on years 6 to 10: unemployment rose in one and fell slightly in the other, and so did the share of the least skilled out of work. Services cost more and more of the money ends up with the ten richest households. Two seeds are few.
+
+Holding food prices has a cost. With every other rule here and prices that move each week, private shops sold 3,779 units of food a week in years 9 to 10 and 4.6 of 1,000 people were short over the ten years. With held prices they sell out more often, sell 3,429, and 5.5 are short. Compared with before, one town is better on hunger and the other worse. I also tried letting a shop that sells out raise its price after 4 weeks. That left 6.6 short, so I kept the 13 weeks.
+
+In an earlier version of this change, five of the 17 Services shops opened later closed in their 53rd week, the first in which an owner may, with five staff and customers turned away every week. The bank had said no every time and the owner's own pay took most of what the shop made. With the savings rule alone, four of 19 did. With held food prices too, one of 14 does. Unemployment in years 9 to 10 went from 23% to 21% to 18%. These are small counts.
+
+A healthy Food shop now changes its price about every 14 weeks. US shops go 8 to 11 months between regular price changes, so prices here still move more than real ones.
+
+I also ran a town of 300 households and closed every private grocer. Before, everyone went hungry for good. Now the public grocer grows from 2 workers to about 200 in 14 weeks. Nearly every household goes short in the week the last shop closes, up to 227 in the weeks after, and none from the tenth week on.
+
+On `income_late` and `legacy`, runs match the previous behavior exactly. See [Firms](docs/SIMULATION.md#firms).
+
 ### 2026-12-26 - The town behind New town
 
 The pictures behind **New town** showed a town full of shops. They now show the town as it opens: the public co-ops, the

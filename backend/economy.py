@@ -65,11 +65,18 @@ from food_credit import WEEKLY_GRANT, eligible_count, fund_basket, goods_quotes,
 from inflation import ConsumerPriceIndex, WageReview
 from household_banking import everyday_banking, money_in_reach, money_to_bank, savings_held
 from firm_hiring import pick_applicants, weakest_first
+from owner_character import FIRST_SERVICES_PLACES, between, give_character, review_profit, yearly_raise
+from owner_lessons import count_hires, learn_experience_worth
+from owner_trade_lessons import learn_from_last_week
+from founders import (
+    TRADES, bank_money, fund_opening, keep_savings, owners_closing, plan_opening, put_savings_in_shop, take_out_savings,
+)
 from household_cushion import comfort_shares, cushion_budgets, cushion_gap, cushion_target, hard_times_worry, own_job_worry, trait_position, worry_level
 from firm_research import PROJECT_MODELS, RESEARCH_CATEGORIES, ResearchState, sample_entry_quality
 from owned_bank import close_bank_week
 from payment_payroll import is_private_payroll_firm, leave_unpaid_jobs, nobody_applies
 from payments import PaymentBook, MONEY_EPS, proportional
+from starter_shops import charge_at_least_cost, cover_pay, hire_within_means, note_food_sales, review_public_grocer
 from service_space_investment import SERVICE_INFRASTRUCTURE_TERM_TICKS, evaluate_recurring_overflow
 from household_liquidity import (
     accessible_liquidity as household_accessible_liquidity,
@@ -340,6 +347,7 @@ class Economy:
         # Treasury's share of legacy exit deficits this tick (phase 12; see
         # _settle_legacy_exit_deficit), counted in this tick's spending.
         self.last_tick_gov_exit_deficit_cover: float = 0.0
+        self.last_tick_gov_public_grocer_pay: float = 0.0
         self.sector_subsidy_cap_this_tick: float = 0.0
         self.sector_subsidy_remaining_this_tick: float = 0.0
         self.last_tick_gov_subsidy_requested: float = 0.0
@@ -493,7 +501,7 @@ class Economy:
             max_allowed = max(max_allowed, cost_recovery_floor)
         limited = min(proposed, max_allowed)
         if limited + 1e-9 < proposed:
-            price_plan["price_next"] = limited
+            price_plan["price_next"], price_plan["price_meant"] = limited, proposed
             price_plan["markup_next"] = max(0.0, (limited / markup_cost_basis) - 1.0) if markup_cost_basis > 0 else 0.0
             self.price_increase_limited_count += 1
             firm.decision_diagnostics["price_stabilization_limited"] = True
@@ -1343,6 +1351,14 @@ class Economy:
         """Whether this shop's owner follows ``CONFIG.firms.owners_choose_staff``."""
         return (self.payment_sequence == "income_first" and CONFIG.firms.owners_choose_staff
                 and is_private_payroll_firm(self, firm))
+
+    def _owner_has_character(self, firm: FirmAgent) -> bool:
+        """Whether this shop is run the way its owner is."""
+        return self.payment_sequence == "income_first" and is_private_payroll_firm(self, firm)
+
+    def _founders_have_reasons(self) -> bool:
+        """Whether shops are opened and closed by the people who own them."""
+        return self.payment_sequence == "income_first"
 
     def _short_of_savings(self, household: HouseholdAgent) -> bool:
         """Whether a household has less saved than it wanted at its last weekly shop."""
@@ -2666,6 +2682,12 @@ class Economy:
             firm.owner_picks_staff = self._owner_picks_staff(firm)
             if firm.owner_picks_staff:
                 firm.count_staff_weeks()
+            if self._owner_has_character(firm):
+                if firm.owner is None:
+                    give_character(firm, CONFIG.firms, int(CONFIG.random_seed))
+                review_profit(firm, CONFIG.firms)
+        learn_from_last_week(self, CONFIG.firms)
+        review_public_grocer(self)
 
         self.last_regime_events = []
         self.last_health_diagnostics = {}
@@ -2686,6 +2708,7 @@ class Economy:
         self.last_tick_gov_public_works_jobs_authorized = 0
         self.last_tick_gov_post_warmup_stimulus = 0.0
         self.last_tick_gov_exit_deficit_cover = 0.0
+        self.last_tick_gov_public_grocer_pay = 0.0
         self.last_tick_gov_subsidy_requested = 0.0
         self.last_tick_gov_subsidy_denied_by_cap = 0.0
         self.bailout_eligible_firms_by_sector = {}
@@ -2912,6 +2935,7 @@ class Economy:
                 production_plan["planned_hires_count"] = 0
                 firm.planned_hires_count = firm.last_tick_planned_hires = 0
                 firm._record_hiring_block("owes_wages", wages_owed=float(firm.payment_wage_arrears))
+            hire_within_means(self, firm, production_plan)
             tick.firm_production_plans[firm.firm_id] = production_plan
             if not working_capital_bridges_run:
                 self._record_working_capital_candidate_diagnostics(
@@ -2929,6 +2953,7 @@ class Economy:
                 health_snapshot=health_snapshot,
                 profit_tax_rate=float(self.government.profit_tax_rate),
             )
+            charge_at_least_cost(firm, price_plan)
             self._apply_price_stabilization_to_plan(firm, price_plan)
             tick.firm_price_plans[firm.firm_id] = price_plan
 
@@ -3246,6 +3271,8 @@ class Economy:
             self._update_continuing_employee_wages()
         if payment_arm:
             enforce_private_payroll(self, firm_labor_outcomes, household_labor_outcomes)
+            if not self.in_warmup:
+                count_hires(self.firms)
             self._record_failed_hiring_events(tick.firm_production_plans, firm_labor_outcomes)
         for household, anchor in deferred_private_history:
             employer = self.firm_lookup.get(household.employer_id)
@@ -3315,6 +3342,7 @@ class Economy:
         if payment_arm:
             from payment_loans import prepare_household_dues
             from payment_sectors import payment_deposit_quotes
+            cover_pay(self, frozen_wages)
             self.payment_book.settle_income(frozen_wages)
             from payment_behavior import observe_settled_tax
             observe_settled_tax(self)
@@ -3841,6 +3869,7 @@ class Economy:
             + self.last_tick_gov_bailouts
             + self.last_tick_gov_public_works_capitalization
             + self.last_tick_gov_post_warmup_stimulus
+            + self.last_tick_gov_public_grocer_pay
             + self.government.last_tick_debt_interest
             + (self.bank.last_tick_guarantee_received if self.bank is not None else 0.0)
         )
@@ -3851,6 +3880,7 @@ class Economy:
         per_firm_sales = tick.per_firm_sales
         firm_production_plans = tick.firm_production_plans
         firm_labor_outcomes = tick.firm_labor_outcomes
+        note_food_sales(self, per_firm_sales)
         # Phase 12: Handle firm bankruptcies and exits
         tick.bankruptcies_this_tick = self._handle_firm_exits()
         if self.last_tick_gov_exit_deficit_cover > 0.0:
@@ -3891,14 +3921,17 @@ class Economy:
         for firm in self.firms:
             if firm.firm_id in firms_with_wage_arrears:
                 continue
+            if firm.public_grocer is not None and firm.public_grocer.covered:
+                continue  # nobody takes money out of a shop town hall helps to pay
             healthcare_bonus = firm.distribute_healthcare_worker_bonus(self.household_lookup)
             tick.total_dividends_paid += healthcare_bonus
-            dividends = firm.distribute_profits(self.household_lookup)
+            not_theirs = bank_money(self, firm)
+            dividends = firm.distribute_profits(self.household_lookup, bank_money=not_theirs)
             tick.total_dividends_paid += dividends
             if self._owners_take_spare_cash():
                 tick.total_dividends_paid += firm.pay_out_spare_cash(
                     self.household_lookup, self._short_of_savings,
-                    manager_pay=self.payment_book.funded_ceo.get(firm.firm_id, 0.0),
+                    manager_pay=self.payment_book.funded_ceo.get(firm.firm_id, 0.0), bank_money=not_theirs,
                 )
 
         if payment_arm:
@@ -5642,6 +5675,8 @@ class Economy:
 
                     # Apply 2-3% increase
                     increase_rate = _rng.uniform(0.02, 0.03)
+                    if firm.owner is not None:
+                        increase_rate = yearly_raise(firm, CONFIG.firms)
                     new_wage = current_wage * (1.0 + increase_rate)
 
                     # Update the wage
@@ -6693,12 +6728,14 @@ class Economy:
 
         # Calculate average productivity multiplier for the workforce
         total_productivity_multiplier = 0.0
+        total_without_years = 0.0  # the same staff if they were new to the trade
         for employee_id in workers:
             # Find the household
             household = self.household_lookup.get(employee_id)
             if household is None:
                 # Employee not found (shouldn't happen, but handle gracefully)
                 total_productivity_multiplier += 1.0
+                total_without_years += 1.0
                 continue
 
             # Base multiplier is 1.0
@@ -6721,6 +6758,7 @@ class Economy:
             productivity_multiplier *= wellbeing_multiplier
 
             total_productivity_multiplier += productivity_multiplier
+            total_without_years += (1.0 + skill_bonus) * wellbeing_multiplier
 
         # Calculate average productivity multiplier
         avg_productivity_multiplier = total_productivity_multiplier / len(workers)
@@ -6739,6 +6777,14 @@ class Economy:
             firm.production_capacity_units,
             worker_capacity
         )
+
+        if firm.owner_picks_staff and len(workers) > 1:
+            years_multiplier = total_productivity_multiplier / total_without_years
+            made_without_years = min(
+                planned_production_units * avg_productivity_multiplier / years_multiplier,
+                firm.production_capacity_units, worker_capacity,
+            )
+            learn_experience_worth(firm, CONFIG.firms, actual_production, made_without_years, years_multiplier - 1.0)
 
         return actual_production
 
@@ -6852,12 +6898,14 @@ class Economy:
 
     def _handle_firm_exits(self) -> int:
         """
-        Remove bankrupt firms from the economy.
+        Remove bankrupt firms, and shops whose owner closes them, from the economy.
 
         Firms with negative cash below a threshold are removed.
         Their employees are laid off. On legacy, an exiting firm's negative
         cash is paid first (``_settle_legacy_exit_deficit``) unless
-        ``CONFIG.market.settle_legacy_exit_deficit`` is off.
+        ``CONFIG.market.settle_legacy_exit_deficit`` is off. A shop closed by its
+        owner leaves the same way, with the money to pay everyone in full.
+        Returns the number of bankruptcies, without those.
 
         Mutates state.
         """
@@ -6874,9 +6922,12 @@ class Economy:
             for (fid, hid), amount in self.payment_state["wage_claims"].items():
                 workers_by_firm.setdefault(fid, {})[hid] = amount
 
+        closing = owners_closing(self) if self._founders_have_reasons() else set()
+        closed_by_owner = 0
         firms_to_remove = []
         for firm in self.firms:
-            if firm.cash_balance < bankruptcy_threshold or firm.zero_cash_streak >= zero_cash_max_streak:
+            broke = firm.cash_balance < bankruptcy_threshold or firm.zero_cash_streak >= zero_cash_max_streak
+            if broke or firm.firm_id in closing:
                 # Protect government baseline firms at all times
                 if self.government.is_baseline_firm(firm.firm_id):
                     continue
@@ -6898,7 +6949,7 @@ class Economy:
                     self.payment_book.exit_worker_writeoff = getattr(self.payment_book, "exit_worker_writeoff", 0.0) + max(0.0, sum(due.values()) - sum(recovered.values()))
                     self._payment_settle_exit_creditors(firm, registered_by_firm.get(firm.firm_id, []))
 
-                # Firm is bankrupt - lay off all employees
+                # The firm is gone - lay off all employees
                 for employee_id in firm.employees:
                     # Find household and unemploy them (O(1) lookup via cache)
                     household = self.household_lookup.get(employee_id)
@@ -6907,6 +6958,14 @@ class Economy:
                         household.wage = 0.0
 
                 firms_to_remove.append(firm)
+                if not broke:
+                    closed_by_owner += 1
+                    self._append_regime_event(
+                        event_type="firm_closed", entity_type="firm", entity_id=firm.firm_id,
+                        sector=firm.good_category, reason_code="closed_by_owner",
+                        metric_value=float(firm.owner_lean_weeks),
+                    )
+                    continue
                 self._append_regime_event(
                     event_type="firm_bankrupt",
                     entity_type="firm",
@@ -6987,7 +7046,7 @@ class Economy:
                                       if not (loan.get("borrower_type") == "firm"
                                               and loan.get("borrower_id") in exited_ids)]
 
-        return len(firms_to_remove)
+        return len(firms_to_remove) - closed_by_owner
 
     def _sector_demand_signal(self, category: str) -> float:
         """Return a [0, 1] demand signal for a sector.
@@ -7155,7 +7214,9 @@ class Economy:
         # High unemployment → more govt-backed (tier 3)
         # High sector demand → more bank-backed (tier 2)
         govt_threshold = 0.05 + min(0.10, unemployment_rate * 0.3)  # 5-15%
-        bank_threshold = govt_threshold + 0.15 + min(0.15, demand_signal * 0.2)  # +15-30%
+        def bank_odds(signal: float) -> float:
+            return govt_threshold + 0.15 + min(0.15, signal * 0.2)  # +15-30%
+        bank_threshold = bank_odds(demand_signal)
         # Remainder is bootstrapped
 
         seed_cash = 0.0
@@ -7170,6 +7231,7 @@ class Economy:
         startup_requested = 0.0
         founder = None
         founder_amount = 0.0
+        opening = None
 
         if self.payment_sequence != "legacy":
             # Entry has no settled operating cashflow, so the bank's static
@@ -7193,7 +7255,17 @@ class Economy:
                     # A bank short of cash cannot pay out the whole deposit.
                     money = min(money, household.cash_balance + max(0.0, self.bank.cash_reserves))
                 eligible.append((household, money - reserve))
-            if self._bank_startup_enabled():
+            if self._founders_have_reasons():
+                sizes = {}
+                for trade in TRADES:
+                    asks_bank = tier_roll < bank_odds(self._sector_demand_signal(trade))
+                    sizes[trade] = (30_000.0 if tier_roll < govt_threshold else 20_000.0 if asks_bank else 5_000.0, asks_bank)
+                opening = plan_opening(self, eligible, sizes)
+                if opening is None:
+                    return
+                chosen_category, ceo_id = opening.trade, opening.founder.household_id
+                median_quality = np.median([f.quality_level for f in self.firms if f.good_category == chosen_category] or [5.0])
+            elif self._bank_startup_enabled():
                 if tier_roll < bank_threshold:
                     startup_requested = requested
                 funders = [(household, surplus) for household, surplus in eligible
@@ -7286,7 +7358,7 @@ class Economy:
 
         if chosen_category == "Services":
             initial_inventory_units = 0.0
-            initial_production_capacity_units = 5.0
+            initial_production_capacity_units = float(FIRST_SERVICES_PLACES)
             initial_units_per_worker = CONFIG.firms.services_units_per_worker_range[1]
         else:
             initial_inventory_units = 0.0 if chosen_category in {"Housing", "Healthcare"} else 100.0
@@ -7324,7 +7396,12 @@ class Economy:
             capital_cost_per_unit=CONFIG.firms.capital_cost_per_unit,
         )
         new_firm.set_personality(personality)
-        if self._bank_startup_enabled():
+        if opening is not None:
+            if not fund_opening(self, new_firm, opening, seed_term_ticks):
+                return
+            founder_id = opening.founder.household_id
+            self._next_private_firm_id = new_firm_id + 1
+        elif self._bank_startup_enabled():
             funded = bool(startup_requested and self._fund_private_startup(
                 new_firm, startup_requested, seed_term_ticks))
             if not funded:
@@ -7602,6 +7679,7 @@ class Economy:
         preserved.
         """
         cfg = CONFIG.firms
+        firm.saving_for_space = False
 
         if not bool(getattr(cfg, "long_term_capital_loans_enabled", True)):
             return False
@@ -7716,6 +7794,7 @@ class Economy:
                 "long_term_capital", quoted_gain,
             )
             if funded is None:
+                firm.saving_for_space = firm.owner is not None
                 return False
             borrowed = funded
             loan = None
@@ -7991,7 +8070,9 @@ class Economy:
         """Return employee slots gained by a Services infrastructure upgrade."""
         slots = max(1, int(firm.production_capacity_units))
         personality = (firm.personality or "").lower()
-        if personality == "aggressive":
+        if firm.owner is not None:
+            growth_rate = between(CONFIG.firms.owner_space_growth_range, firm.owner.ambition)
+        elif personality == "aggressive":
             growth_rate = 0.20
         elif personality == "conservative":
             growth_rate = 0.10
@@ -8114,25 +8195,38 @@ class Economy:
         self, firm: FirmAgent, cost: float, annual_rate: float, term_ticks: int,
         subtype: str, slots_added: float,
     ) -> Optional[float]:
-        """Fund a named Services project atomically; return borrowed principal."""
+        """Fund a named Services project atomically; return borrowed principal.
+
+        The shop's own cash goes first. For the big extension, a founder who runs
+        the shop then adds savings they can spare. The bank is asked for the rest.
+        """
         from payment_loans import originate_v2
 
         contribution, borrowed = self._service_expansion_funding_quote(
             firm, cost, annual_rate, term_ticks, slots_added,
         )
+        own_money = withdrawn = 0.0
+        if borrowed > MONEY_EPS and subtype == "long_term_capital":
+            own_money, withdrawn = take_out_savings(self, firm, borrowed)
+            borrowed -= own_money
         if borrowed > MONEY_EPS:
             loan = originate_v2(
                 self, "firm", firm.firm_id, borrowed, annual_rate, term_ticks, subtype,
             )
             if loan is None:
+                keep_savings(self, firm, withdrawn)
                 return None
         else:
             # Do not leave an unfunded floating-point tail in project spending.
             contribution, borrowed = cost, 0.0
+        if own_money > 0.0:
+            put_savings_in_shop(self, firm, own_money)
+            contribution = cost - borrowed
         firm.cash_balance -= contribution
         firm.decision_diagnostics["service_expansion_project_cost"] = cost
         firm.decision_diagnostics["service_expansion_cash_contribution"] = contribution
         firm.decision_diagnostics["service_expansion_borrowed"] = borrowed
+        firm.decision_diagnostics["service_expansion_own_savings"] = own_money
         return borrowed
 
     def _offer_service_infrastructure_loans(self) -> None:
@@ -8164,6 +8258,7 @@ class Economy:
                 not firm._service_space_expansion_supported()
                 or firm.survival_mode
                 or firm.zero_cash_streak > 0
+                or firm.saving_for_space  # ten places for $5,000 beat one or two for $7,000
                 or firm.service_infrastructure_loan_remaining > 1e-6
                 or (self.payment_sequence != "legacy" and firm.payment_wage_arrears > MONEY_EPS)
             ):
@@ -10275,6 +10370,7 @@ class Economy:
         metrics["gov_public_works_affordable_budget_this_tick"] = self.last_tick_gov_public_works_affordable_budget
         metrics["gov_public_works_jobs_authorized"] = float(self.last_tick_gov_public_works_jobs_authorized)
         metrics["gov_post_warmup_stimulus_this_tick"] = self.last_tick_gov_post_warmup_stimulus
+        metrics["gov_public_grocer_pay_this_tick"] = self.last_tick_gov_public_grocer_pay
         metrics["gov_subsidy_spend_this_tick"] = self.last_tick_gov_subsidies
         metrics["gov_subsidy_cap_this_tick"] = self.sector_subsidy_cap_this_tick
         metrics["gov_subsidy_remaining_this_tick"] = self.sector_subsidy_remaining_this_tick
