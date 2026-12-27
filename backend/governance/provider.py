@@ -115,6 +115,7 @@ class _Window:
     remaining: int
     limit: int | None
     ends_at: float
+    reset_known: bool
 
     def required(self, demand):
         return min(demand, self.limit) if self.limit else demand
@@ -173,8 +174,7 @@ class _Account:
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     windows: dict = field(default_factory=dict)
     usage: dict = field(default_factory=dict)
-    cooldown_until: float = 0
-    unknown_until: float = 0
+    cooldowns: dict[tuple[str | None, bool], float] = field(default_factory=dict)
     terminal: str | None = None
     owners: int = 0
     idle_until: float = 0
@@ -185,6 +185,29 @@ class _Account:
                 del self.windows[key]
             elif key[0] in (None, scope):
                 yield key[1], window
+
+    def delay(self, scope, reset_known, until):
+        key = (scope, reset_known)
+        self.cooldowns[key] = max(self.cooldowns.get(key, 0), until)
+
+    def blocking(self, scope, now, demand, windows):
+        ready_at, unknown = now, False
+        for key, until in list(self.cooldowns.items()):
+            if until <= now:
+                del self.cooldowns[key]
+            elif key[0] in (None, scope):
+                if key[1]:
+                    ready_at = max(ready_at, until)
+                else:
+                    unknown = True
+        for name, window in windows:
+            if window.remaining >= window.required(demand[name]):
+                continue
+            if window.reset_known:
+                ready_at = max(ready_at, window.ends_at)
+            else:
+                unknown = True
+        return ready_at - now, unknown
 
 
 _ACCOUNTS: dict[tuple[str, bytes], _Account] = {}
@@ -338,6 +361,7 @@ class HostedProvider:
             ):
                 raise ProviderFailure("invalid")
             output_limit = 2048
+            input_size = input_bytes
             family = self._model.split("/", 1)[-1]
             if (
                 (provider == "openrouter" and re.match(
@@ -348,7 +372,8 @@ class HostedProvider:
             ):
                 output_limit = 8192
             if groq_gpt_oss:
-                if estimate_tokens(system) + estimate_tokens(user) > GROQ_GPT_OSS_INPUT_TOKENS:
+                input_size = estimate_tokens(system) + estimate_tokens(user)
+                if input_size > GROQ_GPT_OSS_INPUT_TOKENS:
                     raise ProviderFailure("request_too_large")
                 output_limit = GROQ_GPT_OSS_OUTPUT_TOKENS
             body = {"model": self._model, "stream": False}
@@ -382,19 +407,16 @@ class HostedProvider:
             failed = True
         if failed or len(request.content) > _REQUEST_BYTES:
             raise ProviderFailure("invalid")
-        return request, input_bytes, output_limit
+        return request, input_size, output_limit
 
-    def _demand(self, account, input_bytes, output_limit):
-        prior_bytes, usage = account.usage.get(self._model, (input_bytes, {}))
+    def _demand(self, account, input_size, output_limit):
+        groq_gpt_oss = uses_groq_gpt_oss(self._provider, self._model)
+        prior_size, usage = account.usage.get(self._model, (input_size, {}))
         prior_input = usage.get("input_tokens")
-        input_tokens = (
-            math.ceil(prior_input * input_bytes / max(1, prior_bytes))
-            if prior_input is not None else math.ceil(input_bytes / 4) + 16
-        )
-        output_tokens = (
-            output_limit if uses_groq_gpt_oss(self._provider, self._model)
-            else usage.get("output_tokens", output_limit)
-        )
+        input_tokens = input_size if groq_gpt_oss else math.ceil(input_size / 4) + 16
+        if prior_input is not None:
+            input_tokens = math.ceil(prior_input * input_size / max(1, prior_size))
+        output_tokens = output_limit if groq_gpt_oss else usage.get("output_tokens", output_limit)
         total = input_tokens + output_tokens
         if self._provider == "openai":
             total = max(input_tokens, output_limit)
@@ -407,7 +429,7 @@ class HostedProvider:
         credential = self._credential
         if credential is None:
             raise ProviderFailure("service")
-        request, input_bytes, output_limit = self._prepare(system, report, correction, credential)
+        request, input_size, output_limit = self._prepare(system, report, correction, credential)
         task = asyncio.current_task()
         self._generating.add(task)
         try:
@@ -418,30 +440,24 @@ class HostedProvider:
                     now = self._monotonic()
                     if account.terminal:
                         raise ProviderFailure(account.terminal)
-                    if account.unknown_until > now:
-                        raise ProviderFailure("rate")
-                    demand = self._demand(account, input_bytes, output_limit)
+                    demand = self._demand(account, input_size, output_limit)
                     windows = list(account.active_windows(self._scope, now))
-                    ready_at = max(
-                        [account.cooldown_until] + [
-                            window.ends_at for name, window in windows
-                            if window.remaining < window.required(demand[name])
-                        ]
-                    )
-                    if ready_at <= now:
+                    delay, unknown = account.blocking(self._scope, now, demand, windows)
+                    if not delay:
+                        if unknown:
+                            raise ProviderFailure("rate")
                         on_dispatch()
                         for name, window in windows:
                             window.remaining = max(0, window.remaining - demand[name])
-                        return await self._dispatch(request, credential, account, input_bytes, output_limit)
-                delay = ready_at - now
+                        return await self._dispatch(request, credential, account, input_size, output_limit)
                 await on_wait(delay)
-                remaining = ready_at - self._monotonic()
+                remaining = now + delay - self._monotonic()
                 if remaining > 0:
                     raise ProviderFailure("rate", retry_after=remaining, quota={"reset_seconds": remaining})
         finally:
             self._generating.discard(task)
 
-    async def _dispatch(self, request, credential, account, input_bytes, output_limit):
+    async def _dispatch(self, request, credential, account, input_size, output_limit):
         response = None
         body = bytearray()
         oversized = False
@@ -471,47 +487,65 @@ class HostedProvider:
         windows, retry_after = _quota_headers(self._provider, response.headers, self._wall_time())
         kind = _failure_kind(response.status_code, reply)
         usage = _reply_usage(self._provider, reply)
-        if usage and kind is None:
-            account.usage[self._model] = (input_bytes, usage)
-        demand = self._demand(account, input_bytes, output_limit)
+        if kind is None and (usage or uses_groq_gpt_oss(self._provider, self._model)):
+            account.usage[self._model] = (input_size, usage)
+        demand = self._demand(account, input_size, output_limit)
         now = self._monotonic()
-        blocking = []
+        no_retry = kind == "rate" and response.headers.get("x-should-retry", "").lower() == "false"
+        scopes = set()
+        reported_delays = []
         for name, (remaining, limit, reset) in windows.items():
-            if remaining is not None:
-                scope = None if name == "account_requests" else self._scope
-                key = (scope, name)
-                previous = account.windows.get(key)
+            scope = None if name == "account_requests" else self._scope
+            key = (scope, name)
+            previous = account.windows.get(key)
+            if previous is not None and previous.ends_at <= now:
+                previous = None
+            if limit is None and previous is not None:
+                limit = previous.limit
+            required = min(demand[name], limit) if limit else demand[name]
+            blocked = remaining is not None and remaining < required
+            reset_only = remaining is None and reset is not None
+            if kind == "rate" and (blocked or (reset_only and (previous is None or previous.remaining < required))):
+                scopes.add(scope)
                 if reset is not None:
-                    account.windows[key] = _Window(remaining, limit, now + reset)
-                elif previous is not None:
-                    previous.remaining = remaining
-                    if limit is not None:
-                        previous.limit = limit
-            elif kind == "rate" and reset is not None:
-                blocking.append(reset)
-        blocking.extend(
-            window.ends_at - now
-            for name, window in account.active_windows(self._scope, now)
-            if window.remaining < window.required(demand[name])
-        )
+                    reported_delays.append(reset)
+                    if remaining is None:
+                        account.delay(scope, True, now + reset)
+            if remaining is not None:
+                if reset is None:
+                    if blocked and kind == "rate" and not no_retry:
+                        reset = retry_after
+                    if previous is not None and previous.reset_known:
+                        reset = max(reset or 0, previous.ends_at - now)
+                ends_at = now + (reset if reset is not None else _UNKNOWN_RATE_SECONDS)
+                account.windows[key] = _Window(remaining, limit, ends_at, reset is not None)
+            elif previous is not None:
+                previous.ends_at = now + reset
+                previous.reset_known = True
 
         if kind == "rate":
-            if retry_after is not None:
-                blocking.append(retry_after)
-            retry_after = max(blocking, default=None)
-            if response.headers.get("x-should-retry", "").lower() == "false":
-                retry_after = None
-                blocking.clear()
-            if retry_after is None:
-                account.unknown_until = now + _UNKNOWN_RATE_SECONDS
-            else:
-                account.cooldown_until = max(account.cooldown_until, now + retry_after)
+            # Only this response can identify the scope of its refusal. Cached
+            # counts may have been depleted by the just-dispatched request.
+            scope = self._scope if scopes == {self._scope} else None
+            if no_retry or (not scopes and retry_after is None):
+                account.delay(scope, False, now + _UNKNOWN_RATE_SECONDS)
+            elif retry_after is not None:
+                account.delay(scope, True, now + retry_after)
+                reported_delays.append(retry_after)
+
+        active = list(account.active_windows(self._scope, now))
+        delay, _ = account.blocking(self._scope, now, demand, active)
+        effective_reset = max(reported_delays, default=None)
+        if delay:
+            effective_reset = max(effective_reset or 0, delay)
+        if no_retry:
+            effective_reset = None
         if kind in ("auth", "quota"):
             account.terminal = kind
-        quota = _public_quota(windows, max(blocking, default=None))
+        quota = _public_quota(windows, effective_reset)
         if kind:
             raise ProviderFailure(
-                kind, retry_after=retry_after if kind == "rate" else None, quota=quota, attempted=True, usage=usage
+                kind, retry_after=effective_reset if kind == "rate" else None, quota=quota, attempted=True, usage=usage
             )
         if failed:
             raise ProviderFailure("service", quota=quota, attempted=True)
@@ -550,7 +584,7 @@ class HostedProvider:
                     account.terminal = None
                 now = self._monotonic()
                 last_reset = max(
-                    account.cooldown_until, account.unknown_until,
+                    max(account.cooldowns.values(), default=0),
                     max((window.ends_at for window in account.windows.values()), default=0),
                 )
                 keep_seconds = max(0, last_reset - now)

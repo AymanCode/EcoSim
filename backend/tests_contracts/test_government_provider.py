@@ -1,4 +1,5 @@
 import asyncio
+from contextlib import AsyncExitStack
 from datetime import datetime, timezone
 from email.utils import format_datetime
 import json
@@ -8,6 +9,7 @@ import httpx
 import pytest
 
 from governance.provider import HostedProvider, ProviderFailure, validate_connection
+from governance.request_budget import estimate_tokens
 
 
 class Clock:
@@ -120,19 +122,23 @@ async def test_exact_wire_requests_and_public_reply(provider, model, served, url
         await host.aclose()
 
 
+@pytest.mark.parametrize("model", ["openai/gpt-oss-20b", "openai/gpt-oss-120b"])
 @pytest.mark.asyncio
-async def test_groq_gpt_oss_rejects_oversized_prompt_before_dispatch():
+async def test_groq_gpt_oss_rejects_oversized_prompt_before_dispatch(model):
     def unexpected(*_):
         pytest.fail("Oversized prompt reached dispatch")
 
     host = HostedProvider(
-        "groq", "openai/gpt-oss-120b", credential(), transport=httpx.MockTransport(unexpected),
+        "groq", model, credential(), transport=httpx.MockTransport(unexpected),
     )
     try:
         with pytest.raises(ProviderFailure) as refusal:
             await generate(host, report={"objective": "word " * 6500}, on_dispatch=unexpected)
         assert refusal.value.kind == "request_too_large"
         assert not refusal.value.attempted
+        with pytest.raises(ProviderFailure) as refusal:
+            await generate(host, report={"objective": "漢" * 1900}, correction="返" * 110, on_dispatch=unexpected)
+        assert (refusal.value.kind, refusal.value.attempted) == ("request_too_large", False)
     finally:
         await host.aclose()
 
@@ -479,6 +485,244 @@ async def test_separate_anthropic_input_and_output_windows_and_model_scope():
     finally:
         await host.aclose()
         await peer.aclose()
+
+
+@pytest.mark.parametrize("identified,no_retry,known", [
+    (True, False, True), (True, True, True), (False, False, True), (True, False, False),
+])
+@pytest.mark.asyncio
+async def test_anthropic_429_paces_only_the_identified_scope(identified, no_retry, known):
+    clock = Clock()
+    key = credential()
+    model = "claude-haiku-4-5"
+    calls = []
+
+    def transport(request):
+        requested = json.loads(request.content)["model"]
+        calls.append((requested, clock.now))
+        if len(calls) == 1:
+            headers = {"retry-after": "25"} if known else {}
+            if identified:
+                headers.update({
+                    "anthropic-ratelimit-requests-remaining": "0",
+                    "anthropic-ratelimit-input-tokens-remaining": "1",
+                    "anthropic-ratelimit-output-tokens-remaining": "3000",
+                    "anthropic-ratelimit-output-tokens-reset": "180s",
+                })
+                if known:
+                    headers.update({
+                        "anthropic-ratelimit-requests-reset": "20s",
+                        "anthropic-ratelimit-input-tokens-reset": "40s",
+                    })
+            if no_retry:
+                headers["x-should-retry"] = "false"
+            return httpx.Response(429, headers=headers)
+        return httpx.Response(200, json={"model": requested, "content": [{"type": "text", "text": "{}"}]})
+
+    options = {"transport": httpx.MockTransport(transport), "monotonic": clock.monotonic}
+    async with AsyncExitStack() as cleanup:
+        host = HostedProvider("anthropic", model, key, **options)
+        cleanup.push_async_callback(host.aclose)
+        with pytest.raises(ProviderFailure) as refusal:
+            await generate(host)
+        delay = 40 if identified else 25
+        assert refusal.value.attempted and refusal.value.kind == "rate"
+        assert refusal.value.retry_after == (None if no_retry or not known else delay)
+        assert refusal.value.quota.get("reset_seconds") == refusal.value.retry_after
+        await host.aclose()
+
+        alias = "claude-haiku-4-5-20251001"
+        sonnet = "claude-sonnet-4-6"
+        same = HostedProvider("anthropic", alias, key, **options)
+        peer = HostedProvider("anthropic", sonnet, key, **options)
+        other = HostedProvider("anthropic", model, credential(), **options)
+        for provider in (same, peer, other):
+            cleanup.push_async_callback(provider.aclose)
+        await generate(other)
+        if identified:
+            await generate(peer)
+            if no_retry or not known:
+                with pytest.raises(ProviderFailure) as blocked:
+                    await generate(same, on_wait=clock.wait if known else no_wait)
+                assert (blocked.value.retry_after, blocked.value.attempted, clock.now) == (
+                    None, False, delay if known else 0,
+                )
+                clock.now = 600
+            await generate(same, on_wait=clock.wait)
+            assert calls == [(model, 0), (model, 0), (sonnet, 0), (alias, clock.now)]
+            assert clock.now == (600 if no_retry or not known else delay)
+        else:
+            await generate(peer, on_wait=clock.wait)
+            await generate(same)
+            assert calls == [(model, 0), (model, 0), (sonnet, delay), (alias, delay)]
+
+
+@pytest.mark.parametrize("remaining", [0, 2200])
+@pytest.mark.asyncio
+async def test_unknown_token_reset_survives_reopen_and_only_blocks_requests_that_do_not_fit(remaining):
+    clock = Clock()
+    key = credential()
+    model = "gpt-4o-mini"
+    calls = []
+
+    def transport(request):
+        calls.append(clock.now)
+        headers = {"x-ratelimit-remaining-tokens": str(remaining)} if len(calls) == 1 else {}
+        return reply(model, headers=headers, usage={})
+
+    options = {"transport": httpx.MockTransport(transport), "monotonic": clock.monotonic}
+
+    def unexpected_dispatch():
+        pytest.fail("Blocked request spent an attempt")
+
+    async with AsyncExitStack() as cleanup:
+        host = HostedProvider("openai", model, key, **options)
+        cleanup.push_async_callback(host.aclose)
+        assert (await generate(host))["quota"] == {"tokens_remaining": remaining}
+        await host.aclose()
+
+        peer = HostedProvider("openai", model, key, **options)
+        cleanup.push_async_callback(peer.aclose)
+        for instant in (0, 599):
+            clock.now = instant
+            with pytest.raises(ProviderFailure) as refusal:
+                await generate(peer, report={"text": "a" * 12_000}, on_dispatch=unexpected_dispatch)
+            error = refusal.value
+            assert (error.kind, error.retry_after, error.attempted, error.quota) == ("rate", None, False, {})
+        if remaining:
+            await generate(peer)
+            with pytest.raises(ProviderFailure) as refusal:
+                await generate(peer, on_dispatch=unexpected_dispatch)
+            assert not refusal.value.attempted and refusal.value.retry_after is None
+        clock.now = 600
+        await generate(peer)
+        assert calls == ([0, 599, 600] if remaining else [0, 600])
+
+
+@pytest.mark.asyncio
+async def test_new_remaining_counts_keep_the_prior_reset_when_the_header_is_omitted():
+    clock = Clock()
+    model = "gpt-4o"
+    calls = []
+    updates = [
+        {"x-ratelimit-remaining-requests": "1", "x-ratelimit-reset-requests": "30s"},
+        {"x-ratelimit-remaining-requests": "2"},
+        {"x-ratelimit-remaining-requests": "0"},
+        {},
+    ]
+
+    def transport(request):
+        calls.append(clock.now)
+        return reply(model, headers=updates.pop(0))
+
+    host = HostedProvider(
+        "openai", model, credential(), transport=httpx.MockTransport(transport), monotonic=clock.monotonic,
+    )
+    try:
+        await generate(host)
+        clock.now = 5
+        assert (await generate(host))["quota"] == {"requests_remaining": 2}
+        clock.now = 10
+        assert (await generate(host))["quota"] == {"requests_remaining": 0, "reset_seconds": 20}
+        await generate(host, on_wait=clock.wait)
+        assert calls == [0, 5, 10, 30]
+    finally:
+        await host.aclose()
+
+
+@pytest.mark.parametrize("status,model_reset", [(200, None), (429, None), (429, 120)])
+@pytest.mark.asyncio
+async def test_account_and_model_reset_precedence(status, model_reset):
+    clock = Clock()
+    key = credential()
+    model = "meta/llama:free"
+    peer_model = "meta/another:free"
+    calls = []
+
+    def transport(request):
+        requested = json.loads(request.content)["model"]
+        calls.append((requested, clock.now))
+        if len(calls) == 1:
+            headers = {
+                "x-ratelimit-remaining": "0",
+                "x-ratelimit-reset": str(Clock.epoch + 90),
+                "x-ratelimit-remaining-requests": "0",
+            }
+            if model_reset is not None:
+                headers["x-ratelimit-reset-requests"] = f"{model_reset}s"
+            if status == 429:
+                return httpx.Response(status, headers=headers)
+            return reply(model, headers=headers)
+        return reply(requested)
+
+    options = {"transport": httpx.MockTransport(transport), "monotonic": clock.monotonic, "wall_time": clock.wall_time}
+    too_long = RuntimeError("review only allows 60 seconds")
+
+    delays = []
+
+    async def handoff(delay):
+        delays.append(delay)
+        raise too_long
+
+    async with AsyncExitStack() as cleanup:
+        host = HostedProvider("openrouter", model, key, **options)
+        peer = HostedProvider("openrouter", peer_model, key, **options)
+        for provider in (host, peer):
+            cleanup.push_async_callback(provider.aclose)
+        if status == 429:
+            with pytest.raises(ProviderFailure) as refusal:
+                await generate(host)
+            assert refusal.value.retry_after == (model_reset or 90) and refusal.value.attempted
+        else:
+            assert (await generate(host))["quota"]["reset_seconds"] == 90
+        for provider in (host, peer):
+            with pytest.raises(RuntimeError) as refusal:
+                await generate(provider, on_wait=handoff)
+            assert refusal.value is too_long
+        assert delays == [model_reset or 90, 90]
+        assert calls == [(model, 0)]
+        clock.now = 90
+        await generate(peer)
+        assert calls == [(model, 0), (peer_model, 90)]
+        if model_reset is None:
+            with pytest.raises(ProviderFailure) as refusal:
+                await generate(host)
+            assert refusal.value.retry_after is None and not refusal.value.attempted
+        else:
+            await generate(host, on_wait=clock.wait)
+            assert calls == [(model, 0), (peer_model, 90), (model, 120)]
+
+
+@pytest.mark.parametrize("model", ["openai/gpt-oss-20b", "openai/gpt-oss-120b"])
+@pytest.mark.asyncio
+async def test_groq_without_usage_paces_cjk_and_correction_with_the_preflight_estimate(model):
+    clock = Clock()
+    calls = []
+    report = {"objective": "漢" * 1400}
+    correction = "返" * 30
+    user = json.dumps(report, ensure_ascii=False, separators=(",", ":"))
+    required = estimate_tokens("System instructions") + estimate_tokens(f"{user}\n\n{correction}") + 1536
+
+    def transport(request):
+        calls.append(clock.now)
+        headers = {
+            "x-ratelimit-remaining-tokens": str(required - 1 if len(calls) == 1 else required),
+            "x-ratelimit-reset-tokens": "20s",
+        } if len(calls) <= 2 else {}
+        return reply(model, headers=headers, usage={})
+
+    host = HostedProvider(
+        "groq", model, credential(), transport=httpx.MockTransport(transport), monotonic=clock.monotonic,
+    )
+    try:
+        first = await generate(host)
+        assert first["usage"] == {}
+        assert first["quota"] == {"tokens_remaining": required - 1}
+        await generate(host, report=report, correction=correction, on_wait=clock.wait)
+        await generate(host, report=report, correction=correction)
+        assert calls == [0, 20, 20]
+    finally:
+        await host.aclose()
 
 
 @pytest.mark.asyncio
