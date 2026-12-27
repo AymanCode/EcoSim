@@ -33,6 +33,8 @@ Two paired towns (seeds 42 and 43, 1,000 households, 520 weeks):
 
 Shops grow sooner, so far fewer people are out of work in years 2 to 5. After that more are, and the least skilled lose most. By years 9 and 10 private shops sell a little more than before with 66 fewer staff, because owners who lose money no longer keep idle people or pay for quality that cannot improve. Services also cost more by then and more of the money ends up with the ten richest households. Except for the ten-year average, both towns moved the same way on every line, but two seeds are few.
 
+Of the 29 shops that closed in the two new towns, 22 had been there since the start. The other seven were among the 29 opened later, all in Services. Five of those closed in their 53rd week, the first in which an owner may, so people still expect too much from a small Services shop when they open one.
+
 I also ran a town of 300 households and closed every private grocer. Before, everyone went hungry for good. Now the public grocer grows from 2 workers to about 215 in 17 weeks. Most households go short in the week the last shop closes, up to 161 in the weeks after, and none from the tenth week on.
 
 With all five settings off, and on `income_late` and `legacy`, runs match the previous behavior exactly. See [Firms](docs/SIMULATION.md#firms).
