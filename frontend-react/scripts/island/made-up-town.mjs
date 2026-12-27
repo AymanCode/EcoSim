@@ -228,7 +228,7 @@ export class MadeUpTown {
 
   setupComplete() {
     const message = { type: 'SETUP_COMPLETE', config: this.setup, trackedProfiles: this.profiles(this.tracked) }
-    if (this.every) message.people = { every: this.every, ids: Array.from({ length: this.n }, (_, i) => i), ages: Array.from(this.age) }
+    if (this.every) message.people = { every: this.every, ids: Array.from({ length: this.n }, (_, i) => i), ages: Array.from(this.age), setupWeeks: 10 }
     return message
   }
 

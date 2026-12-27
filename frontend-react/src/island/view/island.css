@@ -448,6 +448,33 @@
   border-radius: 2px;
   background: #8fb0b3;
 }
+/* The weeks a town spends setting up: a lane under the line. A recording leaves them out, so its line starts after them. */
+.island .trk .early {
+  position: absolute;
+  top: 11px;
+  left: 0;
+  height: 14px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--acc) 34%, transparent);
+}
+.island .trk .early[data-gone] {
+  top: 13px;
+  height: 10px;
+  border-right: 2px solid var(--soft);
+  border-radius: 0;
+  background: repeating-linear-gradient(115deg, var(--soft) 0 1.5px, transparent 1.5px 5px);
+  cursor: not-allowed;
+}
+.island .trk .lead-in {
+  position: absolute;
+  top: 27px;
+  font-size: 15px;
+  line-height: 20px;
+  background: var(--dock);
+  color: var(--ink);
+  white-space: nowrap;
+  pointer-events: none;
+}
 .island .trk span {
   transition: opacity 0.15s;
 }
