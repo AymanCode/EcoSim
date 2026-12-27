@@ -20,17 +20,22 @@ export default function ReviewEstimate({ towns, years, onYears, onRemove }) {
       {estimate.groups.map(group => (
         <div key={group.provider}>
           <p><strong>{PROVIDERS[group.provider]?.name ?? 'Provider to choose'}</strong> · {group.scheduled} scheduled · up to {group.scheduled * 2} attempts</p>
-          <ul>{group.towns.map(town => <li key={town.label}>{town.label} · {town.model || 'model to choose'} · {town.reviews} reviews</li>)}</ul>
+          <ul>{group.towns.map(town => <li key={town.label}>{town.label} · {town.model || 'model to choose'} · {town.reviews} reviews · {town.wait || 0}s maximum quota wait</li>)}</ul>
           {group.provider && <label className="nx-gov-field">Estimated calls left on {PROVIDERS[group.provider].name}
             <input type="number" min={0} step={1} placeholder="Unknown" value={allowances[group.provider] ?? ''}
               onChange={event => setAllowances(current => ({ ...current, [group.provider]: event.target.value }))} />
           </label>}
         </div>
       ))}
-      <p>Each review can call the model twice. Fixed towns use no AI calls.</p>
+      <p>Each review can use one retry. Fixed towns use no AI calls. The provider may also limit tokens.</p>
+      {estimate.groups.some(group => {
+        const left = allowances[group.provider]
+        return left !== '' && left != null && group.scheduled <= Number(left) && group.scheduled * 2 > Number(left)
+      }) && <p role="status">Scheduled calls fit, but retries could use up the remaining allowance.</p>}
       {exceeds(estimate) && (
         <div>
-          <p role="status">The schedule exceeds your estimated allowance. Try a smaller comparison.</p>
+          <p role="status">The schedule exceeds your estimated allowance. {lower || (towns.length > 2 && !exceeds(two))
+            ? 'Try a smaller comparison.' : 'Switch an AI town to fixed rules to reduce calls.'}</p>
           <div className="nx-gov-actions">
             {lower != null && <button type="button" onClick={() => onYears(lower)}>
               Use {lower} {lower === 1 ? 'year' : 'years'} · {reviewEstimate(towns, lower).scheduled} reviews

@@ -278,7 +278,7 @@ function upsert(items, value, key) {
 function ingestGovernment(arm, message) {
   if (message.type === 'GOVERNMENT_STATUS' && isNumber(message.week)) {
     const { week, status, calls, attempts, wait_seconds, remaining_seconds, quota, usage, message: detail } = message
-    arm.governmentStatus = { week, status, calls, attempts, wait_seconds, remaining_seconds, quota, usage, message: detail, receivedAt: Date.now() }
+    arm.governmentStatus = { week, status, calls, attempts, wait_seconds, remaining_seconds, quota, usage, message: detail, receivedAt: performance.now() }
     if (status === 'handoff') arm.governmentHandoff ??= week
   } else if (message.type === 'GOVERNMENT_REVIEW' && isNumber(message.review?.week)) {
     const review = message.review

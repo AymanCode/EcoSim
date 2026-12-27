@@ -977,7 +977,7 @@ export const COPY = {
       },
       ai: {
         title: 'Test an AI mayor',
-        blurb: 'Let a language model run the town hall and compare its results with a town where nothing changes.',
+        blurb: 'Give a town a goal. Compare its decisions with fixed rules or another government.',
       },
       play: {
         title: 'Free play',
@@ -997,7 +997,7 @@ export const COPY = {
     remove: 'Remove',
     removeTown: label => `Remove ${label}`,
     addTown: 'Add a town',
-    addTownNote: 'up to 4. Each town gets an equal share of 10,000 households.',
+    addTownNote: 'Up to four towns. Each new town starts with Town A’s rules.',
     editorTitle: label => `${label}'s rules`,
     done: 'Done',
     households: 'Households per town',

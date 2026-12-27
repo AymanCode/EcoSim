@@ -103,7 +103,7 @@ export function reviewEstimate(towns, years) {
     const reviews = scheduledReviews(years * 52)
     scheduled += reviews
     group.scheduled += reviews
-    group.towns.push({ label: town.label, model: town.government.model, reviews })
+    group.towns.push({ label: town.label, model: town.government.model, reviews, wait: town.government.wait_seconds })
     groups.set(provider, group)
   }
   return { scheduled, attempts: scheduled * 2, groups: [...groups.values()] }

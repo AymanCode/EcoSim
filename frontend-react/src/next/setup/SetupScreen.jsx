@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { COPY, DEFAULT_POLICY, NO_CHANGES, QUESTIONS, TOWN_COLORS, capitalise, describePolicy, leverName, leverValuePhrase } from '../catalog.js'
-import { HOUSEHOLD_STEP, TOWN_LABELS, YEARS, estimatePhrase, estimateSeconds, householdCap, policyChanges } from '../live/plan.js'
+import { HOUSEHOLD_STEP, TOWN_LABELS, YEARS, estimatePhrase, estimateSeconds, householdCap, policyChanges, samePolicyValue } from '../live/plan.js'
 import { policyProblems, resolveStartingRules, startingRuleProblems } from '../policyRules.js'
 import GovernmentEditor from '../government/GovernmentEditor.jsx'
 import ReviewEstimate from '../government/ReviewEstimate.jsx'
@@ -61,7 +61,7 @@ function ModeCard({ uid, mode, pressed, onPick }) {
       aria-describedby={ids.blurb}
       onClick={onPick}
     >
-      <span className="nx-pick" aria-hidden="true" />
+      {mode !== 'ai' && <span className="nx-pick" aria-hidden="true" />}
       <span className={`nx-mode-ic is-${mode}`} aria-hidden="true">
         <svg viewBox="0 0 24 24" focusable="false">{MODE_ICONS[mode]}</svg>
       </span>
@@ -150,7 +150,17 @@ export default function SetupScreen({ setup, onStart, onWatchExample, problem = 
   const accounts = sharedAccounts ?? localAccounts
   const [governmentEditor, setGovernmentEditor] = useState(null)
   const [selectedTown, setSelectedTown] = useState(1)
+  const townList = useRef(null)
+  const revealTown = useRef(false)
+  useEffect(() => {
+    if (governmentEditor != null || !revealTown.current) return
+    revealTown.current = false
+    const row = townList.current?.children[selectedTown]
+    row?.querySelector('button')?.focus({ preventScroll: true })
+    row?.scrollIntoView?.({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' })
+  }, [governmentEditor, selectedTown])
   const compare = mode === 'compare'
+  const aiTowns = towns.filter(town => town.government).length
   const cap = householdCap(towns.length)
   const issues = towns.map(town => {
     const government = town.government
@@ -257,7 +267,7 @@ export default function SetupScreen({ setup, onStart, onWatchExample, problem = 
 
       <section className="nx-step" aria-labelledby={ids.towns}>
         <StepHead id={ids.towns} number={steps.towns} title={compare ? COPY.setup.steps.towns : COPY.setup.steps.town} />
-        <ul className="nx-towns">
+        <ul className="nx-towns" ref={townList}>
           {towns.map((town, i) => {
             const editingThis = editing === i
             const needsFix = broken.includes(town.label)
@@ -269,7 +279,8 @@ export default function SetupScreen({ setup, onStart, onWatchExample, problem = 
                     {town.label}
                     {needsFix && <span className="nx-fixtag">{COPY.setup.needsFix}</span>}
                   </div>
-                  <div className="nx-tw-r">{rulesSentence(town.policy, mode)}</div>
+                  {compare && <div className="nx-gov-mode">{town.government ? 'AI government' : 'Fixed rules'}</div>}
+                  <div className="nx-tw-r">{rulesSentence(town.policy, town.government ? 'play' : mode)}</div>
                   {town.government?.profile.objective && <p className="nx-gov-objective">{town.government.profile.objective}</p>}
                 </div>
                 <div className="nx-tw-act">
@@ -297,6 +308,10 @@ export default function SetupScreen({ setup, onStart, onWatchExample, problem = 
                   >
                     {COPY.setup.changeRules}
                   </button>
+                  {aiTowns > 0 && i > 0 && !samePolicyValue(policyChanges(town.policy), policyChanges(towns[0].policy)) && (
+                    <button type="button" className="nx-more" aria-label={`Give ${town.label} Town A’s starting rules`}
+                      onClick={() => actions.setTownPolicy(i, structuredClone(towns[0].policy))}>Match Town A’s rules</button>
+                  )}
                   {compare && i > 0 && <button type="button" className="nx-more" aria-label={`Move ${town.label} earlier`} onClick={() => { actions.moveTown(i, i - 1); setSelectedTown(i - 1) }}>Move earlier</button>}
                   {compare && i >= 2 && (
                     <button
@@ -426,9 +441,10 @@ export default function SetupScreen({ setup, onStart, onWatchExample, problem = 
           </button>
           <p className="nx-est">
             <span>{COPY.setup.estimate({ towns: towns.length, households, years })}</span>{' '}
-            <b>{estimate}</b>
+            {aiTowns > 0 && 'Simulation time only. '}<b>{estimate}</b>
             <br />
-            {COPY.setup.anyTime}
+            {compare ? 'You can pause or stop. Starting rules are locked during a comparison.' : COPY.setup.anyTime}
+            {aiTowns > 0 && ' Model calls and quota waits take extra time.'}
           </p>
         </div>
         {broken.length > 0 && <div className="nx-fix" role="status"><p>{COPY.setup.fixFirst(broken)}</p>
@@ -442,7 +458,7 @@ export default function SetupScreen({ setup, onStart, onWatchExample, problem = 
           onCopy={(destination, profile, copyConnection) => actions.setGovernment(destination, {
             ...(copyConnection ? towns[governmentEditor].government : towns[destination].government ?? newGovernment()), profile,
           })}
-          onClose={() => setGovernmentEditor(null)} />
+          onClose={showTown => { revealTown.current = Boolean(showTown); setGovernmentEditor(null) }} />
       )}
     </main>
   )

@@ -194,6 +194,7 @@ export default function GovernmentEditor({ town, index, towns, years, onChange, 
   const [pane, setPane] = useState('goal')
   const [library, setLibrary] = useState(() => temporaryLibrary ?? readLibrary())
   const typesRef = useRef(null)
+  const showTown = useRef(false)
   const [message, setMessage] = useState('')
   const [name, setName] = useState('')
   const goalId = useId()
@@ -226,7 +227,7 @@ export default function GovernmentEditor({ town, index, towns, years, onChange, 
   const defaultName = Array.from(profile.objective.trim().replace(/\s+/g, ' ')).slice(0, 80).join('')
   const saveType = () => update({ version: 1, name: name.trim() || defaultName, profile })
   return (
-    <GovernmentDialog label={`Government of ${town.label}`} onClose={onClose}>
+    <GovernmentDialog label={`Government of ${town.label}`} onClose={() => onClose(showTown.current)}>
       {close => (
         <>
           <nav className="nx-gov-bar" aria-label="Government editor">
@@ -234,7 +235,7 @@ export default function GovernmentEditor({ town, index, towns, years, onChange, 
             <span style={{ '--town-color': town.color }}>{town.label}</span>
             <button type="button" aria-pressed={pane === 'goal'} onClick={() => setPane('goal')}>Goal</button>
             <button type="button" aria-pressed={pane === 'library'} onClick={() => setPane('library')}>Saved</button>
-            <button type="button" onClick={close}>Compare</button>
+            <button type="button" onClick={() => { showTown.current = true; close() }}>Compare</button>
           </nav>
           {pane === 'library' ? (
             <Library types={library.types} update={update} applyType={applyType} secrets={secrets} report={setMessage} />
@@ -264,7 +265,7 @@ export default function GovernmentEditor({ town, index, towns, years, onChange, 
                   <div className="nx-gov-strip"><span><strong>{scheduledReviews(years * 52)}</strong> reviews in {years} {years === 1 ? 'year' : 'years'}</span><span>First in <strong>week 15</strong></span></div>
                   <div className="nx-gov-actions">
                     <button type="button" disabled={!profile.objective.trim()} onClick={saveType}><Save size={16} aria-hidden="true" />Save type</button>
-                    <button type="button" className="nx-gov-primary" disabled={!profile.objective.trim()} onClick={close}>Use for {town.label} ›</button>
+                    <button type="button" className="nx-gov-primary" disabled={!profile.objective.trim()} onClick={() => { showTown.current = true; close() }}>Use for {town.label} ›</button>
                   </div>
                 </section>
                 <section className="nx-gov-tools">

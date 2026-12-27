@@ -1,11 +1,11 @@
-import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react'
 
 const reduceMotion = () => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
 export default function GovernmentDialog({ label, onClose, children }) {
   const dialog = useRef(null)
   const [leaving, setLeaving] = useState(false)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const node = dialog.current
     const before = document.activeElement
     if (typeof node.showModal === 'function') node.showModal()
@@ -20,8 +20,17 @@ export default function GovernmentDialog({ label, onClose, children }) {
   const closed = useEffectEvent(onClose)
   useEffect(() => {
     if (!leaving) return undefined
-    const timer = setTimeout(closed, 190)
-    return () => clearTimeout(timer)
+    const node = dialog.current
+    const finish = event => {
+      if (event.target === node && event.animationName === 'nx-gov-out') closed()
+    }
+    node.addEventListener('animationend', finish)
+    // Fallback when animations are disabled while a sheet is closing.
+    const timer = setTimeout(closed, 350)
+    return () => {
+      clearTimeout(timer)
+      node.removeEventListener('animationend', finish)
+    }
   }, [leaving])
   const close = () => {
     if (reduceMotion()) onClose()
