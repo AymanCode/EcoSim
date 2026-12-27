@@ -592,7 +592,7 @@ describe('what came of the town hall hiring people', () => {
   it('names the person first, then three amounts with their own dates', async () => {
     await play(24, { rule: [[10, ON]] })
     openChange()
-    expect(came().querySelector('.team strong').textContent).toBe('1 person hired')
+    expect(came().querySelector('.team strong').textContent).toBe('1 person works there')
     expect(came().querySelector('.team u').textContent).toBe(town.hh[N - 1].name)
     expect(came().querySelector('.team time').textContent).toBe('year 1, week 24')
     expect(amounts()).toEqual([
@@ -625,7 +625,7 @@ describe('what came of the town hall hiring people', () => {
   it('opens the staff chart of a larger crew and comes back', async () => {
     await play(24, { rule: [[10, ON]], people: works(3) })
     openChange()
-    expect(came().querySelector('strong').textContent).toBe('3 people hired')
+    expect(came().querySelector('strong').textContent).toBe('3 people work there')
     came().querySelector('button').click()
     expect(card().querySelector('h2').textContent).toContain(town.firms.find((f) => f.k === 'PublicWorks').n)
     expect(X.kit.sel.staff).toBe(true)
@@ -637,7 +637,7 @@ describe('what came of the town hall hiring people', () => {
     openChange()
     at(9)
     expect(came()?.textContent ?? '').toBe('')
-    expect(text()).not.toMatch(/\$200,000|person hired/)
+    expect(text()).not.toMatch(/\$200,000|person works there/)
     at(10)
     expect(amounts()).toEqual([['$200,000', 'moved to the crew', 'year 1, week 10'], ['$54', 'paid in wages', 'week 10'], ['$199,946', 'still with the crew', 'year 1, week 10']])
     at(24)
@@ -666,7 +666,7 @@ describe('what came of the town hall hiring people', () => {
   it('leaves out what an older server never sent', async () => {
     await play(24, { rule: [[10, ON]], frames: (tick) => ({ ...hired(tick), curated: {} }) })
     openChange()
-    expect(came().querySelector('strong').textContent).toBe('1 person hired')
+    expect(came().querySelector('strong').textContent).toBe('1 person works there')
     expect(amounts()).toEqual([])
     expect(came().textContent).not.toContain('$')
   })
@@ -690,6 +690,21 @@ describe('what came of the town hall hiring people', () => {
     row.click()
     expect(amounts()).toHaveLength(3)
     expect(document.activeElement).toBe(came().querySelector('button'))
+  })
+  it('leads nowhere from the list of rules until a town that began with the rule has a crew', async () => {
+    Object.assign(town.pt[0][1], ON)
+    await play(28, { rule: [[0, ON], [14, { wage_tax_rate: 0.3 }]], frames: (tick) => hired(tick, 20), people: works(1, 20) })
+    openChange()
+    const row = () => [...card().querySelectorAll('.rules > div')].find((n) => n.textContent.startsWith('Town hall hires people'))
+    at(18)
+    expect(row().textContent).toContain('No one yet')
+    expect(row().querySelector('button')).toBeNull()
+    at(28)
+    expect(row().textContent).toContain('1 person')
+    row().querySelector('button').click()
+    expect(X.kit.sel.staff).toBe(true)
+    card().querySelector('.shead .b').click()
+    expect(document.activeElement).toBe(row().querySelector('button'))
   })
   it('writes the name of a person as text', async () => {
     await play(24, { rule: [[10, ON]] })

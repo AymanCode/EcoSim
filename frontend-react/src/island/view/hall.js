@@ -742,12 +742,18 @@ const build = (panelOnly) => {
       if (!out) put_(place, `<h3>Rules now</h3>${rules(id, 11)}`)
     }
   }
+  // The decision behind a rule that hires. A town that began with the rule has none, only the crew once there is one.
+  function behindHiring(id) {
+    const d = known(id).findLast((z) => z.t <= clock.t && hiringOf(z))
+    return { d, crew: d ? null : staffAt(T(id), Math.min(Math.floor(clock.t), T(id).live)).crew }
+  }
   const rules = (id, most = 5) =>
     `<div class="rules">${rulesOf(id, most, clock.t)
       .map(
         (r) => {
-          const hires = r.k === 'public_works' && r.f[0] > 0
-          return `<div>${hires ? `<button type="button" data-hiring data-back="rule">${r.n}</button>` : r.n}<span>${Array.from({ length: r.f[1] }, (_, i) => `<i class="${i < r.f[0] ? 'on' : ''}"></i>`).join('')}</span><em>${(hires && headcount(id, clock.t)) || r.f[2]}</em></div>`
+          const hires = r.k === 'public_works' && r.f[0] > 0,
+            from = hires && behindHiring(id)
+          return `<div>${from.d || from.crew ? `<button type="button" data-hiring data-back="rule">${r.n}</button>` : r.n}<span>${Array.from({ length: r.f[1] }, (_, i) => `<i class="${i < r.f[0] ? 'on' : ''}"></i>`).join('')}</span><em>${(hires && headcount(id, clock.t)) || r.f[2]}</em></div>`
         },
       )
       .join('')}</div>`
@@ -756,11 +762,9 @@ const build = (panelOnly) => {
     sel.from = { pick: list ? null : seen, list, road }
     dig(z, source)
   }
-  // A rule that hires leads to the decision behind it. A town that began with it has none, so there the crew opens.
   function toHiring(id, source) {
-    const d = known(id).findLast((z) => z.t <= clock.t && hiringOf(z))
+    const { d, crew } = behindHiring(id)
     if (!d) {
-      const crew = staffAt(T(id), Math.min(Math.floor(clock.t), T(id).live)).crew
       if (crew) leave({ f: crew, id, staff: true }, source)
       return
     }
