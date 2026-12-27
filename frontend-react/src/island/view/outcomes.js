@@ -171,9 +171,13 @@ function hiringHtml(id, facts) {
     : staff && !told
       ? `<div class="${team}">${inside}</div>`
       : ''
+  // Rounded one by one, wages and cash could add up to a dollar more than what was moved.
+  const moved = transfers.reduce((all, { amount }) => all + Math.round(amount), 0)
+  const whole = moved && paid && left && Math.abs(moved - paid.amount - left.amount) < 1
+  const wages = whole ? moved - Math.round(left.amount) : paid?.amount
   return top + sums([
     ...transfers.map(({ t, amount }) => [amount, 'moved to the crew', when(t)]),
-    ...(on && paid ? [[paid.amount, 'paid in wages', spell(paid.from, paid.to)]] : []),
+    ...(on && paid ? [[wages, 'paid in wages', spell(paid.from, paid.to)]] : []),
     ...(left ? [[left.amount, 'still with the crew', when(left.t)]] : []),
   ])
 }
