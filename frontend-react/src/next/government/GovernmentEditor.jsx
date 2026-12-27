@@ -87,7 +87,7 @@ function Connection({ town, government, onChange, accounts }) {
 
   const link = () => {
     const value = keyField.current.value.trim()
-    if (!value || value.length > 4096) {
+    if (!/^[!-~]{1,4096}$/.test(value)) {
       setIssue('Enter an API key for the selected provider.')
       return
     }

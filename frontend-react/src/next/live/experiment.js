@@ -67,6 +67,7 @@ export function createExperiment({ plan, url, experimentId, owner, WebSocketImpl
   // did not fail to reach it.
   const reached = () => hasSession.some(Boolean)
   const finishSent = towns.map(() => false)
+  const extending = new Set()
   let connected = false
   let started = false // START has gone to every town
   let userPaused = false
@@ -259,10 +260,10 @@ export function createExperiment({ plan, url, experimentId, owner, WebSocketImpl
       connection = governments.map(government => {
         if (!government) return null
         const { provider, model, wait_seconds, profile } = government
-        if (!Object.hasOwn(PROVIDERS, provider) || !validModel(model) || !Number.isInteger(wait_seconds) || wait_seconds < 0 || wait_seconds > 600) throw new Error()
+        if (!Object.hasOwn(PROVIDERS, provider) || !validModel(model, provider) || !Number.isInteger(wait_seconds) || wait_seconds < 0 || wait_seconds > 600) throw new Error()
         if (keys.some(key => key && model.includes(key))) throw new Error()
         const credential = credentials?.get(provider)
-        if (typeof credential !== 'string' || !credential.trim() || credential.length > 4096) throw new Error()
+        if (typeof credential !== 'string' || !/^[!-~]{1,4096}$/.test(credential)) throw new Error()
         return { government: { profile: validateProfile(profile, keys), provider, model, wait_seconds }, credential }
       })
     } catch {
@@ -320,10 +321,12 @@ export function createExperiment({ plan, url, experimentId, owner, WebSocketImpl
         finishIfAllAtHorizon()
         break
       case 'FINISHED':
+        if (generations[index] && isNumber(message.tick)) town.lastTick = message.tick
         town.status = 'finished'
         break
       case 'EXTENDED':
         // The server resumes the loop itself: no START needed.
+        extending.delete(index)
         town.status = 'running'
         finishSent[index] = false
         userPaused = false
@@ -473,7 +476,22 @@ export function createExperiment({ plan, url, experimentId, owner, WebSocketImpl
 
     extend(weeks) {
       if (!usable()) return
-      towns.forEach((_, i) => send(i, { command: 'EXTEND', ticks: weeks }))
+      if (generations.every(Boolean)) {
+        // A paused peer can have advanced a few weeks farther. Extend each
+        // town once to the same date, measured from the displayed end.
+        if (extending.size || phase() !== 'finished') return
+        const target = Math.min(...towns.map(town => town.lastTick)) + weeks
+        if (towns.some(town => town.lastTick >= target)) return
+        for (const [i, town] of towns.entries()) {
+          extending.add(i)
+          if (!send(i, { command: 'EXTEND', ticks: target - town.lastTick })) {
+            lose(i, 'dropped', 'The comparison could not extend every town.')
+            break
+          }
+        }
+      } else {
+        towns.forEach((_, i) => send(i, { command: 'EXTEND', ticks: weeks }))
+      }
       publish()
     },
 

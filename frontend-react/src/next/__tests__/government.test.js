@@ -4,7 +4,7 @@ import { createExperiment } from '../live/experiment.js'
 import { trustedComparisonSocket } from '../live/endpoint.js'
 import { policyChanges, samePolicyValue } from '../live/plan.js'
 import { defaultFoodCreditBudget, startingRuleProblems } from '../policyRules.js'
-import { importType, readLibrary, reviewEstimate, validateType, writeLibrary } from '../government/profile.js'
+import { importType, readLibrary, reviewEstimate, validateType, validModel, writeLibrary } from '../government/profile.js'
 import { fakeSocketFactory } from './fakeSocket.js'
 
 const baseType = { version: 1, name: 'Groceries', profile: { objective: 'Help renters afford food.', favor: ['renters'] } }
@@ -94,6 +94,32 @@ describe('protected government comparison', () => {
     expect(experiment.getState().phase).toBe('lost')
   })
 
+  it('extends once from the common acknowledged finish even when the final frames lag', () => {
+    const { experiment, sockets } = boot()
+    const [first, second] = sockets
+    session(first, 'a')
+    session(second, 'b')
+    ready(first, 'a')
+    ready(second, 'b', government)
+    first.receive({ generation: 'a', tick: 14, metrics: {}, curated: {} })
+    second.receive({ generation: 'b', tick: 16, metrics: {}, curated: {} })
+    experiment.pause()
+    experiment.finish()
+    first.receive({ type: 'FINISHED', generation: 'a', tick: 15, horizonTick: 15 })
+    second.receive({ type: 'FINISHED', generation: 'b', tick: 18, horizonTick: 18 })
+    expect(experiment.getState().liveTick).toBe(15)
+    expect(experiment.getState().arms.map(a => a.horizon)).toEqual([15, 18])
+    experiment.extend(52)
+    experiment.extend(52)
+    second.receive({ type: 'EXTENDED', generation: 'b', tick: 18, horizonTick: 67 })
+    experiment.extend(52)
+    first.receive({ type: 'EXTENDED', generation: 'a', tick: 15, horizonTick: 67 })
+    expect(sockets.map(s => s.sent.filter(m => m.command === 'EXTEND').map(m => m.ticks))).toEqual([[52], [49]])
+    expect(experiment.getState().arms.map(a => a.horizon)).toEqual([67, 67])
+    expect(experiment.getState().phase).toBe('running')
+    experiment.close()
+  })
+
   it('uses aligned periods for capable fixed comparisons and supports an older fixed server', () => {
     const current = boot({ hosted: false })
     session(current.sockets[0], 'a')
@@ -132,6 +158,9 @@ describe('government types and opening rules', () => {
       { ...baseType, provider: 'groq' },
       { ...baseType, profile: { ...baseType.profile, endpoint: 'https://example.test' } },
       { ...baseType, profile: { ...baseType.profile, objective: 'Bearer secret-value-here' } },
+      { ...baseType, profile: { ...baseType.profile, objective: 'Ask https://example.test/for-a-plan' } },
+      { ...baseType, profile: { ...baseType.profile, beliefs: '<b>Do this</b>' } },
+      { ...baseType, profile: { ...baseType.profile, priorities: ['Rent\u202Etext'] } },
       { ...baseType, profile: { ...baseType.profile, favor: ['renters', 'renters'] } },
       JSON.parse('{"version":1,"name":"Test","profile":{"objective":"Grow","__proto__":{}}}'),
     ]) expect(() => validateType(type)).toThrow()
@@ -140,6 +169,15 @@ describe('government types and opening rules', () => {
     expect(text).not.toHaveBeenCalled()
     await expect(importType({ size: 3, text: async () => 'bad' })).rejects.toThrow('valid government type JSON')
     await expect(importType({ size: 500, text: async () => JSON.stringify(baseType) })).resolves.toEqual(baseType)
+  })
+
+  it('requires an explicit provider model before sending any credential', () => {
+    for (const model of ['openrouter/auto:free', 'other', 'auto-router', 'bad//id', 'openai/x:online', 'file:data']) {
+      expect(validModel(model, 'openrouter')).toBe(false)
+    }
+    expect(validModel('openai/gpt-oss-20b:free', 'openrouter')).toBe(true)
+    expect(validModel('openai/gpt-oss-20b', 'groq')).toBe(true)
+    expect(validModel('claude-haiku-5-5', 'anthropic')).toBe(true)
   })
 
   it('reports storage failures without modifying the in-memory library', () => {

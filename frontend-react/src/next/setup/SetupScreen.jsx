@@ -170,7 +170,7 @@ export default function SetupScreen({ setup, onStart, onWatchExample, problem = 
     try { validateProfile(government.profile, secrets) } catch (error) { errors.push(error.message) }
     if (!Object.hasOwn(PROVIDERS, government.provider)) errors.push('Choose a provider.')
     else if (!accounts.get(government.provider)) errors.push(`Link the ${PROVIDERS[government.provider].name} API key.`)
-    if (!validModel(government.model) || secrets.some(key => government.model.includes(key))) errors.push('Choose a valid model ID.')
+    if (!validModel(government.model, government.provider) || secrets.some(key => government.model.includes(key))) errors.push('Choose a valid model ID.')
     if (!Number.isInteger(government.wait_seconds) || government.wait_seconds < 0 || government.wait_seconds > 600) errors.push('Choose a whole quota wait from 0 to 600 seconds.')
     return errors
   })

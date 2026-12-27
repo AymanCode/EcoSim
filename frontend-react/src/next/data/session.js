@@ -314,7 +314,7 @@ export function ingest(arm, message) {
     ingestGovernment(arm, message)
   } else if (message?.type === 'TRACKED') {
     Object.assign(arm.profiles, message.profiles ?? {})
-  } else if (message?.type === 'EXTENDED') {
+  } else if (message?.type === 'EXTENDED' || (arm.governmentComparison && message?.type === 'FINISHED')) {
     if (isNumber(message.horizonTick)) arm.horizonTick = message.horizonTick
   } else if (message?.type === 'CONFIG_QUEUED' || message?.type === 'CONFIG_APPLIED') {
     ingestReceipt(arm, message)

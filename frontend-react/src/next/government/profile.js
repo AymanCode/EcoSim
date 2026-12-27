@@ -27,11 +27,20 @@ function cleanText(value, limit, label, optional = false, secrets = []) {
   if (looksSensitive(value) || secrets.some(secret => secret && value.includes(secret))) {
     throw new Error('Remove credentials from your government type.')
   }
-  return value.trim()
+  const text = value.trim()
+  if (/\w+:\/\/|www\.|<[!?/a-z][^<>]*>|&(?:lt|gt|#\d+|#x[\da-f]+);/i.test(text) || /\p{C}/u.test(text.replace(/[\n\t]/g, ''))) {
+    throw new Error('Use text only. Remove web addresses, markup and hidden formatting.')
+  }
+  return text
 }
 
-export const validModel = model => typeof model === 'string' && /^[a-zA-Z0-9._:/-]{1,128}$/.test(model) &&
-  !model.includes('//') && !/^(?:https?|wss?):|^auto$|^openrouter\/auto$|:online$/i.test(model)
+export function validModel(model, provider) {
+  if (typeof model !== 'string' || model.length > 128 || !/^[a-z0-9][a-z0-9._:-]*(?:\/[a-z0-9][a-z0-9._:-]*)*$/i.test(model)) return false
+  const base = provider === 'openrouter' ? model.toLowerCase().replace(/:free$/, '') : model.toLowerCase()
+  if (/^(?:(?:https?|wss?|file|ftp):|openrouter\/|perplexity\/sonar|groq\/compound)/.test(base)) return false
+  if (/^(?:auto|auto-router|compound|compound-mini|typesafe\/jev-router)$|-search(?:-|$)|:online$/.test(base)) return false
+  return provider !== 'openrouter' || (base.split('/').length === 2 && !base.includes(':'))
+}
 
 function choices(value, allowed, label) {
   if (!Array.isArray(value) || new Set(value).size !== value.length || !value.every(item => typeof item === 'string' && Object.hasOwn(allowed, item))) {

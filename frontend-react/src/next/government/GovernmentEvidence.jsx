@@ -189,6 +189,17 @@ function Exchange({ review }) {
   </details>
 }
 
+function Forecast({ title, budget }) {
+  if (!budget) return null
+  return (
+    <details>
+      <summary>{title}</summary>
+      <p>Estimated cash needs for one week. See the following period for actual payments.</p>
+      <Readings money data={budget} />
+    </details>
+  )
+}
+
 export function ReviewDetails({ arm, week, onWeek, onClose }) {
   const review = arm.governmentReviews.find(item => item.week === week)
   if (!review) return null
@@ -227,8 +238,11 @@ export function ReviewDetails({ arm, week, onWeek, onClose }) {
               <ol>{review.rejections.map((rejection, index) => <li key={index}>
                 Attempt {rejection.attempt ?? index + 1} · {caption(rejection.code ?? 'invalid')}
                 {recorded(rejection.proposed) && <PolicyReadings rules={rejection.proposed} />}
+                <Forecast title="Funding check for this rejected plan" budget={rejection.proposal_budget} />
               </li>)}</ol>
             </details>}
+            <Forecast title="Forecast under the opening rules" budget={report?.budget} />
+            {recorded(decision?.changes) && <Forecast title="Forecast with the proposed changes" budget={review.proposal_budget} />}
             {report && followup && <section>
               <h3>Before and after week {week}</h3>
               <p className="nx-gov-note">The town kept changing. These observations alone cannot tell us what caused the difference.</p>
@@ -236,7 +250,6 @@ export function ReviewDetails({ arm, week, onWeek, onClose }) {
                 columns={[{ label: 'Before', color: '#4d6a83' }, { label: 'After', color: arm.color ?? '#ba621f' }]} />
             </section>}
             <details open><summary>Observed before the decision</summary><Period period={report} /></details>
-            <details><summary>One-week funding forecast</summary><Readings money data={report?.budget} /></details>
             <details open><summary>What followed</summary><Period period={followup} /></details>
             <details><summary>Reported usage and quotas</summary><Readings data={review.usage} /><Readings data={review.quota} /></details>
             <Exchange review={review} />
