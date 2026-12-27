@@ -232,7 +232,7 @@ Each column is base64 of a little-endian array in the order of `ids`:
 
 `flows` says where each household's money came from and went in the weeks `from` to `tick`. The columns are in
 [WEBSOCKET_PROTOCOL.md](WEBSOCKET_PROTOCOL.md#everyone). An older server leaves it out, and so does a recording.
-`setupWeeks` is how many weeks the town spends setting up, while its co-ops hire nearly everyone.
+`setupWeeks` is how many weeks the town spends setting up, while every job is at one of its co-ops.
 
 It never touches the economy or its random numbers: the same seed gives the same town with it on or off.
 

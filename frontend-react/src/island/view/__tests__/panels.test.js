@@ -481,6 +481,19 @@ describe('weekly readings beside a decision', () => {
     expect(outcome()).toHaveTextContent('$47.29')
     expect(outcome()).not.toHaveTextContent(/later|▼|▲|same/)
   })
+  it('keeps a decision off the notice board until the week it starts', async () => {
+    await apply({ wage_tax_rate: 0 }, 11)
+    const board = () => X.hall.Hall.shown({ id: 'mine' })
+    showWeek(20)
+    expect(board()?.t).toBe(10)
+    showWeek(11)
+    expect(board()?.t).toBe(10)
+    for (const week of [10, 3, 1]) {
+      showWeek(week)
+      expect(outcome()).toHaveTextContent('This decision is ahead of the slider.')
+      expect(board(), `week ${week}`).toBeNull()
+    }
+  })
   it('keeps only context for a decision that changed nothing', async () => {
     await recorded(260)
     ;[...card().querySelectorAll('button.rul')].at(-1).click()

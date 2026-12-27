@@ -961,7 +961,8 @@ const build = (panelOnly) => {
   const spots = Land.annex
   const shown = (I) => {
     const D = decisionsOf(I.id)
-    return on(I) && tab === 'leader' && pick != null && D[pick]
+    // The board stands in the week on screen, so a decision read ahead of that week is not on it yet.
+    return on(I) && tab === 'leader' && pick != null && D[pick]?.t <= clock.t
       ? D[pick]
       : D.filter((d) => d.t <= clock.t).at(-1) || null
   }
