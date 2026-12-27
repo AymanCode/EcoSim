@@ -105,6 +105,7 @@ for (const [mode, width, height, people] of [
         const few = await count.innerText()
         await count.evaluate((node) => { node.textContent = '1,000' })
         expect(await broken()).toEqual([])
+        expect((await came.locator('.team strong').boundingBox()).height).toBeLessThanOrEqual(40)
         await shot('2-largest')
         await count.evaluate((node, was) => { node.textContent = was }, few)
       }
