@@ -4,6 +4,12 @@ Notable changes and decisions for EcoSim, newest first. The project does not use
 
 ## Unreleased
 
+### 2026-12-26 - The line under a town's name follows the week
+
+The line under the name of your town said "changed since" from your first rule change on, also after you went back to a
+week before that change. It now matches the week on screen: the starting rules alone before the change starts, and
+"changed since" from the week it starts. The town picker, Places, Compare and Leaders read as before.
+
 ### 2026-12-26 - The town behind New town
 
 The pictures behind **New town** showed a town full of shops. They now show the town as it opens: the public co-ops, the

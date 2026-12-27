@@ -130,8 +130,12 @@ export const decisionsOf = (id) => DEC[id] || []
 export const ruleNow = (id) => {
   const town = T(id),
     played = Math.max(clock.fronts.get(id) ?? -1, clock.feed?.includes(town) ? clock.live : -1)
-  return P(id).rule + (!town?.recorded && decisionsOf(id).some((d) => d.t <= played) ? ', changed since' : '')
+  return ruleBy(id, played)
 }
+// The same words for the town's own page, which shows one week. A town with an AI leader keeps the words above.
+export const ruleOnScreen = (id) => (T(id)?.ai?.some((d) => !d.mine) ? ruleNow(id) : ruleBy(id, clock.t))
+const ruleBy = (id, week) =>
+  P(id).rule + (!T(id)?.recorded && decisionsOf(id).some((d) => d.t <= week) ? ', changed since' : '')
 
 // Week clock
 // `live` is the newest week the page has reached. Everything before it is kept, so looking back is instant. Nothing on the page may read past it.

@@ -656,6 +656,7 @@ export function words(force) {
   if (!force && key === _w) return
   _w = key
   const t = clock.t
+  heading()
   guide.update()
   $$('[data-n]', labels).forEach((n) => {
     const [k, id] = n.dataset.n.split(':')
