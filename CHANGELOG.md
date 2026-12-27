@@ -4,6 +4,39 @@ Notable changes and decisions for EcoSim, newest first. The project does not use
 
 ## Unreleased
 
+### 2026-12-26: Every shop is run by a person
+
+Private Food and Services shops used to carry one of three labels, aggressive, moderate or conservative, and nobody in them ever learned anything. Now each has an owner with a character who learns, opens a shop for a reason and can give it up. Five settings in `CONFIG.firms`, all on by default and for `income_first` only:
+
+- **`owners_have_character`.** Before, the label set how a shop priced, hired and grew, and its staff's output came with it. Now each owner draws ambition, caution, patience and care for staff on their own, and wants 4% to 14% of sales left after every cost. Productivity is drawn apart from character. A full Services shop used to pay $7,000 for one or two places when ten cost $5,000. Its owner now saves for the ten. A busy shop short of cash keeps its staff, and nobody pays for quality that is already at its best.
+- **`owners_learn_people`.** Before, every first impression was up to 10% off, forever. Now it is half as far off after 20 hires. Food owners also stop overrating years in the trade when they see no extra output.
+- **`owners_learn_trade`.** Before, nobody looked back at a price rise. Now the owner checks the takings after 4 to 8 weeks and goes back if customers left. A near miss with running out of money makes them careful for about a year. They settle for a little less profit when a cheaper shop takes their customers.
+- **`founders_have_reasons`.** Before, the lowest household id with $5,000 opened the shop, a random person was paid to manage it, and shops with a bank loan had no owner. Now one person opens one if it should beat their wage or benefit, more likely someone who knows the trade. They put in 10% next to a bank loan and run it. After a year, an owner whose shop keeps leaving them less than an ordinary wage pays everyone and closes it. The owner of a small Services shop prices in a wage for themselves, and one who is losing money lets idle staff go first.
+- **`starter_shops_step_back`.** Before, the public grocer lost its staff within weeks and could never hire again, because it still owed wages. Now it hires for the orders it gets and shrinks to a handful of people once private shops sell half the food. It grows back if they stop, with the treasury covering pay it cannot.
+
+Two paired towns (seeds 42 and 43, 1,000 households, 520 weeks):
+
+| | Before | After |
+|---|---|---|
+| Unemployment, weeks 11-520 | 30% | 30% |
+| Unemployment, year 2 | 54% | 49% |
+| Unemployment, years 3-5 | 41% | 30% |
+| Unemployment, years 6-8 | 14% | 23% |
+| Unemployment, years 9-10 | 16% | 23% |
+| Least skilled fifth out of work, years 9-10 | 62% | 82% |
+| People short of food, weeks 11-52, of 1,000 | 35 | 29 |
+| People short of food, years 9-10 | 2.4 | 1.4 |
+| Median savings, years 3-5 | $91 | $113 |
+| Price of food, years 9-10 | $5.01 | $4.15 |
+| Price of Services, years 9-10 | $16 | $21 |
+| Money held by the ten richest, years 9-10 | 74% | 81% |
+
+Shops grow sooner, so far fewer people are out of work in years 2 to 5. After that more are, and the least skilled lose most. By years 9 and 10 private shops sell a little more than before with 66 fewer staff, because owners who lose money no longer keep idle people or pay for quality that cannot improve. Services also cost more by then and more of the money ends up with the ten richest households. Except for the ten-year average, both towns moved the same way on every line, but two seeds are few.
+
+I also ran a town of 300 households and closed every private grocer. Before, everyone went hungry for good. Now the public grocer grows from 2 workers to about 215 in 17 weeks. Most households go short in the week the last shop closes, up to 161 in the weeks after, and none from the tenth week on.
+
+With all five settings off, and on `income_late` and `legacy`, runs match the previous behavior exactly. See [Firms](docs/SIMULATION.md#firms).
+
 ### 2026-12-25 — Faster island startup
 
 I found that Places kept redrawing all five islands while **New town** covered them. I stopped those draws and kept the clock and live connection running. I also sped up reading the recorded towns and cut out the partial pictures behind the loading screen.
