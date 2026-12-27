@@ -4,6 +4,70 @@ Notable changes and decisions for EcoSim, newest first. The project does not use
 
 ## Unreleased
 
+### 2026-12-27: Owners live on what their business pays them
+
+Before, money a business paid its owners counted as savings at the next shop. They spent only 0.5% to 2.5% a week of what they had above their cushion, and less when worried, so the money piled up with a few people. Now a payout counts as pay on `income_first`, with no on/off switch:
+
+- **What they put away.** An owner puts away 10% of last week's payout if they are the least patient and 50% if they are the most (`payout_saved_range`). They take the rest to the shops the next week. While their cushion is not full they also hold back the same share of it as of their other pay. US households in the top 5% of income save about 37% of it and the top 1% about half (Dynan, Skinner and Zeldes, 2004). Using that range each week, for payouts only and by patience is my choice.
+- **What counts.** Payouts from a business, the bank's payouts to its owners and bonuses at the clinic. What a closing shop returns and a manager's pay are treated as before.
+- **Not a habit.** What a household is used to spending leaves this money out, so the extra spending stops in the week after the payouts stop.
+
+What a business pays out, the cushion people want, who counts as short of savings and how a budget is split between food and Services are as before. Nobody without a payout budgets differently, and minimum food still comes first.
+
+The public grocer changes with it. Before, it only ever offered the minimum wage. With more people in work nobody took that, and in a small town where I closed every private grocer it had no staff for six weeks. Now it offers what the middle private shop pays while its places stay empty, and in three such towns it grew back from the first weeks on.
+
+I measured this change on its own first, so "Before" is the game without the other shops below. Two paired towns (seeds 42 and 43, 1,000 households, 520 weeks), average of both:
+
+| | Before | After |
+|---|---|---|
+| Unemployment, years 3-5 | 29% | 20% |
+| Unemployment, years 6-8 | 18% | 18% |
+| Unemployment, years 9-10 | 18% | 21% |
+| Least skilled fifth out of work, years 3-5 | 82% | 64% |
+| Least skilled fifth out of work, years 9-10 | 67% | 75% |
+| People short of food, years 3-5, of 1,000 | 5.1 | 3.8 |
+| People short of food, years 9-10 | 1.6 | 2.0 |
+| Median savings, years 3-5 | $136 | $176 |
+| Median savings, years 9-10 | $107 | $101 |
+| Average weekly wage, years 9-10 | $52 | $52 |
+| Price of food, years 3-5 | $4.31 | $4.49 |
+| Price of food, years 9-10 | $4.25 | $4.33 |
+| Price of Services for everyone but the landlords, years 9-10 | $12.56 | $12.61 |
+| Services bought a week by everyone but the landlords, years 9-10 | 1,559 | 1,462 |
+| Money of the apartment building's owners, year 10 | $685,000 | $211,000 |
+| Money held by the ten richest, years 9-10 | 80% | 66% |
+| Money in the treasury, years 9-10 | $3.0 million | $3.6 million |
+
+The money moves again. The owners of the apartment building keep less than a third of what they had, and in years 3 to 5 both towns have far fewer people out of work. It does not last. In years 9 to 10 both have more people out of work than before, 17% to 19% in one and 20% to 23% in the other. What the richest no longer hold is by then with the treasury.
+
+The late slump goes away when the treasury pays its spare money out. With the existing `surplus_distribution` setting on, unemployment in years 9 to 10 is 0.4% before this change and 0.3% after, and the average wage rises from $69 to $74. More people are then short of food in both towns, 4.2 of 1,000 before and 8.6 after.
+
+Who loses: people who buy Services next to the landlords. In one of the two towns they pay 7% more in years 9 to 10 and buy 10% less. In the other they pay 6% less and still buy 2% less. Food costs about 4% more in years 3 to 5. A landlord already bought more than 200 units of Services a week, against about 2 for an average household. That was not realistic before and still is not. Two seeds are few.
+
+Together with the change below, in the same two towns:
+
+| | Before both | After both |
+|---|---|---|
+| Unemployment, years 3-5 | 29% | 15% |
+| Unemployment, years 6-8 | 18% | 17% |
+| Unemployment, years 9-10 | 18% | 21% |
+| Least skilled fifth out of work, years 3-5 | 82% | 45% |
+| Least skilled fifth out of work, years 9-10 | 67% | 68% |
+| People short of food, years 3-5, of 1,000 | 5.1 | 1.8 |
+| People short of food, years 9-10 | 1.6 | 1.7 |
+| Median savings, years 3-5 | $136 | $179 |
+| Median savings, years 9-10 | $107 | $101 |
+| Average weekly wage, years 9-10 | $52 | $50 |
+| Price of food, years 9-10 | $4.25 | $4.19 |
+| Price of Services, years 9-10 | $12.70 | $11.80 |
+| Money of the apartment building's owners, year 10 | $685,000 | $189,000 |
+| Money held by the ten richest, years 9-10 | 80% | 58% |
+| Money in the treasury, years 9-10 | $3.0 million | $3.7 million |
+
+In years 9 to 10 unemployment goes from 17% to 22% in one town and stays near 20% in the other. The biggest food owner grows from about 14% to about a quarter of the food sold, with prices below the town's average. The limit on another shop stopped one opening, in year 10.
+
+The test that careful workers save more than carefree ones now looks at two towns of 150 together. In one such town, luck at work moves the result too much. A check beside it compares two households that differ only in how careful they are. See [Household Cushions](docs/SIMULATION.md#household-cushions).
+
 ### 2026-12-27: Owners open another shop
 
 Before, anyone who owned a business could never open a second one, however much money they had and however long the queues were. The town also stayed at its limit of 30 businesses, so a shop opened only when another closed: 6 and 8 openings after year 5 in two test towns. Now an owner with $10,000 they do not need opens another shop with their own money when at least half the shops of a trade are full, none of their own there can grow, and the new one should leave them an ordinary wage. Someone who already runs a shop hires a manager, and the new shop has to earn that pay as well. Nobody opens another shop in a trade where theirs already sell a quarter of everything (`another_shop_share_limit`). It comes on top of the usual number of businesses. This holds on `income_first` and has no on/off switch.

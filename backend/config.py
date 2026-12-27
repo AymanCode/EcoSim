@@ -143,6 +143,12 @@ class HouseholdBehaviorConfig:
     cushion_income_drop: float = 0.20  # savings help once income is this far below usual spending
     cushion_draw_range: Tuple[float, float] = (0.06, 0.12)  # most of the savings used in such a week; patient is low
     usual_spending_weight: float = 0.05  # how fast a new week changes what a household is used to
+    # Share of a payout from its business, bank or clinic a household puts away;
+    #   patient is high. The rest is pay for the next week's shop. US households
+    #   in the top 5% of income save about 37% of it and the top 1% about half
+    #   (Dynan, Skinner and Zeldes 2004). Using that weekly, for payouts only and
+    #   by patience is a simulator choice, not something the study shows.
+    payout_saved_range: Tuple[float, float] = (0.10, 0.50)
     comfort_tilt: float = 0.40  # services up and food down by this for the greatest comfort lover, reversed for the plainest
     worry_unemployment_range: Tuple[float, float] = (0.05, 0.50)  # where worry about the level starts and tops out
     worry_unemployment_rise: float = 0.10  # a rise this large over what people remember tops out worry about the trend

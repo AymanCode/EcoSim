@@ -10,7 +10,7 @@ import pytest
 from config import CONFIG, clone_config, use_config
 from payment_payroll import nobody_applies
 from sim_setup import build_economy_from_setup
-from starter_shops import PublicGrocer, cover_pay, note_food_sales, review_public_grocer
+from starter_shops import PublicGrocer, cover_pay, note_food_sales, pay_the_going_wage, review_public_grocer
 from tests_contracts.conftest import total_money, total_money_net_of_injections
 
 LOOK = CONFIG.firms.public_grocer_look_weeks
@@ -225,6 +225,22 @@ def test_people_apply_again_only_when_town_hall_can_pay_them(factory):
         plan = {"planned_hires_count": 5, "planned_layoffs_ids": []}
         hire_within_means(economy, shop, plan)
         assert plan["planned_hires_count"] == shop.planned_hires_count == hires
+
+
+def test_it_pays_the_going_wage_only_while_its_places_stay_empty(factory):
+    economy, shop = _town_of_shops(factory, private_shops=3)
+    for private, offer in zip(economy.firms[1:], (40.0, 45.0, 60.0)):
+        private.wage_offer = offer
+    def offers(planned, unfilled, now=20.0, covered=True):
+        shop.planned_hires_count, shop.last_tick_unfilled_vacancies = planned, unfilled
+        shop.wage_offer, shop.public_grocer.covered = now, covered
+        plan = {"wage_offer_next": 20.0}
+        pay_the_going_wage(economy, shop, plan)
+        return plan["wage_offer_next"]
+    assert offers(2, 2) == 45.0
+    assert offers(2, 0, now=45.0) == 45.0  # some came, and it still looks for more
+    assert offers(0, 0, now=45.0) == offers(2, 0) == 20.0
+    assert offers(2, 2, covered=False) == 20.0
 
 
 # --- a whole town -------------------------------------------------------------

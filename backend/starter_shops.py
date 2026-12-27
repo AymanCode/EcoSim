@@ -10,9 +10,11 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from statistics import median
 from typing import Any, Dict, List, Tuple
 
 from config import CONFIG
+from payment_payroll import is_private_payroll_firm
 from payments import MONEY_EPS, proportional
 
 ORDER_WEEKS = 4  # weeks of orders it plans staff from
@@ -109,6 +111,15 @@ def hire_within_means(economy: Any, firm: Any, plan: Dict[str, Any]) -> None:
     pay = firm.wage_offer * (1.0 + firm._expected_skill_premium())
     hires = min(plan["planned_hires_count"], max(0, int(money / max(pay, 1.0))))
     plan["planned_hires_count"] = firm.planned_hires_count = firm.last_tick_planned_hires = hires
+
+
+def pay_the_going_wage(economy: Any, firm: Any, wage_plan: Dict[str, Any]) -> None:
+    """When nobody took its open places last week, it offers what a usual private shop pays until they are filled."""
+    if firm.public_grocer is None or not firm.public_grocer.covered or firm.planned_hires_count <= 0:
+        return
+    if firm.last_tick_unfilled_vacancies > 0 or firm.wage_offer > wage_plan["wage_offer_next"]:
+        offers = [shop.wage_offer for shop in economy.firms if is_private_payroll_firm(economy, shop)]
+        wage_plan["wage_offer_next"] = max([wage_plan["wage_offer_next"], *([median(offers)] if offers else [])])
 
 
 def cover_pay(economy: Any, frozen_wages: Dict[int, float]) -> None:

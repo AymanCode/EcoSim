@@ -72,12 +72,12 @@ from founders import (
     TRADES, bank_money, fund_opening, keep_savings, owners_closing, plan_opening, put_savings_in_shop, take_out_savings,
 )
 from second_shops import bring_experience, pick_manager, plan_second_shop
-from household_cushion import comfort_shares, cushion_budgets, cushion_gap, cushion_target, hard_times_worry, own_job_worry, trait_position, worry_level
+from household_cushion import comfort_shares, cushion_budgets, cushion_gap, cushion_target, hard_times_worry, held_back_share, own_job_worry, payout_as_pay, trait_position, worry_level
 from firm_research import PROJECT_MODELS, RESEARCH_CATEGORIES, ResearchState, sample_entry_quality
 from owned_bank import close_bank_week
 from payment_payroll import is_private_payroll_firm, leave_unpaid_jobs, nobody_applies
 from payments import PaymentBook, MONEY_EPS, proportional
-from starter_shops import charge_at_least_cost, cover_pay, hire_within_means, note_food_sales, review_public_grocer
+from starter_shops import charge_at_least_cost, cover_pay, hire_within_means, note_food_sales, pay_the_going_wage, review_public_grocer
 from service_space_investment import SERVICE_INFRASTRUCTURE_TERM_TICKS, evaluate_recurring_overflow
 from household_liquidity import (
     accessible_liquidity as household_accessible_liquidity,
@@ -309,6 +309,8 @@ class Economy:
         # trade_down: how empty each cushion was when budgets were last set, in
         # self.households order; None when the shop does not follow cushions.
         self._cushion_gaps: Optional[np.ndarray] = None
+        # Money each budget got from last week's payout, kept apart so it never becomes a habit.
+        self._payout_budgets: Optional[np.ndarray] = None
         # hard_times_memory: which households had less saved than they want at this week's shop.
         self._short_of_cushion: Optional[np.ndarray] = None
         # train_when_worth_it: the cushion each household wanted at the last shop, in dollars, by household ID.
@@ -1258,7 +1260,7 @@ class Economy:
                             0.0, entry["estimated_discretionary_liquidity"] - reserve
                         )
 
-        self._cushion_gaps = self._short_of_cushion = None
+        self._cushion_gaps = self._short_of_cushion = self._payout_budgets = None
         self._cushion_wanted = {}
         if self._cushion_shopping(settled_income):
             return self._cushion_budgets(pressure, unemployment_rate)
@@ -1306,6 +1308,11 @@ class Economy:
         less saved than they want for ``_remember_shop``, and ``_cushion_wanted``
         keeps the money they want saved for ``_short_of_savings`` and next week's
         ``_train_if_worth_it``.
+
+        Part of last week's payout counts as pay (``payout_as_pay``). It comes
+        on top of the budget the rest of the money gives, and never makes a
+        budget smaller than the same money would as savings. What it adds is
+        kept in ``_payout_budgets``, apart for ``_remember_shop``.
         """
         cfg = CONFIG.households
         households = self.households
@@ -1333,10 +1340,17 @@ class Economy:
             self._cushion_wanted = dict(zip((h.household_id for h in households), (target * essentials).tolist()))
         if cfg.trade_down:
             self._cushion_gaps = gaps
-        return cushion_budgets(
-            income=income, savings=savings, essentials=essentials, min_food_cost=self._min_food_cost(),
+        payout = np.array([h.last_week_payout for h in households], dtype=np.float64)
+        payout_pay = payout_as_pay(payout, savings, traits["patience"], cfg)
+        other_savings, min_food_cost = savings - payout_pay, self._min_food_cost()
+        everyday, as_savings = (cushion_budgets(
+            income=income, savings=money, essentials=essentials, min_food_cost=min_food_cost,
             usual_spending=usual, caution=traits["caution"], patience=traits["patience"], worry=worry, cfg=cfg,
-        )
+        ) for money in (other_savings, savings))
+        held_back = held_back_share(other_savings / np.maximum(essentials, 1e-6), target, traits["caution"], cfg)
+        budgets = np.minimum(np.maximum(everyday + payout_pay * (1.0 - held_back), as_savings), income + savings)
+        self._payout_budgets = budgets - everyday
+        return budgets
 
     def _median_posted_price(self, category: str) -> float:
         """Median price posted in a category, 0.0 when nobody posts one."""
@@ -1434,7 +1448,8 @@ class Economy:
         """Update what each household is used to spending, its time in its job and how bad work has been lately.
 
         Once a week, from the plans actually used, so a week that reuses cached
-        plans counts too.
+        plans counts too. What a payout added to the budget is left out: once
+        payouts stop, nobody tries to keep that spending up from savings.
         """
         cfg = CONFIG.households
         remembered = self._remembered_unemployment
@@ -1454,7 +1469,7 @@ class Economy:
             plan = plans.get(household.household_id)
             if plan is None:
                 continue
-            budget, usual = plan["budget"], household.usual_spending
+            budget, usual = plan["budget"] - plan.get("payout_budget", 0.0), household.usual_spending
             household.usual_spending = budget if usual is None else (1.0 - weight) * usual + weight * budget
 
     def _min_food_cost(self) -> np.ndarray:
@@ -1718,7 +1733,7 @@ class Economy:
         all_households = self.households
         balances = getattr(self, "payment_state", {}).get("food_credit", {}) if settled_income else {}
         credit_quotes = goods_quotes(self) if balances else {}
-        cushion_gaps = self._cushion_gaps
+        cushion_gaps, payout_budgets = self._cushion_gaps, self._payout_budgets
         for idx in (range(len(all_households)) if indices is None else indices):
             household = all_households[idx]
             budget = budgets[idx]
@@ -1831,6 +1846,8 @@ class Economy:
                     "budget": float(budgets[idx]),
                 }
 
+            if payout_budgets is not None:
+                household_consumption_plans[household.household_id]["payout_budget"] = float(payout_budgets[idx])
             if food_credit:
                 fund_basket(household, household_consumption_plans[household.household_id],
                             float(budgets[idx]), food_credit, credit_quotes,
@@ -2992,6 +3009,7 @@ class Economy:
                     unemployment_short_ma=self.unemployment_short_ma,
                     minimum_wage_floor=planning_minimum_wage,
                 )
+            pay_the_going_wage(self, firm, wage_plan)
             tick.firm_wage_plans[firm.firm_id] = wage_plan
 
             # Healthcare labor is managed out-of-band from market hiring:
@@ -3133,9 +3151,9 @@ class Economy:
     def _plan_payment_consumption(self, tick: _TickScratch, *, settled_income: bool = False) -> None:
         """Move the existing decision without adding seller searches or cache refreshes."""
         credit_in_use = self.government.food_credit_policy == "on" or self.payment_state.get("food_credit")
+        args = (self.last_tick_prices, tick.category_market_snapshot,
+                tick.good_category_lookup, tick.unemployment_rate, tick.gov_benefit)
         if not self.performance_mode or self.current_tick % 5 == 0 or credit_in_use or not self._cached_consumption_plans:
-            args = (self.last_tick_prices, tick.category_market_snapshot,
-                    tick.good_category_lookup, tick.unemployment_rate, tick.gov_benefit)
             tick.household_consumption_plans = (
                 self._batch_plan_consumption(*args, settled_income=True)
                 if settled_income else self._batch_plan_consumption(*args)
@@ -3149,7 +3167,13 @@ class Economy:
                              or self._owners_take_spare_cash())
             if cushions_used and self._cushion_shopping(settled_income):
                 # The basket is reused, but who is short of savings and the cushion they want must be this week's answer.
-                self._household_consumption_budgets(tick.unemployment_rate, tick.gov_benefit, settled_income=True)
+                budgets = self._household_consumption_budgets(tick.unemployment_rate, tick.gov_benefit, settled_income=True)
+                # A payout is for one week's shop, so whoever got one, or shopped with one last time, chooses again.
+                plans = tick.household_consumption_plans
+                paid = [idx for idx, household in enumerate(self.households) if self._payout_budgets[idx] > 0.0
+                        or plans.get(household.household_id, {}).get("payout_budget", 0.0) > 0.0]
+                if paid:
+                    plans.update(self._batch_plan_consumption(*args, settled_income=True, budgets=budgets, indices=paid))
         if self._cushion_shopping(settled_income):
             self._remember_shop(tick.household_consumption_plans, tick.unemployment_rate)
 

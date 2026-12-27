@@ -131,7 +131,7 @@ def test_looking_at_a_budget_does_not_change_the_household(factory):
     assert household.usual_spending is None and economy._remembered_unemployment is None
 
 
-def _live_town(sequence, switch, weeks=60, boost=None, opening_cash=None):
+def _live_town(sequence, switch, weeks=60, boost=None, opening_cash=None, seed=42):
     from tools.benchmarks.regression_snapshot import _set_seed
     from tools.runners.run_large_simulation import create_large_economy
 
@@ -141,7 +141,7 @@ def _live_town(sequence, switch, weeks=60, boost=None, opening_cash=None):
     if boost is not None:
         cfg.households.crisis_mpc_boost = boost
     with use_config(cfg), contextlib.redirect_stdout(io.StringIO()):
-        _set_seed(42)
+        _set_seed(seed)
         economy = create_large_economy(num_households=150, num_firms_per_category=3)
         if opening_cash is not None:
             for household in economy.households:
@@ -157,8 +157,9 @@ def _wealth(economy):
 
 def test_live_town_careful_workers_save_more_than_carefree_ones():
     # Everyone starts with the same money, or starting wealth hides 60 weeks of habits.
-    economy = _live_town("income_first", True, opening_cash=300.0)
-    workers = [h for h in economy.households if h.is_employed and h.last_dividend_income <= 0.0]
+    # Two towns together, because in one town of 150 luck at work moves the medians a lot.
+    towns = [_live_town("income_first", True, opening_cash=300.0, seed=seed) for seed in (42, 43)]
+    workers = [h for town in towns for h in town.households if h.is_employed and h.last_dividend_income <= 0.0]
     saved = lambda group: float(np.median([h.cash_balance + h.bank_deposit for h in group]))
     careful = [h for h in workers if h.saving_tendency > 0.67]
     carefree = [h for h in workers if h.saving_tendency < 0.33]
@@ -174,11 +175,17 @@ def test_live_town_ignores_the_old_spending_boost():
 def test_performance_mode_remembers_every_week_including_reused_plans():
     economy = _live_town("income_first", True, weeks=0)
     economy.performance_mode = True
-    plan_week, seen = economy._plan_payment_consumption, []
+    plan_week, seen, paid = economy._plan_payment_consumption, [], []
 
     def record(tick, **kwargs):
         plan_week(tick, **kwargs)
-        budgets = {hid: plan["budget"] for hid, plan in tick.household_consumption_plans.items()}
+        # A payout is spent once, also in the weeks that reuse baskets.
+        from_payouts = [tick.household_consumption_plans[h.household_id]["payout_budget"] for h in economy.households]
+        assert from_payouts == pytest.approx(economy._payout_budgets.tolist())
+        paid.append(sum(from_payouts))
+        # What a payout added to a budget never becomes a habit.
+        budgets = {hid: plan["budget"] - plan.get("payout_budget", 0.0)
+                   for hid, plan in tick.household_consumption_plans.items()}
         seen.append((tick.unemployment_rate, budgets))
 
     economy._plan_payment_consumption = record
@@ -194,7 +201,7 @@ def test_performance_mode_remembers_every_week_including_reused_plans():
         remembered += (unemployment - remembered) / cfg.households.worry_memory_weeks
         if index:
             usual = {hid: 0.95 * usual[hid] + 0.05 * budgets[hid] for hid in usual}
-    assert len(seen) == 24
+    assert len(seen) == 24 and sum(added > 0.0 for added in paid) > 5
     assert economy._remembered_unemployment == pytest.approx(remembered)
     assert {h.household_id: h.usual_spending for h in economy.households} == pytest.approx(usual)
     assert max(h.weeks_in_job for h in economy.households) == 52.0 + 23
