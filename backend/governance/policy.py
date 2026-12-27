@@ -54,6 +54,17 @@ _INCOME_FIRST_LEVERS = {
 _MONEY_LIMIT = 1_000_000_000
 _DEFAULT_WAGE_TAX = 0.15
 _EPSILON = 1e-8
+_POLICY_COMMITMENTS = (
+    "expansion_grant",
+    "grocery_credit_grants",
+    "public_works_startup",
+    "public_works_reserve_floor",
+    "remaining_bailout_authority",
+    "infrastructure",
+    "technology",
+    "social",
+    "unfunded_benefits",
+)
 
 _UNSAFE_TEXT = re.compile(
     r"(?:\w+://|www\.|<[!?/a-z][^<>]*>|&(?:lt|gt|#\d+|#x[\da-f]+);|"
@@ -158,6 +169,18 @@ def _check_policy(policy, forbidden=(), *, wage_tax_limit=None):
         raise ValueError("food_credit_weekly_budget")
 
 
+def validate_initial_policy(initial_policy, forbidden=()):
+    """Validate and normalize a complete, resolved starting law."""
+    if type(initial_policy) is not dict or initial_policy.keys() != set(_LEVERS):
+        raise ValueError("incomplete_policy")
+    if type(forbidden) is tuple:
+        forbidden = list(forbidden)
+    bans = _selections(forbidden, _BANS, len(_BANS), "forbidden")
+    policy = {key: _lever_value(key, initial_policy[key]) for key in _LEVERS}
+    _check_policy(policy, bans, wage_tax_limit=_DEFAULT_WAGE_TAX)
+    return policy
+
+
 def validate_profile(raw: dict, initial_policy: dict) -> dict:
     """Validate traits against the complete, resolved starting law."""
     if type(raw) is not dict or raw.keys() - _PROFILE_FIELDS:
@@ -179,10 +202,7 @@ def validate_profile(raw: dict, initial_policy: dict) -> dict:
     for key, choices in (("favor", _GROUPS), ("forbidden", _BANS)):
         if key in raw:
             profile[key] = _selections(raw[key], choices, len(choices), key)
-    if type(initial_policy) is not dict or initial_policy.keys() != set(_LEVERS):
-        raise ValueError("incomplete_policy")
-    policy = {key: _lever_value(key, initial_policy[key]) for key in _LEVERS}
-    _check_policy(policy, profile.get("forbidden", ()), wage_tax_limit=_DEFAULT_WAGE_TAX)
+    validate_initial_policy(initial_policy, profile.get("forbidden", ()))
     return profile
 
 
@@ -391,7 +411,7 @@ def legal_options(economy, policy: dict, profile: dict) -> dict:
             "New public works requires latest-week unemployment of at least 25%, startup money and the "
             "fiscal reserve. A wage-floor increase requires latest-week unemployment below 30%.",
             "Negative cash or public debt at least annualized GDP blocks tax cuts and spending increases. "
-            "New cash commitments or higher total commitments must fit the full one-week cash forecast. "
+            "Opening or increasing a cash commitment requires the full one-week budget to fit available cash. "
             "Current laws and reductions can continue under rationing.",
             "Tax and spending forecasts exclude future revenue. Surplus distribution is conditional. "
             "A food ceiling caps all posted food prices. Shops bear their costs. A public target depends "
@@ -447,13 +467,15 @@ def _check_evidence(paths, report):
     return list(paths)
 
 
-def _validate_package(economy, report, proposed):
+def _validate_package(economy, report, proposed, forecast):
     government = economy.government
     current = _snapshot(government)
     changes = {lever: value for lever, value in proposed.items() if value != current[lever]}
     if proposed and not changes:
         raise ValueError("no_effective_changes")
     if not changes:
+        if forecast is not None:
+            forecast.update(_budget(economy, government, trailing_gdp(economy)))
         return changes
     forbidden = report["government"].get("forbidden", ())
     candidate = {**current, **changes}
@@ -465,24 +487,28 @@ def _validate_package(economy, report, proposed):
     for lever, value in changes.items():
         _individual_guard(economy, lever, current[lever], value, unemployment, stress)
     staged = _stage(government, changes)
-    before = _budget(economy, government, gdp)
     after = _budget(economy, staged, gdp)
-    opens_cash_commitment = (
-        any(current[k] == "off" and candidate[k] == "on" for k in ("public_works", "food_credit_policy"))
-        or (current["bailout_policy"] == "off" and candidate["bailout_policy"] != "off")
-        or (current["sector_subsidy_level"] == 0 and candidate["sector_subsidy_level"] > 0)
-        or (current["public_grocer"] is None and candidate["public_grocer"] is not None)
-        or any(after["components"][k] > 0 and before["components"][k] == 0
-               for k in ("infrastructure", "technology", "social"))
-    )
-    if (opens_cash_commitment or after["amount_tested"] > before["amount_tested"] + _EPSILON):
-        if after["shortfall_estimate"] > _EPSILON:
+    if forecast is not None:
+        forecast.update(after)
+    if after["shortfall_estimate"] > _EPSILON:
+        before = _budget(economy, government, gdp)
+        # The subsidy envelope is reserved even at level zero. A higher share
+        # can use more of it without changing the amount reserved in _budget.
+        opens_or_increases = (
+            any(current[k] == "off" and candidate[k] == "on" for k in ("public_works", "food_credit_policy"))
+            or (current["bailout_policy"] == "off" and candidate["bailout_policy"] != "off")
+            or candidate["sector_subsidy_level"] > current["sector_subsidy_level"]
+            or any(after["components"][k] > before["components"][k] + _EPSILON for k in _POLICY_COMMITMENTS)
+        )
+        # Ordinary fallback payroll can rise on repeal. It counts toward the
+        # tested total but does not itself make repeal a spending increase.
+        if opens_or_increases:
             raise ValueError("insufficient_cash")
     return changes
 
 
-def validate_decision(raw: str, report: dict, economy) -> dict:
-    """Return a strict public decision or a safe rejection with typed proposals."""
+def validate_decision(raw: str, report: dict, economy, *, forecast=None) -> dict:
+    """Validate the public decision and optionally fill a fresh forecast mapping."""
     payload = _read_json(raw)
     if type(payload) is not dict:
         raise ValueError("invalid_decision")
@@ -505,7 +531,7 @@ def validate_decision(raw: str, report: dict, economy) -> dict:
             for field, limit in (("reason", 600), ("expected", 400), ("risk", 400))
         }
         evidence = _check_evidence(payload["evidence"], report)
-        changes = _validate_package(economy, report, proposed)
+        changes = _validate_package(economy, report, proposed, forecast)
     except ValueError as exc:
         raise _DecisionError(str(exc), proposed) from None
     return {"changes": changes, **public, "evidence": evidence}

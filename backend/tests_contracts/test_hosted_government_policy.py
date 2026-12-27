@@ -10,7 +10,7 @@ import pytest
 from agents import GovernmentAgent
 from config import clone_config, use_config
 from economy import Economy
-from governance.policy import apply_decision, legal_options, validate_decision, validate_profile
+from governance.policy import apply_decision, legal_options, validate_decision, validate_initial_policy, validate_profile
 from policy_schema import PROMPT_POLICY_LEVERS
 import starter_shops
 
@@ -59,13 +59,13 @@ def response(changes, **overrides):
     })
 
 
-def parse(town, changes, *, traits=None, **overrides):
+def parse(town, changes, *, traits=None, forecast=None, **overrides):
     report = {
         "government": profile(town) if traits is None else traits,
         "town": {"households": len(town.households), "invalid": True},
         "groups": {"renters": {"short_of_food": 12, "missing": None}},
     }
-    return validate_decision(response(changes, **overrides), report, town)
+    return validate_decision(response(changes, **overrides), report, town, forecast=forecast)
 
 
 def test_start_bans_apply_to_resolved_amounts_and_types(town):
@@ -105,6 +105,23 @@ def test_banned_menu_and_wage_tax_ratchet(town):
         parse(town, {"wage_tax_rate": 0.14}, traits=traits)
 
 
+def test_fixed_start_requires_complete_grouped_law(town):
+    initial = opening_policy(town)
+    assert validate_initial_policy(initial) == initial
+    for changes, code in (
+        ({"food_credit_policy": "on"}, "food_credit_weekly_budget"),
+        ({"sector_subsidy_target": "food"}, "sector_subsidy"),
+        ({"price_stabilization_level": "monitor"}, "price_stabilization"),
+        ({"bailout_budget": 5000}, "bailout"),
+    ):
+        with pytest.raises(ValueError, match=f"^{code}$"):
+            validate_initial_policy({**initial, **changes})
+    with pytest.raises(ValueError, match="^incomplete_policy$"):
+        validate_initial_policy({"wage_tax_rate": 0.15})
+    with pytest.raises(ValueError, match="^food_credit$"):
+        validate_initial_policy({**initial, "food_credit_weekly_budget": 50}, ("food_credit",))
+
+
 @pytest.mark.parametrize(("changes", "code"), [
     ({"wage_tax_rate": True}, "wage_tax_rate"),
     ({"wage_tax_rate": 0.15001}, "wage_tax_rate"),
@@ -133,8 +150,9 @@ def test_rejects_invalid_whole_package(town, changes, code):
 
 def test_parser_exposes_only_typed_proposals_and_public_evidence(town):
     legal_price = {"food_price_ceiling": 2}
+    forecast = {}
     with pytest.raises(ValueError, match="^unknown_lever$") as error:
-        parse(town, {**legal_price, "PAYLOAD_SENTINEL": "secret value"})
+        parse(town, {**legal_price, "PAYLOAD_SENTINEL": "secret value"}, forecast=forecast)
     assert error.value.proposed == legal_price
     for paths in (
         ["town.invalid"], ["groups.renters.missing"], ["policy.food_price_ceiling"],
@@ -157,7 +175,8 @@ def test_parser_exposes_only_typed_proposals_and_public_evidence(town):
         (raw.replace("2}", "2.00000000000000000001}"), "food_price_ceiling"),
     ):
         with pytest.raises(ValueError, match=f"^{code}$"):
-            validate_decision(bad, {}, town)
+            validate_decision(bad, {}, town, forecast=forecast)
+    assert forecast == {}
 
 
 def test_whole_adverse_plan_uses_setters_without_a_two_lever_limit(town):
@@ -211,6 +230,66 @@ def test_refuses_joint_overcommit_and_counts_existing_benefit_hold_once(town):
     assert budget["amount_tested"] == 52
 
 
+@pytest.mark.parametrize("cash", [100, 500])
+def test_increased_expansion_requires_funding_even_with_net_savings(town, cash):
+    gov = town.government
+    gov.cash_balance = cash
+    gov.set_lever("social_spending", "medium")
+    gov.set_lever("public_grocer", {"weekly_units": 10, "unit_price": 2, "weekly_budget": 50})
+    changes = {"social_spending": "low", "public_grocer": {**gov.public_grocer, "weekly_budget": 200}}
+    original = asdict(gov)
+    opening = legal_options(town, opening_policy(town), profile(town))["budget"]
+    forecast = {}
+    if cash == 100:
+        with pytest.raises(ValueError, match="^insufficient_cash$") as error:
+            parse(town, changes, forecast=forecast)
+        assert error.value.proposed == changes
+    else:
+        decision = parse(town, changes, forecast=forecast)
+        assert set(decision) == {"changes", "reason", "evidence", "expected", "risk"}
+        assert decision["changes"] == changes
+
+    assert asdict(gov) == original
+    assert opening["components"]["expansion_grant"] == 50
+    assert opening["components"]["social"] == 750
+    assert forecast["available_now"] == cash
+    assert forecast["components"]["expansion_grant"] == 200
+    assert forecast["components"]["social"] == 250
+    assert forecast["amount_tested"] == 450 + cash * .02 < opening["amount_tested"]
+    assert forecast["shortfall_estimate"] == max(0, forecast["amount_tested"] - cash)
+
+
+def test_subsidy_level_increase_requires_funding_with_an_unchanged_envelope(town):
+    gov = town.government
+    gov.cash_balance = 100
+    gov.set_lever("social_spending", "medium")
+    gov.set_lever("sector_subsidy_target", "food")
+    gov.set_lever("sector_subsidy_level", 10)
+    forecast = {}
+    with pytest.raises(ValueError, match="^insufficient_cash$"):
+        parse(town, {"sector_subsidy_level": 25, "social_spending": "low"}, forecast=forecast)
+    assert forecast["components"]["subsidy_reservation"] == 2
+    assert forecast["shortfall_estimate"] == 152
+
+
+def test_cash_poor_repeal_is_legal_when_ordinary_payroll_rises(town, monkeypatch):
+    gov = town.government
+    gov.cash_balance = 0
+    gov.set_lever("social_spending", "medium")
+    gov.set_lever("public_grocer", {"weekly_units": 10, "unit_price": 2, "weekly_budget": 50})
+    monkeypatch.setattr(starter_shops, "forecast_ordinary_public_payroll",
+                        lambda economy, program: 100 if program is None else 0)
+    hold = {}
+    assert parse(town, {}, forecast=hold)["changes"] == {}
+    assert hold == legal_options(town, opening_policy(town), profile(town))["budget"]
+    forecast = {}
+    changes = {"public_grocer": None}
+    assert apply_decision(town, parse(town, changes, forecast=forecast)) == changes
+    assert forecast["components"]["expansion_grant"] == 0
+    assert forecast["components"]["ordinary_grocer_payroll_and_claims"] == 100
+    assert forecast["shortfall_estimate"] == 850 > hold["shortfall_estimate"]
+
+
 def test_forecast_respects_phase_reservations_and_credit_ceiling(town):
     gov = town.government
     gov.cash_balance = 3000
@@ -250,8 +329,11 @@ def test_works_uses_latest_eligibility_and_cash_after_reservations(town):
     with pytest.raises(ValueError, match="^public_works_requires_severe_unemployment$"):
         parse(town, {"public_works": "on"})
     town.households[24].has_work = False
+    forecast = {}
     with pytest.raises(ValueError, match="^insufficient_cash$"):
-        parse(town, {"public_works": "on"})
+        parse(town, {"public_works": "on"}, forecast=forecast)
+    assert forecast["components"]["public_works_startup"] == 200_000
+    assert forecast["components"]["public_works_reserve_floor"] == 50_000
     town.government.cash_balance = 255_000
     apply_decision(town, parse(town, {"public_works": "on"}))
     budget = legal_options(town, opening_policy(town), profile(town))["budget"]
