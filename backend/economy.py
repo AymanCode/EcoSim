@@ -80,8 +80,8 @@ from shopkeepers import leave_day_jobs, note_manager_pay, note_who_runs_a_shop, 
 from payments import PaymentBook, MONEY_EPS, proportional
 from starter_shops import (
     assign_protected_jobs, charge_at_least_cost, configured_program, cover_pay, fund_program_vacancies,
-    hire_within_means, note_food_sales, pay_the_going_wage, plan_program_staff, quote_program_pay,
-    review_public_grocer,
+    has_expansion_payroll, hire_within_means, note_food_sales, pay_the_going_wage, plan_program_staff,
+    plan_repeal_staff, quote_program_pay, review_public_grocer,
 )
 from food_observations import finish_food_week, note_price, open_food_week
 from service_space_investment import SERVICE_INFRASTRUCTURE_TERM_TICKS, evaluate_recurring_overflow
@@ -2895,6 +2895,7 @@ class Economy:
         tick.firm_price_plans = {}
         tick.firm_wage_plans = {}
         tick.firm_health_snapshots = {}
+        public_payroll_quotes = []
         firm_health_snapshot_objects: Dict[int, object] = {}
         firm_state_before = {
             firm.firm_id: {
@@ -2989,9 +2990,7 @@ class Economy:
             if program is not None:
                 plan_program_staff(self, firm, production_plan, program)
             elif firm.public_grocer is not None and firm.public_grocer.ordinary_entitlement is not None:
-                firm.public_grocer.ordinary_entitlement = None
-                firm.public_grocer.protected_workers.clear()
-                firm.public_grocer.program_was_in_warmup = False
+                plan_repeal_staff(self, firm, production_plan)
             if firm.owner_picks_staff and production_plan["planned_layoffs_ids"]:
                 # The plan says how many to let go; the owner chooses who.
                 leaving = weakest_first(firm, self.household_lookup, CONFIG.firms, firm.employees)
@@ -3001,7 +3000,9 @@ class Economy:
                 production_plan["planned_hires_count"] = 0
                 firm.planned_hires_count = firm.last_tick_planned_hires = 0
                 firm._record_hiring_block("owes_wages", wages_owed=float(firm.payment_wage_arrears))
-            if program is None:
+            if program is not None or has_expansion_payroll(firm):
+                public_payroll_quotes.append((firm, program))
+            else:
                 hire_within_means(self, firm, production_plan)
             tick.firm_production_plans[firm.firm_id] = production_plan
             if not working_capital_bridges_run:
@@ -3089,14 +3090,11 @@ class Economy:
         for wage_plan in tick.firm_wage_plans.values():
             if wage_plan["wage_offer_next"] < minimum_wage:
                 wage_plan["wage_offer_next"] = minimum_wage
-        if self.government.public_grocer is not None:
-            for firm in self.firms:
-                program = configured_program(self, firm)
-                if program is not None:
-                    fund_program_vacancies(
-                        self, firm, tick.firm_production_plans[firm.firm_id], program,
-                        tick.firm_wage_plans[firm.firm_id]["wage_offer_next"],
-                    )
+        for firm, program in public_payroll_quotes:
+            fund_program_vacancies(
+                self, firm, tick.firm_production_plans[firm.firm_id], program,
+                tick.firm_wage_plans[firm.firm_id]["wage_offer_next"],
+            )
         if self.government_food_week:
             for firm in self.firms:
                 if firm.public_grocer is not None:
@@ -3411,25 +3409,29 @@ class Economy:
 
             # Calculate actual production based on workforce experience and skills
             program = configured_program(self, firm)
-            if program is None:
+            grocer = firm.public_grocer
+            if grocer is not None and grocer.ordinary_entitlement is not None:
+                assign_protected_jobs(firm, tick.firm_labor_outcomes[firm.firm_id]["hired_households_ids"])
+            if program is None and not has_expansion_payroll(firm):
                 actual_production_units = self._calculate_experience_adjusted_production(firm, planned_production_units)
             else:
-                assign_protected_jobs(firm, tick.firm_labor_outcomes[firm.firm_id]["hired_households_ids"])
                 funding = quote_program_pay(self, firm, tick.frozen_wages, program)
                 self.payment_book.public_production_pay[firm.firm_id] = funding
                 funded_workers = {
                     hid: funding.paid.get(hid, 0.0) / tick.frozen_wages[hid]
                     for hid in firm.employees if tick.frozen_wages.get(hid, 0.0) > MONEY_EPS
                 }
-                frontier = firm._capacity_for_workers(math.fsum(funded_workers.values()))
-                actual_production_units = min(
-                    planned_production_units,
-                    self._calculate_experience_adjusted_production(
-                        firm, min(planned_production_units, frontier), funded_workers=funded_workers,
-                    ),
+                production_input = planned_production_units
+                if program is not None:
+                    frontier = firm._capacity_for_workers(math.fsum(funded_workers.values()))
+                    production_input = min(production_input, frontier)
+                actual_production_units = self._calculate_experience_adjusted_production(
+                    firm, production_input, funded_workers=funded_workers,
                 )
-                if self.government_food_week:
-                    self.government_food_week["public_target"] = program["weekly_units"]
+                if program is not None:
+                    actual_production_units = min(planned_production_units, actual_production_units)
+                    if self.government_food_week:
+                        self.government_food_week["public_target"] = program["weekly_units"]
 
             firm.apply_production_and_costs({
                 "realized_production_units": actual_production_units,
