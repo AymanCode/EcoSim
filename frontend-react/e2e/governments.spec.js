@@ -110,7 +110,7 @@ test('copies the goal without editing starting rules and plans a smaller four-to
 
 test('a mock protected run shows the stalled town, sends quota handoff, and opens its review', async ({ page }) => {
   let generation = 0
-  let protectedSetup = false
+  const protectedSetups = []
   let handoff = false
   await page.routeWebSocket(/\/ws$/, ws => {
     const id = 'generation-' + ++generation
@@ -124,8 +124,10 @@ test('a mock protected run shows the stalled town, sends quota handoff, and open
         hosted = Boolean(message.government)
         publicSetup = message.government
         if (hosted) {
-          protectedSetup = message.government_protocol === 1 && message.credential === fakeCredential &&
-            message.config.payment_sequence === 'income_first' && message.config.num_households === 1000 && message.config.seed === 42
+          protectedSetups.push({
+            version: message.government_protocol, keyMatched: message.credential === fakeCredential,
+            timing: message.config.payment_sequence, households: message.config.num_households, seed: message.config.seed,
+          })
         }
         send({ type: 'SETUP_COMPLETE', government_protocol: 1, config: message.config, government: publicSetup })
       }
@@ -154,11 +156,16 @@ test('a mock protected run shows the stalled town, sends quota handoff, and open
   await editor.getByLabel(objective).fill(goal)
   await connect(editor)
   await editor.getByRole('button', { name: 'Compare', exact: true }).click()
-  await page.getByRole('spinbutton', { name: 'Town number' }).fill('42')
+  // The page behind the modal stays inert until its last exit frame.
+  await expect(editor).toBeHidden()
+  const seed = page.getByRole('spinbutton', { name: 'Town number' })
+  await seed.fill('42')
+  await seed.blur()
+  await expect(seed).toHaveValue('42')
   await page.getByRole('button', { name: 'Start the experiment' }).click()
   const activity = page.getByRole('region', { name: 'Government activity' })
   await expect(activity.getByLabel('Provider quota countdown')).toBeVisible()
-  expect(protectedSetup).toBe(true)
+  expect(protectedSetups).toEqual([{ version: 1, keyMatched: true, timing: 'income_first', households: 1000, seed: 42 }])
   await activity.getByRole('button', { name: 'Switch to fixed rules now' }).click()
   await expect(activity.getByText('Fixed since week 28.', { exact: false })).toBeVisible()
   expect(handoff).toBe(true)
@@ -166,7 +173,7 @@ test('a mock protected run shows the stalled town, sends quota handoff, and open
   await reviewButton.click()
   const report = page.getByRole('dialog', { name: 'Town B government review' })
   await report.getByLabel('Review week').selectOption('15')
-  await expect(report.getByText('Check what happens next.')).toBeVisible()
+  await expect(report.getByText('Check what happens next.', { exact: true })).toBeVisible()
   await expect(report.getByText('$412.00')).toBeVisible()
   await expect(report.getByText('$513.00')).toBeVisible()
   await expect(report.getByText('Weeks 16–28 · 13 weeks observed')).toBeVisible()

@@ -76,16 +76,39 @@ export function GovernmentSummary({ arm, onInspect, onHandoff, notice, history =
   )
 }
 
-function Readings({ data }) {
+function Readings({ data, codes }) {
   if (!data || !Object.keys(data).length) return <p>Unobserved</p>
   return (
     <dl className="nx-gov-readings">{Object.entries(data).map(([key, value]) => (
       <div key={key}><dt>{caption(key)}</dt>
         <dd>{value && typeof value === 'object' ? (
           Array.isArray(value) ? <ul>{value.map((item, index) => <li key={index}>{typeof item === 'object' && item ? <Readings data={item} /> : format(item)}</li>)}</ul> : <Readings data={value} />
-        ) : format(value, key)}</dd>
+        ) : reading(value, key, codes)}</dd>
       </div>
     ))}</dl>
+  )
+}
+
+function reading(value, key, codes) {
+  if (key === 'public_shortfall_reason' && value != null && codes) {
+    const reason = Object.keys(codes).find(name => codes[name] === value)
+    if (reason) return caption(reason)
+  }
+  return format(value, key)
+}
+
+function Definitions({ legend }) {
+  if (!legend) return null
+  if (typeof legend === 'string') return <p>{legend}</p>
+  return (
+    <details className="nx-gov-definitions">
+      <summary>How to read these numbers</summary>
+      {Object.entries(legend).map(([key, value]) => (
+        value && typeof value === 'object'
+          ? <details key={key}><summary>{caption(key)}</summary><Readings data={value} /></details>
+          : <p key={key}>{format(value)}</p>
+      ))}
+    </details>
   )
 }
 
@@ -105,10 +128,10 @@ function Period({ period }) {
   return (
     <div className="nx-gov-evidence">
       <p><strong>{periodLabel(period)}</strong></p>
-      {period.read_as && <p>{period.read_as}</p>}
+      <Definitions legend={period.read_as} />
       <details open><summary>Households and groups</summary><Readings data={period.town} /><Readings data={period.groups} /></details>
       <details open><summary>Treasury recorded in this period</summary><Readings data={period.treasury} /></details>
-      <details><summary>Food prices, purchases and output</summary><Readings data={period.food} /></details>
+      <details><summary>Food prices, purchases and output</summary><Readings data={period.food} codes={period.read_as?.public_shortfall_codes} /></details>
       <details><summary>Businesses by sector</summary><Readings data={period.sectors} /></details>
     </div>
   )
@@ -221,7 +244,7 @@ export function GovernmentResults({ arms, onInspect }) {
               {period && <>
                 <Readings data={group ? period.groups?.[group] : period.town} />
                 <details><summary>Actual treasury flows and balances</summary><Readings data={period.treasury} /></details>
-                <details><summary>Actual food spending and delivery</summary><Readings data={period.food} /></details>
+                <details><summary>Actual food spending and delivery</summary><Readings data={period.food} codes={period.read_as?.public_shortfall_codes} /></details>
               </>}
               {last && <button type="button" onClick={() => onInspect(index, last.week)}>Week {last.week} · {statusNames[last.status] ?? last.status}</button>}
               {missed > 0 && <p>{missed} missed {missed === 1 ? 'review' : 'reviews'}</p>}
@@ -230,7 +253,7 @@ export function GovernmentResults({ arms, onInspect }) {
           )
         })}
       </div>
-      {alignment?.read_as && <p>{alignment.read_as}</p>}
+      <Definitions legend={alignment?.read_as} />
       {alignment && group && <p>Groups can overlap. Unobserved values are missing readings.</p>}
     </section>
   )

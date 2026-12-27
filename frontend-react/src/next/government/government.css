@@ -34,8 +34,9 @@
 }
 .nx-government button:hover:enabled { background: #fff0da; }
 .nx-government button:disabled { opacity: .62; cursor: default; }
-.nx-government .nx-gov-primary { background: var(--gov-warm); border-color: #c17d3a; }
-.nx-government .nx-gov-primary:hover { background: #ffe1ba; }
+.nx-government .nx-gov-primary { flex: 1; background: #172838; color: white; border-color: #172838; }
+.nx-government .nx-gov-primary:hover:enabled { background: #254765; }
+.nx-government .nx-gov-primary:disabled { background: #dbe2e9; color: #475568; border-color: #b6c2ce; opacity: 1; }
 
 html:has(.nx-gov-dialog[open]) { overflow: hidden; }
 .nx-gov-dialog {
@@ -46,16 +47,20 @@ html:has(.nx-gov-dialog[open]) { overflow: hidden; }
   padding: 0;
   border: 1px solid #526b7c;
   border-radius: 19px;
-  background: #f3f7f8;
+  background: #f7f9fb;
   box-shadow: 0 20px 70px #00192e55;
   overscroll-behavior: contain;
+  scroll-padding-top: 74px;
+  scrollbar-width: thin;
+  scrollbar-color: #8ea6b7 #ebf0f4;
 }
 .nx-gov-dialog[open] { animation: nx-gov-in 190ms cubic-bezier(.2,.8,.2,1) both; }
 .nx-gov-dialog[open].is-leaving { animation: nx-gov-out 190ms ease-in both; }
-.nx-gov-dialog::backdrop { background: #081d2ac4; }
+.nx-gov-dialog::backdrop { background: #081d2ac4; animation: nx-gov-backdrop-in 190ms ease-out both; }
 .nx-gov-dialog.is-leaving::backdrop { animation: nx-gov-backdrop-out 190ms ease-in both; }
 @keyframes nx-gov-in { from { transform: translateY(12px); opacity: .35; } }
 @keyframes nx-gov-out { to { transform: translateY(9px); opacity: 0; } }
+@keyframes nx-gov-backdrop-in { from { opacity: 0; } }
 @keyframes nx-gov-backdrop-out { to { opacity: 0; } }
 
 .nx-gov-bar {
@@ -92,22 +97,49 @@ html:has(.nx-gov-dialog[open]) { overflow: hidden; }
 
 .nx-gov-hero {
   display: grid;
-  align-items: end;
-  grid-template-columns: minmax(0, 1fr) minmax(94px, 38%);
-  min-height: 138px;
-  background: #152f48;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) 38%;
+  background: #122c44;
   color: #fcf2e4;
 }
-.nx-gov-hero img { grid-column: 2; grid-row: 1; width: 100%; align-self: end; }
-.nx-gov-hero div { grid-column: 1; grid-row: 1; padding: 17px; }
-.nx-gov-hero h2 { margin: 3px 0; font-size: clamp(27px, 5vw, 46px); letter-spacing: -.045em; }
-.nx-gov-hero p { margin: 0; color: #c9dbe7; }
-.nx-gov-hero p:first-child { color: #ffcf92; font-weight: 700; }
+.nx-gov-hero img { grid-column: 2; grid-row: 1; width: 100%; height: auto; max-height: 145px; align-self: end; }
+.nx-gov-hero div { grid-column: 1; grid-row: 1; padding: 20px 0 20px 22px; }
+.nx .nx-gov-hero h2 { display: block; margin: 5px 0; font-size: clamp(27px, 6.5vw, 43px); letter-spacing: -.035em; font-weight: 540; color: #fff; }
+.nx-gov-hero p { margin: 0; color: #dceaff; font-size: 14px; line-height: 1.32; }
+.nx-gov-hero p:first-child { color: #9fdefa; font-weight: 620; font-size: 13px; }
 .nx-gov-body, .nx-gov-library { padding: 17px; display: grid; gap: 14px; }
 .nx-gov-body > h2, .nx-gov-library h2, .nx-gov-estimate h3 { margin: 0; }
-.nx-gov-goal .nx-gov-field { font-size: 1.12em; font-weight: 760; }
-.nx-gov-goal .nx-gov-actions { justify-content: space-between; }
-.nx-gov-goal .nx-gov-actions span { color: #415e73; }
+.nx-gov-compose { padding: 0; gap: 0; }
+.nx-gov-goal { padding: 16px 22px; }
+.nx-gov-goal label { display: block; margin-bottom: 8px; font-size: 16px; font-weight: 660; }
+.nx-gov-writing { background: white; padding: 12px 12px 6px; border-radius: 10px; border: 1px solid #97aec4; box-shadow: inset 3px 0 #e0762c; }
+.nx-gov-writing:focus-within { outline: 2px solid #438ada; outline-offset: 2px; }
+.nx-government .nx-gov-writing textarea {
+  display: block;
+  width: 100%;
+  font: 510 18px/1.35 'Bricolage Grotesque Variable', sans-serif;
+  letter-spacing: -.015em;
+  border: 0;
+  padding: 0;
+  color: #132e46;
+  min-height: 72px;
+  resize: vertical;
+  outline: none;
+}
+.nx-gov-goal .nx-gov-actions { justify-content: space-between; font-size: 13px; color: #385774; }
+.nx-gov-writing button { border: none; background: transparent; padding-inline: 0; min-height: 34px; color: #205d9a; }
+.nx-gov-options { padding-inline: 22px; background: #fff; }
+.nx-gov-option > summary { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 9px; align-items: center; min-height: 47px; font-size: 15px; list-style: none; }
+.nx-gov-option > summary::-webkit-details-marker { display: none; }
+.nx-gov-option summary svg { color: #345474; }
+.nx-gov-option[open] summary svg:last-child { transform: rotate(180deg); }
+.nx-gov-option .nx-gov-field, .nx-gov-library .nx-gov-field { font-weight: 590; }
+.nx-gov-option p, .nx-gov-tools label { color: #365470; font-size: 14px; }
+.nx-gov-use, .nx-gov-tools { padding: 14px 22px; }
+.nx-gov-use .nx-gov-actions { margin-top: 10px; gap: 8px; }
+.nx-gov-use button, .nx-gov-tools button { display: inline-flex; gap: 7px; justify-content: center; align-items: center; min-height: 44px; font-size: 14px; }
+.nx-gov-tools { display: grid; gap: 10px; border-top: 1px solid var(--gov-line); }
+.nx-gov-tools button { justify-self: end; }
 .nx-gov-field { display: grid; gap: 4px; min-width: 0; margin-block: 4px; }
 .nx-government .nx-gov-field :is(input, select, textarea), .nx .nx-gov-field > input.nx-select {
   width: 100%;
@@ -126,7 +158,7 @@ html:has(.nx-gov-dialog[open]) { overflow: hidden; }
 .nx-gov-options { border-block: 1px solid var(--gov-line); }
 .nx-government summary { cursor: pointer; font-weight: 700; padding: 9px 0; }
 .nx-gov-option + .nx-gov-option { border-top: 1px solid var(--gov-line); }
-.nx-gov-option summary span { color: #4b6578; font-weight: 500; margin-left: .55em; }
+.nx-gov-option summary span { color: #205d9a; font-weight: 590; font-size: 13px; text-align: right; max-width: min(26vw, 14rem); }
 .nx-gov-option[open] { padding-bottom: 12px; }
 .nx-gov-choices { display: grid; gap: 7px; border: 0; padding: 0; margin: 0; }
 .nx-gov-choices label { display: flex; align-items: baseline; gap: 8px; }
@@ -140,10 +172,11 @@ html:has(.nx-gov-dialog[open]) { overflow: hidden; }
   color: #20445e;
   background: #e1eef3;
   border-radius: 7px;
+  font-size: 13px;
 }
 .nx-gov-body p, .nx-gov-summary p, .nx-gov-library p { margin: 4px 0; }
 .nx-gov-library article { border-top: 1px solid var(--gov-line); padding-top: 9px; }
-.nx-gov-feedback { padding: 0 17px 12px; margin: 0; font-weight: 650; }
+.nx-gov-feedback { position: sticky; bottom: 0; background: #e2f2f1; border-top: 1px solid #8db4b0; padding: 10px 17px; margin: 0; font-weight: 610; font-size: 14px; }
 .nx-gov-objective { margin: 5px 0 0; overflow-wrap: anywhere; }
 .nx-gov-starting { padding: 10px 0; }
 .nx-gov-starting :is(dt, dd) { display: inline; overflow-wrap: anywhere; }
@@ -202,15 +235,24 @@ html:has(.nx-gov-dialog[open]) { overflow: hidden; }
   .nx-gov-bar { padding: 8px; gap: 4px; font-size: .9rem; }
   .nx-gov-bar button { padding-inline: 6px; }
   .nx-gov-pair { grid-template-columns: minmax(0, 1fr); }
-  .nx-gov-body, .nx-gov-library { padding: 12px; }
-  .nx-gov-hero div { padding: 13px; }
+  .nx-gov-body:not(.nx-gov-compose), .nx-gov-library { padding: 12px; }
+  .nx-gov-hero div { padding: 17px 0 15px 16px; }
+  .nx-gov-hero p { font-size: 13px; }
+  .nx-gov-goal, .nx-gov-tools, .nx-gov-options, .nx-gov-use { padding-inline: 16px; }
+  .nx-gov-bar { font-size: 13px; }
+  .nx-gov-writing .nx-gov-actions { font-size: 12px; }
   .nx-gov-feedback { padding-inline: 12px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .nx-gov-dialog[open], .nx-gov-dialog[open].is-leaving, .nx-gov-dialog.is-leaving::backdrop, .nx-gov-pulse { animation: none; }
+  .nx-gov-dialog[open], .nx-gov-dialog[open].is-leaving, .nx-gov-dialog::backdrop, .nx-gov-dialog.is-leaving::backdrop, .nx-gov-pulse { animation: none; }
 }
 
 @media (max-width: 375px) {
+  .nx-gov-goal, .nx-gov-tools, .nx-gov-options, .nx-gov-use { padding-inline: 12px; }
+  .nx-gov-bar { font-size: 12px; }
+  .nx-gov-bar button { padding-inline: 4px; }
+  .nx-gov-option > summary { font-size: 14px; gap: 6px; }
+  .nx-gov-use button { padding-inline: 8px; font-size: 13px; }
   .nx .nx-appbar:has(.nx-island-return) { gap: 4px; flex-wrap: wrap; }
   .nx .nx-appbar .nx-island-return { padding-inline: 6px; }
 }

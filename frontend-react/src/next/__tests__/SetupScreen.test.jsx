@@ -208,6 +208,34 @@ describe('SetupScreen', () => {
     expect(onStart).not.toHaveBeenCalled()
   })
 
+  test('an objective is enough to save and reuse a type when storage is blocked', () => {
+    const storage = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota') })
+    const media = vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: true })
+    try {
+      screenWith()
+      const open = () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Test an AI mayor' }))
+        return within(screen.getByRole('dialog', { name: 'Government of Town B' }))
+      }
+      const editor = open()
+      const objective = 'Keep the shops open.'
+      fireEvent.change(editor.getByLabelText('What should it achieve?'), { target: { value: objective } })
+      fireEvent.click(editor.getByRole('button', { name: 'Save type' }))
+      expect(editor.getByRole('status')).toHaveTextContent('during this visit')
+      fireEvent.click(editor.getByRole('button', { name: 'Compare' }))
+      expect(screen.queryByRole('dialog')).toBeNull()
+      const reopened = open()
+      fireEvent.click(reopened.getByRole('button', { name: 'Saved' }))
+      expect(reopened.getByLabelText('Type name')).toHaveValue(objective)
+      expect(reopened.getByRole('button', { name: 'Export' })).toBeEnabled()
+      fireEvent.click(reopened.getByRole('button', { name: 'Use type' }))
+      expect(reopened.getByLabelText('What should it achieve?')).toHaveValue(objective)
+    } finally {
+      storage.mockRestore()
+      media.mockRestore()
+    }
+  })
+
   test('a server that stopped answering while it built the towns says so, without the start command', () => {
     screenWith({ problem: { kind: 'dropped', message: '' } })
     const alert = screen.getByRole('alert')

@@ -1,4 +1,5 @@
 import { useId, useRef, useState } from 'react'
+import { Ban, BookOpen, ChevronDown, Copy, KeyRound, Save, SlidersHorizontal, Users } from 'lucide-react'
 import { BANS, GROUPS, PROVIDERS, importType, readLibrary, scheduledReviews, validateType, writeLibrary } from './profile.js'
 import market from './market.svg'
 import './government.css'
@@ -16,6 +17,17 @@ function CheckChoices({ legend, options, chosen = [], onChange }) {
   )
 }
 
+function OptionTitle({ icon: Icon, children, value }) {
+  return (
+    <summary>
+      <Icon size={18} aria-hidden="true" />
+      {children}
+      <span>{value}</span>
+      <ChevronDown size={16} aria-hidden="true" />
+    </summary>
+  )
+}
+
 function Traits({ profile, patch }) {
   const [priorities, setPriorities] = useState(() => profile.priorities?.join('\n') ?? '')
   const option = (key, value) => {
@@ -26,7 +38,7 @@ function Traits({ profile, patch }) {
   return (
     <>
       <details className="nx-gov-option">
-        <summary>Beliefs and priorities</summary>
+        <OptionTitle icon={BookOpen} value={profile.priorities?.length || (profile.beliefs ? 'Set' : 'Optional')}>Beliefs and priorities</OptionTitle>
         <label className="nx-gov-field">Core beliefs
           <textarea rows={2} maxLength={800} value={profile.beliefs ?? ''} onChange={event => option('beliefs', event.target.value)} />
         </label>
@@ -38,12 +50,12 @@ function Traits({ profile, patch }) {
         </label>
       </details>
       <details className="nx-gov-option">
-        <summary>Who comes first <span>{profile.favor?.length ? profile.favor.map(key => GROUPS[key]).join(', ') : 'Optional'}</span></summary>
+        <OptionTitle icon={Users} value={profile.favor?.length ? profile.favor.map(key => GROUPS[key]).join(', ') : 'Optional'}>Who comes first</OptionTitle>
         <CheckChoices legend="Groups to favor" options={GROUPS} chosen={profile.favor} onChange={favor => patch({ ...profile, favor })} />
         <p>Groups can overlap. The review shows the outcomes the town can observe.</p>
       </details>
       <details className="nx-gov-option">
-        <summary>Temperament <span>{[profile.patience, profile.risk].filter(Boolean).join(', ') || 'Optional'}</span></summary>
+        <OptionTitle icon={SlidersHorizontal} value={[profile.patience, profile.risk].filter(Boolean).join(', ') || 'Optional'}>Temperament</OptionTitle>
         <div className="nx-gov-pair">
           <label className="nx-gov-field">Patience
             <select value={profile.patience ?? ''} onChange={event => option('patience', event.target.value)}>
@@ -58,7 +70,7 @@ function Traits({ profile, patch }) {
         </div>
       </details>
       <details className="nx-gov-option">
-        <summary>Policy bans <span>{profile.forbidden?.length || 'None'}</span></summary>
+        <OptionTitle icon={Ban} value={profile.forbidden?.length ? `${profile.forbidden.length} chosen` : 'None'}>Policy bans</OptionTitle>
         <CheckChoices legend="Policies to prohibit" options={BANS} chosen={profile.forbidden} onChange={forbidden => patch({ ...profile, forbidden })} />
       </details>
     </>
@@ -86,7 +98,7 @@ function Connection({ town, government, onChange, accounts }) {
   }
   return (
     <details className="nx-gov-option">
-      <summary>Model and API access <span>{provider?.name ?? 'Choose provider'}</span></summary>
+      <OptionTitle icon={KeyRound} value={provider?.name ?? 'Choose provider'}>Model and API access</OptionTitle>
       <div className="nx-gov-pair">
         <label className="nx-gov-field">Provider and shared account
           <select value={government.provider} onChange={event => {
@@ -176,14 +188,15 @@ function Library({ types, update, applyType, secrets, report }) {
   )
 }
 
-export default function GovernmentEditor({ town, index, towns, years, onChange, onCopy, onClose, accounts }) {
+export default function GovernmentEditor({ town, index, towns, years, onChange, onCopy, onClose, accounts, temporaryLibrary, onTemporaryLibrary }) {
   const government = town.government
   const { profile } = government
   const [pane, setPane] = useState('goal')
-  const [library, setLibrary] = useState(readLibrary)
+  const [library, setLibrary] = useState(() => temporaryLibrary ?? readLibrary())
   const typesRef = useRef(null)
   const [message, setMessage] = useState('')
   const [name, setName] = useState('')
+  const goalId = useId()
   const [copyConnection, setCopyConnection] = useState(false)
   const [destination, setDestination] = useState(() => index === 0 ? 1 : 0)
   const [revision, setRevision] = useState(0)
@@ -197,16 +210,21 @@ export default function GovernmentEditor({ town, index, towns, years, onChange, 
       else if (index == null) types.push(validateType(type, secrets()))
       else types[index] = validateType(type, secrets())
       typesRef.current = types
-      setLibrary({ types, warning: writeLibrary(types) })
+      const next = { types, warning: writeLibrary(types) }
+      setLibrary(next)
+      onTemporaryLibrary(next.warning ? next : null)
       setMessage(type === null ? 'Type deleted.' : 'Type saved.')
     } catch (error) { setMessage(error.message) }
   }
   const applyType = type => {
     patch(structuredClone(type.profile))
+    setName(type.name)
     setRevision(n => n + 1)
     setPane('goal')
     setMessage(`Using ${type.name}.`)
   }
+  const defaultName = Array.from(profile.objective.trim().replace(/\s+/g, ' ')).slice(0, 80).join('')
+  const saveType = () => update({ version: 1, name: name.trim() || defaultName, profile })
   return (
     <GovernmentDialog label={`Government of ${town.label}`} onClose={onClose}>
       {close => (
@@ -223,45 +241,53 @@ export default function GovernmentEditor({ town, index, towns, years, onChange, 
           ) : (
             <>
               <div className="nx-gov-hero">
-                <img src={market} alt="" />
-                <div><p>AI government</p><h2>Give it a goal</h2><p>It chooses how to get there.</p></div>
+                <img src={market} alt="" width="146" height="96" />
+                <div><p>{town.label} · AI government</p><h2>Give it a goal</h2><p>It chooses how to get there.</p></div>
               </div>
-              <div className="nx-gov-body">
+              <div className="nx-gov-body nx-gov-compose">
                 <section className="nx-gov-goal">
-                  <label className="nx-gov-field">What should it achieve?
-                    <textarea maxLength={1200} rows={3} value={profile.objective} placeholder="Describe what you want for this town."
+                  <label htmlFor={goalId}>What should it achieve?</label>
+                  <div className="nx-gov-writing">
+                    <textarea id={goalId} maxLength={1200} rows={3} value={profile.objective} placeholder="Give this government a goal."
                       onChange={event => patch({ ...profile, objective: event.target.value })} />
-                  </label>
-                  <div className="nx-gov-actions">
-                    <span>Only the goal is required for a type.</span>
-                    <button type="button" onClick={() => patch({ ...profile, objective: goals[(goals.indexOf(profile.objective) + 1) % goals.length] })}>Try an example</button>
+                    <div className="nx-gov-actions">
+                      <span>Only the goal is required</span>
+                      <button type="button" onClick={() => patch({ ...profile, objective: goals[(goals.indexOf(profile.objective) + 1) % goals.length] })}>Try an example</button>
+                    </div>
                   </div>
                 </section>
                 <div className="nx-gov-options">
                   <Traits key={revision} profile={profile} patch={patch} />
                   <Connection town={town.label} government={government} onChange={onChange} accounts={accounts} />
                 </div>
-                <div className="nx-gov-strip"><span><strong>{scheduledReviews(years * 52)}</strong> reviews in {years} {years === 1 ? 'year' : 'years'}</span><span>First in <strong>week 15</strong></span></div>
-                <div className="nx-gov-pair">
-                  <label className="nx-gov-field">Name this type
-                    <input value={name} maxLength={80} onChange={event => setName(event.target.value)} />
-                  </label>
-                  <label className="nx-gov-field">Copy this type to
-                    <select value={destination} onChange={event => setDestination(Number(event.target.value))}>
-                      {towns.map((item, i) => i !== index && <option value={i} key={item.label}>{item.label}</option>)}
-                    </select>
-                  </label>
-                  <button type="button" onClick={() => update({ version: 1, name, profile })}>Save type</button>
-                  <button type="button" onClick={() => {
+                <section className="nx-gov-use">
+                  <div className="nx-gov-strip"><span><strong>{scheduledReviews(years * 52)}</strong> reviews in {years} {years === 1 ? 'year' : 'years'}</span><span>First in <strong>week 15</strong></span></div>
+                  <div className="nx-gov-actions">
+                    <button type="button" disabled={!profile.objective.trim()} onClick={saveType}><Save size={16} aria-hidden="true" />Save type</button>
+                    <button type="button" className="nx-gov-primary" disabled={!profile.objective.trim()} onClick={close}>Use for {town.label} ›</button>
+                  </div>
+                </section>
+                <section className="nx-gov-tools">
+                  <div className="nx-gov-pair">
+                    <label className="nx-gov-field">Name this type
+                      <input value={name} placeholder={defaultName || 'Optional'} maxLength={80} onChange={event => setName(event.target.value)}
+                        onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); saveType() } }} />
+                    </label>
+                    <label className="nx-gov-field">Copy this type to
+                      <select value={destination} onChange={event => setDestination(Number(event.target.value))}>
+                        {towns.map((item, i) => i !== index && <option value={i} key={item.label}>{item.label}</option>)}
+                      </select>
+                    </label>
+                  </div>
+                  {government.provider && <label><input type="checkbox" checked={copyConnection} onChange={event => setCopyConnection(event.target.checked)} /> Use the same model and shared provider account in the other town</label>}
+                  <button type="button" disabled={!profile.objective.trim()} onClick={() => {
                     try {
                       const type = validateType({ version: 1, name: 'Copy', profile }, secrets())
                       onCopy(destination, type.profile, copyConnection)
                       setMessage(`Copied the type to ${towns[destination].label}.`)
                     } catch (error) { setMessage(error.message) }
-                  }}>Copy type</button>
-                </div>
-                {government.provider && <label><input type="checkbox" checked={copyConnection} onChange={event => setCopyConnection(event.target.checked)} /> Use the same model and shared provider account in the other town</label>}
-                <button type="button" className="nx-gov-primary" disabled={!profile.objective.trim()} onClick={close}>Use for {town.label} ›</button>
+                  }}><Copy size={15} aria-hidden="true" />Copy type</button>
+                </section>
               </div>
             </>
           )}

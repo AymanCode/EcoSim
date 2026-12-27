@@ -5,7 +5,7 @@
 //          towns: [{ label, color, policy /* catalogued levers */ }], households, years, seed,
 //          editing: index of the town whose rules are open, or null }
 import { newGovernment } from '../government/profile.js'
-import { useMemo, useReducer } from 'react'
+import { useMemo, useReducer, useState } from 'react'
 import { DEFAULT_POLICY, QUESTIONS, TOWN_COLORS } from '../catalog.js'
 import { HOUSEHOLD_STEP, TOWN_LABELS, YEARS, householdCap, rollSeed } from '../live/plan.js'
 
@@ -130,6 +130,9 @@ function reducer(state, action) {
 
 export default function useSetup({ random = Math.random } = {}) {
   const [state, dispatch] = useReducer(reducer, random, init)
+  // This fallback survives closing the editor and visiting a run. It never
+  // enters a town plan or a socket, even when storage access is denied.
+  const [temporaryLibrary, setTemporaryLibrary] = useState(null)
 
   const actions = useMemo(() => ({
     setMode: mode => dispatch({ type: 'mode', mode }),
@@ -157,5 +160,5 @@ export default function useSetup({ random = Math.random } = {}) {
     seed: state.seed,
   }), [state.mode, state.questionId, state.towns, state.households, state.years, state.seed])
 
-  return { state, actions, plan }
+  return { state, actions, plan, temporaryLibrary, setTemporaryLibrary }
 }

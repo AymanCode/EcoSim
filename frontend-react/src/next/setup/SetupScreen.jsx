@@ -437,6 +437,7 @@ export default function SetupScreen({ setup, onStart, onWatchExample, problem = 
       </div>
       {governmentEditor != null && compare && towns[governmentEditor]?.government && (
         <GovernmentEditor town={towns[governmentEditor]} index={governmentEditor} towns={towns} years={years} accounts={accounts}
+          temporaryLibrary={setup.temporaryLibrary} onTemporaryLibrary={setup.setTemporaryLibrary}
           onChange={government => actions.setGovernment(governmentEditor, government)}
           onCopy={(destination, profile, copyConnection) => actions.setGovernment(destination, {
             ...(copyConnection ? towns[governmentEditor].government : towns[destination].government ?? newGovernment()), profile,
