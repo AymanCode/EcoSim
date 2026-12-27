@@ -10,7 +10,42 @@
 .island.rush #back {
   margin-block: 0;
 }
+.island.rush #corner > :is([data-jobless], [data-loss]) {
+  display: none;
+}
+@media (min-width: 900px) {
+  .island.rush #corner > :is([data-jobless], [data-loss]):not([hidden]) {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    vertical-align: middle;
+    margin-right: 10px;
+    min-height: 44px;
+    padding: 0 10px 0 14px;
+    border-radius: 8px;
+    background: var(--fill);
+    font-size: 17px;
+    white-space: nowrap;
+  }
+  .island.rush #corner > :is([data-jobless], [data-loss]) b {
+    color: var(--acc);
+    font-variant-numeric: tabular-nums;
+  }
+  .island.rush #corner > [data-loss] b svg {
+    width: 0.9em;
+    height: 0.9em;
+    vertical-align: -0.08em;
+  }
+  .island.rush #corner > [data-jobless] svg {
+    width: 16px;
+    transform: rotate(180deg);
+  }
+  .island.rush #corner > :is([data-jobless], [data-loss]):is(:hover, :focus-visible) {
+    background: var(--line);
+  }
+}
 .island.rush #begin,
+.island.rush .meet-pair,
 .island.rush .hall-link,
 .island.rush #more,
 .island.rush .trip {
@@ -47,15 +82,28 @@
   font-size: clamp(15px, 1.45vw, 20px);
   text-wrap: balance;
 }
-.island.rush #labels .switch-town {
+.island.rush #labels .town-choice {
   background: var(--fill);
   border-radius: 8px;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  flex-direction: column;
   font-size: 20px;
   font-weight: 650;
+  line-height: 1.05;
+}
+.island.rush #labels .switch-town {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: inherit;
+  font: inherit;
+}
+.island.rush #labels .town-choice .town-policy {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--ink);
 }
 .island.rush .switch-town svg {
   color: var(--acc);

@@ -2,6 +2,7 @@ import { clock, root } from '../view/core.js'
 import { on, onClose, frame, watchSize } from '../view/lease.js'
 import { cv, dock, sheet, sel } from '../view/kit.js'
 import { Graph } from '../view/graph.js'
+import { player } from '../view/player.js'
 import { towns } from '../view/towns.js'
 
 // Request frames only while needed. Use elapsed time rather than assuming
@@ -10,7 +11,8 @@ export function schedule(draw, moving) {
   let queued = false,
     last = null,
     due = 0
-  const hidden = () => document.hidden || root.parentElement?.inert
+  // Setup keeps input blocked until the new map has drawn its first frame.
+  const hidden = () => document.hidden || (root.parentElement?.inert && !player.onDraw)
   function wake() {
     if (queued || hidden()) return
     queued = true

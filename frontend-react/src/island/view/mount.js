@@ -102,9 +102,10 @@ function navigation(root, flat, draw) {
 
 let open = null
 
-export function mountIsland(host, { onReady } = {}) {
+export function mountIsland(host, { onReady, onFailed } = {}) {
   open?.()
   clock.reset()
+  const exploration = {}
   let close, first = true
   const dispose = () => {
     if (open !== dispose) return
@@ -132,7 +133,7 @@ export function mountIsland(host, { onReady } = {}) {
     host.append(root)
     setRoot(root)
     setSize(0)
-    bootKit()
+    bootKit(exploration)
     navigation(root, flat, draw)
     const ready = () => {
       if (switching) root.querySelector('.maps [aria-pressed="true"]')?.focus({ preventScroll: true })
@@ -151,6 +152,7 @@ export function mountIsland(host, { onReady } = {}) {
         noGraphics(root, draw)
       }
       if (switching) root.querySelector('button, a')?.focus()
+      onFailed?.()
     }
     lease.onError = failed
     const water = root.querySelector('.water')

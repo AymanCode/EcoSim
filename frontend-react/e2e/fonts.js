@@ -1,6 +1,6 @@
 // The Run screen's two web fonts (--nx-disp and --nx-body), which next.css
-// imports from Google Fonts.
-export const RUN_SCREEN_FONTS = ['Bricolage Grotesque', 'Instrument Sans']
+// imports from the packages it ships with.
+export const RUN_SCREEN_FONTS = ['Bricolage Grotesque Variable', 'Instrument Sans Variable']
 
 const DECLARED_MS = 30_000
 
@@ -13,7 +13,7 @@ export async function runScreenFonts(page) {
   await page.waitForFunction(families => families.every(family => [...document.fonts]
     .some(face => face.family.replace(/["']/g, '') === family)), RUN_SCREEN_FONTS, { timeout: DECLARED_MS })
     .catch(error => {
-      throw new Error(`${RUN_SCREEN_FONTS.join(' and ')} were not declared within ${DECLARED_MS / 1000} s; the Run screen loads them from Google Fonts. ${error.message}`)
+      throw new Error(`${RUN_SCREEN_FONTS.join(' and ')} were not declared within ${DECLARED_MS / 1000} s; next.css imports them. ${error.message}`)
     })
   // Every face of both families, each weight and subset, not only those the
   // first paint asked for.

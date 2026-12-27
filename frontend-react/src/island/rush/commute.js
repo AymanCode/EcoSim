@@ -20,7 +20,7 @@ export function district(town, plan) {
   const lots = new Map(),
     trips = new Map()
   let previous = -1
-  return function reading(k, selected) {
+  return function reading(k, selected, selectedFirm) {
     if (k < previous) {
       lots.clear()
       previous = -1
@@ -37,17 +37,32 @@ export function district(town, plan) {
       }
     }
     previous = k
+    // Borrow a site for this view only. The next reading must still replay
+    // the usual addresses, and every route must end at a displayed shop.
+    let shown = lots
+    if (selectedFirm && !lots.has(selectedFirm) && lots.size && town.firms.includes(selectedFirm) && alive(selectedFirm, k)) {
+      shown = new Map(lots)
+      const [last, lot] = Array.from(lots).at(-1)
+      shown.delete(last)
+      shown.set(selectedFirm, lot)
+    }
     // A selected employee outside the sample takes a spot in it. The
     // simulation has no addresses, birth places or travel modes.
     const n = Math.min(town.hh.length, plan.homes.length)
     const residents = Array.from({ length: n }, (_, i) => town.hh[Math.floor((i * town.hh.length) / n)])
-    if (n && selected && !residents.includes(selected)) residents[n - 1] = selected
+    if (n && selected && selected.J[k] !== GONE && !residents.includes(selected)) residents[n - 1] = selected
     const people = []
     residents.forEach((h, i) => {
-      if (h.J[k] === GONE || h.noHome(k)) return
-      const home = plan.homes[i],
-        firm = h.J[k] < NOT_WORKING ? town.firms[h.J[k]] : null,
-        lot = lots.get(firm)
+      if (h.J[k] === GONE) return
+      const health = hp(h, k)
+      const firm = h.J[k] < NOT_WORKING ? town.firms[h.J[k]] : null
+      if (h.noHome(k)) {
+        // Show the selected person on the public paving by the hall.
+        // There is no doorstep and therefore no route to draw.
+        if (h === selected) people.push({ h, health, firm, home: null, square: { x: plan.hall.x + 32, y: plan.hall.y + 22 } })
+        return
+      }
+      const home = plan.homes[i], lot = shown.get(firm)
       let trip = trips.get(i)
       if (!trip || trip.h !== h || trip.lot !== lot || trip.firm !== firm) {
         const way = lot ? plan.route(home, lot, 1.4 + rnd(i) * 0.8) : null
@@ -55,9 +70,9 @@ export function district(town, plan) {
         trip = { home, h, lot, firm, way, mode, delay: rnd(i * 3.7) * 0.17 }
         trips.set(i, trip)
       }
-      people.push({ ...trip, poor: hp(h, k) < 2 })
+      people.push({ ...trip, health })
     })
-    const shops = Array.from(lots, ([f, lot]) => {
+    const shops = Array.from(shown, ([f, lot]) => {
       const share = sells(f) ? Math.sqrt(f.sh[k] || 0) : 0
       return { f, lot, a: sells(f) ? { r: 13 + 22 * share, h: 6 + 7 * share } : { r: 26, h: 10 } }
     })
@@ -68,6 +83,7 @@ export function district(town, plan) {
 // Illustration within one reading. The clock never fabricates economic
 // events. Both legs use the same pavement, right up to the doorstep.
 export function commute(trip, day) {
+  if (trip.square) return { at: 'square', ...trip.square }
   const { way, mode, delay } = trip
   const time = day - delay
   if (!way || time < 0) return { at: 'home' }

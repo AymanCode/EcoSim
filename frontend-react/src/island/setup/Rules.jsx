@@ -224,16 +224,23 @@ function Changes({ list }) {
   )
 }
 
+const YEAR_SAYS = {
+  year: 'This year is already worked out. The change can start next year.',
+  last: 'This town has reached its last week, so its rules can no longer change.',
+}
+
 // Rules for a town that is running: the board, a draft, and the way to start it.
+// `pending` is { changes, error, later }: on its way, refused with `error`, or with `later` a draft again, because the
+// year ended first. `next` is 'year' when the change needs another year and 'last' when there can be none.
 // `notes` says for a lever that was changed since when that holds.
-export default function Rules({ town, rules, pending, notes = {}, onApply }) {
+export default function Rules({ town, rules, pending, notes = {}, next = null, onApply, onDraft, onUndo }) {
   const [mine, setMine] = useState(() => pending?.changes ?? {})
   const [sent, setSent] = useState(() => pending?.changes ?? null)
   const [heard, setHeard] = useState(() => JSON.stringify(pending ?? null))
   const [quiet, setQuiet] = useState(false)
   const [took, setTook] = useState(NOTHING)
   const [kept, setKept] = useState(NOTHING)
-  const box = useRef(null), foot = useRef(null)
+  const box = useRef(null), foot = useRef(null), pressed = useRef(null)
 
   // The server's answer, read by content: the same answer may come as a new object every week.
   const news = JSON.stringify(pending ?? null)
@@ -245,8 +252,9 @@ export default function Rules({ town, rules, pending, notes = {}, onApply }) {
       setSent(pending.changes)
     }
   }
-  const waiting = Boolean(pending) && !pending.error
-  const refused = Boolean(pending?.error) && !quiet
+  const waiting = Boolean(pending) && !pending.error && !pending.later
+  const over = waiting ? null : next
+  const refused = Boolean(pending?.error) && !quiet && !over
 
   const landed = sent && !pending && !Object.keys(changesBetween(rules, { ...rules, ...sent })).length
   if (landed) {
@@ -268,21 +276,41 @@ export default function Rules({ town, rules, pending, notes = {}, onApply }) {
     .flatMap(rule => rule.levers.filter(lever => lever in mine).map(lever => [lever, mine[lever]])))
   if (Object.keys(rest).length !== Object.keys(mine).length) setMine(rest)
 
+  // Once only another year can take it, a choice is kept outside the panel, so closing the panel does not lose it.
+  const picked = JSON.stringify(rest), keep = over === 'year' || Boolean(pending?.later)
+  useEffect(() => {
+    if (keep) onDraft?.(JSON.parse(picked))
+  }, [picked, keep, onDraft])
+
   const draft = { ...rules, ...rest }
   const list = ruleChanges(rules, draft, town?.n)
   const open = list.length > 0
   // The footer keeps its words while it slides away.
   if (open && JSON.stringify(list) !== JSON.stringify(kept)) setKept(list)
 
+  // The sentence keeps its words while it folds away, and the footer its button.
+  const [told, setTold] = useState(null)
+  if (open && over && told !== over) setTold(over)
+  const [last, setLast] = useState({ waiting, over, refused })
+  const face = open ? { waiting, over, refused } : last
+  if (open && (last.waiting !== waiting || last.over !== over || last.refused !== refused)) setLast(face)
+
   // The rule being changed stays in view when the footer comes up over the board.
   useLayoutEffect(() => {
     if (!open) return
     box.current?.querySelector('.ru-active')?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
   }, [open])
-  // The button that was pressed goes away, so focus moves to what took its place.
-  useEffect(() => {
-    if (waiting && foot.current?.contains(document.activeElement)) foot.current.focus({ preventScroll: true })
-  }, [waiting])
+  // The button in focus goes away, so focus moves to what took its place, and back to the rule at the end.
+  useLayoutEffect(() => {
+    const active = document.activeElement, there = foot.current
+    if (!there || !(there.contains(active) || (active === document.body && pressed.current))) return
+    // The rule that was changed, unless the player went on to another kind of rules.
+    if (!open) {
+      const rule = box.current.querySelector(`.ru-pane:not([inert]) [data-rule="${kept[0]?.id}"] :is(input[type=range], input:checked)`)
+      ;(rule ?? box.current.querySelector('[role=tab][aria-selected=true]'))?.focus({ preventScroll: true })
+    }
+    else if (!there.contains(active)) (there.querySelector('.ru-start') ?? there).focus({ preventScroll: true })
+  }, [waiting, over, open, kept])
 
   const noteOf = rule => waiting && rule.levers.some(lever => lever in pending.changes)
     ? 'Starts soon'
@@ -302,16 +330,20 @@ export default function Rules({ town, rules, pending, notes = {}, onApply }) {
     setQuiet(true)
     setSent(null)
     setMine({})
+    onUndo?.()
     box.current?.querySelector('.ru-active input:not(:disabled)')?.focus({ preventScroll: true })
   }
   return (
     <section className={`ru-panel${open ? ' ru-drafting' : ''}`} ref={box} aria-label={town?.name ? `Rules of ${town.name}` : 'Rules'}>
       <RuleBoard rules={rules} draft={draft} people={town?.n} onChange={change} locked={waiting} took={took} noteOf={noteOf} />
-      <div className="ru-foot" ref={foot} tabIndex={-1} inert={!open} aria-hidden={!open || undefined}>
+      <div className="ru-foot" ref={foot} tabIndex={-1} inert={!open} aria-hidden={!open || undefined}
+        onFocus={() => { pressed.current = true }} onBlur={event => { if (event.relatedTarget) pressed.current = false }}
+      >
         <p className={`ru-refused${refused ? ' ru-on' : ''}`} role="alert">{refused ? 'The town hall could not make this change.' : ''}</p>
+        <p className={`ru-said${open && over ? ' ru-on' : ''}`} aria-live="polite"><span>{YEAR_SAYS[told]}</span></p>
         <div className="ru-do">
           <Changes list={open ? list : kept} />
-          {waiting ? (
+          {face.waiting ? (
             <p className="ru-wait" role="status">
               <b>Starts soon</b>
               <span aria-hidden="true">{[0, 1, 2, 3, 4, 5, 6].map(day => <i key={day} style={{ animationDelay: `${day * 0.18}s` }} />)}</span>
@@ -319,7 +351,9 @@ export default function Rules({ town, rules, pending, notes = {}, onApply }) {
           ) : (
             <>
               <button type="button" className="ru-undo" aria-label="Undo" onClick={undo}><Undo /></button>
-              <button type="button" className="ru-start" onClick={start}>{refused ? 'Try again' : 'Start this rule'}</button>
+              {/* Each its own button: a press that began on one must not end on the other. */}
+              {face.over === 'year' && <button key="year" type="button" className="ru-start" onClick={start}>Add a year and apply</button>}
+              {!face.over && <button key="now" type="button" className="ru-start" onClick={start}>{face.refused ? 'Try again' : 'Start this rule'}</button>}
             </>
           )}
         </div>

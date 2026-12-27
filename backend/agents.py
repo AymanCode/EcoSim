@@ -158,6 +158,9 @@ class HouseholdAgent(AgentMixin):
     last_tick_deposit_start: float = 0.0  # Bank deposit at the same moment, so wellbeing measures liquid wealth
     last_tick_ledger: Dict[str, float] = field(default_factory=dict)
     ledger_cash_start: float = 0.0
+    # $ put into (-) or got back from (+) a business it owns this tick, apart from payouts. Also in the ledger's
+    # "other"; written for the PEOPLE message only and read by no rule.
+    last_business_money: float = 0.0
     last_dividend_firm_ids: List[int] = field(default_factory=list)
     owned_firm_ids: List[int] = field(default_factory=list)
     is_misc_beneficiary: bool = False
@@ -397,6 +400,7 @@ class HouseholdAgent(AgentMixin):
         self.last_transfer_income = 0.0
         self.last_dividend_income = 0.0
         self.last_other_income = 0.0
+        self.last_business_money = 0.0
         self.last_dividend_firm_ids = []
         self.education_active_this_tick = False
 

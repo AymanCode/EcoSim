@@ -20,7 +20,6 @@ import {
   hv,
   kOf,
   lerp,
-  life,
   loop,
   mix,
   money,
@@ -40,7 +39,10 @@ import {
   yearWeek,
 } from './core.js'
 import { Cards } from './cards.js'
-import { FID, T, towns } from './towns.js'
+import { explore } from './explore.js'
+import { T, towns } from './towns.js'
+import { knownFirm } from './resident.js'
+import { headlineLoss } from './staffing.js'
 import { GONE, UNABLE, tickOfStep } from '../codes.js'
 import { Person } from '../live/person.js'
 import { Graph } from './graph.js'
@@ -48,11 +50,18 @@ import { Hall } from './hall.js'
 import { LEADERS, PLACES, need } from './recorded.js'
 import { frame, lease, on, onClose } from './lease.js'
 import { player } from './player.js'
+import { HEALTH_COLORS } from './health.js'
+export { HEALTH_COLORS, HEALTH_LABELS } from './health.js'
 
 const page_ =
   () => `<canvas id="cv"></canvas><div id="labels"></div><header><button id="back" aria-label="Back" hidden>${ICON.back}</button><h1 id="h1"></h1><div id="corner"></div></header>
-<div id="dock"><div id="say"><p></p><button id="more" hidden><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button></div><div id="key"></div><div id="ask" hidden></div><div id="tb"></div><nav aria-label="Main"><a href="#places">Places</a><a href="#compare">Compare</a><a href="#leaders">Leaders</a></nav></div><aside id="sheet"></aside><div id="pick" role="dialog" aria-label="Choose a place"></div>`
-export let cv, labels, dock, sheet, say, ask
+<div id="dock"><div id="say"><button type="button" data-loss aria-controls="sheet" hidden></button><p></p><button id="more" hidden><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5l7 7-7 7"/></svg></button></div><div id="key"></div><div id="ask" hidden></div><div id="tb"></div><nav aria-label="Main"><a href="#places">Places</a><a href="#compare">Compare</a><a href="#leaders">Leaders</a></nav></div><aside id="sheet"></aside><div id="pick" role="dialog" aria-label="Choose a place"></div>`
+export let cv, labels, dock, sheet, say, ask, loss
+// The arrow from what a number was to what it is now.
+const TO =
+  '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="to"><path d="M4 12h15M13 6l6 6-6 6"/></svg>'
+let guide
+export const featuredBusiness = () => guide.business
 const TRADE = {
     f: ['Food', '#ef6f5c'],
     s: ['Services', '#5fa9e6'],
@@ -138,7 +147,9 @@ export function shut() {
   trail.length = 0
   if (was && ran) clock.on = true
   ran = false
-  app.unselect?.()
+  const trigger = opener
+  opener = null
+  app.unselect?.(trigger)
   if (route.v === 'leaders' && route.a) {
     if (was) return Lead.draw()
     sheet.classList.remove('on')
@@ -147,32 +158,45 @@ export function shut() {
   }
   sheet.classList.remove('on')
   dock.classList.remove('side')
+  if (trigger) frame(() => {
+    if (isOn()) return
+    drawLoss()
+    let target = trigger
+    if (!trigger.isConnected) {
+      if (trigger.matches('[data-jobless]')) target = $('#corner [data-jobless]')
+      else if (trigger.matches('[data-loss]')) target = loss
+      else if ($('[data-n^="l:"]', trigger)) target = $('#labels button [data-n^="l:"]')?.closest('button')
+    }
+    // Looking around in the Staff chart can end in a week without a loss to come back to.
+    if (target === loss && loss.hidden) target = beside()
+    target?.focus({ preventScroll: true })
+  })
 }
 export const head = (a, b) =>
   `<div class="shead">${trail.length ? `<button class="b" aria-label="Back to the last card">${ICON.back}</button>` : ''}<h2>${a}<small>${b}</small></h2><button class="x" aria-label="Close">${ICON.x}</button></div>`
 
 // Three states of health, the same on every page: 2 well, 1 poorly but able to work, 0 too ill to work.
 export const hp = (h, k) => (h.J[k] === UNABLE || h.J[k] === GONE ? 0 : h.he[k] < 50 ? 1 : 2),
-  SICK = '#f58fb3',
+  SICK = HEALTH_COLORS[0],
   HEALTH = ['Too ill to work', 'Poorly', 'Well']
-export const sickN = (id, t) => {
+export const healthCounts = (id, t) => {
   const { J, E } = T(id).folk
-  let a = 0,
-    b = 0
+  let unable = 0, poorly = 0, here = 0
   eachAt(
     id,
     kOf(id, t),
     (q) => {
-      if (J[q] === UNABLE || J[q] === GONE) a++
-      else if (E[q] < 50) b++
+      if (J[q] === GONE) return
+      here++
+      if (J[q] === UNABLE) unable++
+      else if (E[q] < 50) poorly++
     },
     folkOf(id).length,
   )
-  return [a, b]
+  return { unable, poorly, here }
 }
 // people counted on the page: the ones in the town, times how often they are repeated in a bigger one
-const crowdOf = (id) => folkOf(id),
-  said = (id, n) => Math.round(n * grow(id)).toLocaleString('en-US')
+const said = (id, n) => Math.round(n * grow(id)).toLocaleString('en-US')
 export const sells = (f) => f.k === 'Food' || f.k === 'Services',
   share = (f, k) => (sells(f) ? f.sh[k] : 0),
   spent = (f) => (f.k === 'Food' ? 'on food' : 'on services')
@@ -181,18 +205,27 @@ export const giant = (id, k) =>
       .firms.filter((f) => sells(f) && !f.b && alive(f, k))
       .sort((a, b) => b.sh[k] - a.sh[k])[0] || null,
   GIANT = 0.3
+// Nobody but the town may be selling yet.
+export const noShops = (id, k) =>
+  T(id).firms.some((f) => sells(f) && f.b && alive(f, k)) ? 'The town co-ops make every sale' : 'No shops yet'
 export const warm = (id, t) => mood01(id, t),
   TEMP = ['#4f79ad', '#8a8fa8', '#f0a44e']
 export const lensSay = (id, t) => {
   const k = stepOf(t)
   if (q === 'health') {
-    const [a, b] = sickN(id, t)
-    return `<b>${said(id, a + b)}</b>of ${said(id, crowdOf(id).length)} in poor health, ${said(id, a)} too ill to work`
+    const { unable, poorly, here } = healthCounts(id, t)
+    return `<b>${said(id, unable + poorly)}</b>of ${said(id, here)} in poor health, ${said(id, unable)} too ill to work`
   }
   if (q === 'biz') {
+    if (route.v === 'place') {
+      const count = T(id).firms.filter((f) => sells(f) && alive(f, k)).length
+      return count
+        ? `<b>${count}</b>${count === 1 ? 'business open' : 'businesses open'} this week`
+        : 'No businesses open this week'
+    }
     const g = giant(id, k)
     return !g
-      ? 'No shops yet'
+      ? noShops(id, k)
       : g.sh[k] >= GIANT
         ? `<b>$${Math.round(g.sh[k] * 100)}</b>of every $100 ${spent(g)} goes to ${esc(g.n)}`
         : `<b>$${Math.round(g.sh[k] * 100)}</b>of every $100 ${spent(g)} is the most any shop gets`
@@ -219,12 +252,40 @@ const lowN = (id, t) => {
 export const headline = (id, t, alt) => {
   const k = stepOf(t),
     g = giant(id, k),
-    [a, b] = sickN(id, t)
+    { unable, poorly, here } = healthCounts(id, t)
   return g && g.sh[k] >= GIANT
     ? `<b>$${Math.round(g.sh[k] * 100)}</b>of every $100 ${spent(g)} goes to ${esc(g.n)}`
-    : a + b >= crowdOf(id).length * 0.35
-      ? `<b>${said(id, a + b)}</b>of ${said(id, crowdOf(id).length)} in poor health`
+    : here && unable + poorly >= here * 0.35
+      ? `<b>${said(id, unable + poorly)}</b>of ${said(id, here)} in poor health`
       : alt
+}
+// A real loss of staff is about the whole town, so a sample or a repeated crowd does not get one.
+export const leadingLoss = (id) =>
+  grow(id) === 1 && folkOf(id).length === T(id).hh.length ? headlineLoss(T(id), clock.t) : null
+const lossWords = ({ firm, before, after, from, to, setup }) => {
+  const [was, is] = [before, after].map((n) => n.toLocaleString('en-US')),
+    digits = (was + is).length,
+    weeks = `<span>weeks ${from} to ${to}</span>`
+  return setup
+    ? `<span>Setup is over. ${esc(firm.n)}: <strong>${was} ${TO} ${is}</strong> staff, ${weeks}</span>`
+    : `<b class="${digits > 7 ? 'longest' : digits > 4 ? 'long' : ''}">${was} ${TO} ${is}</b> <span>staff at ${esc(firm.n)}, ${weeks}</span>`
+}
+// The page says which loss leads, if any. The button itself stays, so focus stays with it.
+const beside = () => $('.town-summary') ?? $('#more')
+export function drawLoss() {
+  const found = app.loss?.(),
+    s = found ? lossWords(found) : '',
+    held = !sel && document.activeElement === loss
+  if (s && loss.said !== s) loss.innerHTML = loss.said = s
+  loss.hidden = !found
+  // An open card is left through its own buttons first, as with Town trends.
+  loss.disabled = !!sel
+  if (held && !found) beside().focus({ preventScroll: true })
+}
+function openLoss() {
+  const { a: id } = route,
+    f = app.loss?.()?.firm
+  if (!sel && knownFirm(T(id), f, stepOf(clock.t))) openFrom(loss, () => dig({ id, f, staff: true }))
 }
 export const LENS = [
   ['all', 'All'],
@@ -245,46 +306,81 @@ export const _mx = {},
 export const moodWord = (v) => (v >= 60 ? 'High' : v >= 40 ? 'Fair' : v >= 12 ? 'Low' : 'Very low'),
   coinWord = (v) => money(v)
 export let upd = null // refreshes the open card without rebuilding it, so a drag on the strip never breaks
-export const story = (h, id, t) => {
+export const story = (h, t) => {
   const k = Math.min(stepOf(t), h.P.k),
-    { s, j } = h, // a live person works these out each time they are asked for
-    R_ = life(h),
-    i = R_.findIndex((r) => k >= r.a && k < r.b),
-    r = R_[i],
+    { s, J } = h,
     yr = (a) => {
       const q_ = yearWeek(Math.max(0, a * 4 - 1))
       return `year ${q_.y}`
-    },
-    nm = (j) => FID[id][j]?.n,
-    n = k - r.a,
-    len = n < 1 ? 'since this month' : n < 13 ? `for ${n} month${n === 1 ? '' : 's'}` : `since ${yr(r.a)}`
-  let last = null
-  for (let z = r.a - 1; z >= 0; z--)
-    if (s[z] === 'w' && nm(j[z])) {
-      last = [nm(j[z]), z]
-      break
     }
-  if (r.s === 'w') {
-    let a = k
-    while (a > 0 && j[a - 1] === j[k] && s[a - 1] === 'w') a--
-    const m = k - a
-    return `Here ${a === 0 ? 'from the start' : m < 1 ? 'since this month' : m < 13 ? `for ${m} month${m === 1 ? '' : 's'}` : `since ${yr(a)}`}.`
-  }
-  return `${r.s === 'l' ? 'No job' : 'Ill'} ${r.a === 0 ? 'from the start' : len}.${last ? ` Last job: ${last[0]}.` : ''}`
+  let a = k
+  while (a > 0 && J[a - 1] === J[k]) a--
+  const n = k - a,
+    len = n < 1 ? 'since this month' : n < 13 ? `for ${n} month${n === 1 ? '' : 's'}` : `since ${yr(a)}`
+  return `${s[k] === 'w' ? 'Here' : s[k] === 'l' ? 'No job' : 'Ill'} ${a === 0 ? 'from the start' : len}.`
 }
 // Cards remember where you came from: back steps to the previous one with its own view, close goes all the way out.
 const trail = []
 let ran = false
+let opener = null
+export function openFrom(button, open) {
+  open()
+  if (!isOn()) return
+  opener = button
+  sheet.scrollTop = 0
+  $('.shead .x', sheet).focus({ preventScroll: true })
+}
 const card = () => sel && Cards.open(sel)
-export function dig(z) {
+// Cards are rebuilt on Back. Resolve the same person or business in the new DOM.
+function returnTo(z, source) {
+  const buttons = () => $$('[data-job-staff]', sheet).filter(b => b.dataset.jobStaff === String(z.f.id))
+  const row = z.staff ? Math.max(0, buttons().indexOf(document.activeElement)) : 0
+  const top = sheet.scrollTop
+  const crewLeft = $('.crew', sheet)?.scrollLeft
+  const scroll = []
+  for (let node = source ?? buttons()[row]; node && node !== sheet; node = node.parentElement)
+    scroll.push(node.scrollTop)
+  return () => {
+    const crew = $('.crew', sheet)
+    if (crew && crewLeft != null) crew.scrollLeft = crewLeft
+    const mark = source?.dataset.back
+    const target = mark ? $(`[data-back="${mark}"]`, sheet)
+      : z.h ? crew?.men?.get(z.h)
+      : z.staff ? buttons()[row] : $('.shead .employer', sheet)
+    let node = target
+    for (const y of scroll) {
+      if (!node || node === sheet) break
+      node.scrollTop = y
+      node = node.parentElement
+    }
+    sheet.scrollTop = top
+    const control = target ?? $('.shead .x', sheet)
+    control.focus({ preventScroll: true })
+  }
+}
+export function openStaff(id, f) {
+  if (sel?.id !== id || !knownFirm(T(id), f, stepOf(clock.t))) return
+  dig({ id, f, staff: true })
+}
+export function dig(z, source) {
   // the weeks that have arrived run ahead of the one on screen: a shop from a later week has nothing to show yet
   if (z.f?.from_ > stepOf(clock.t)) return
-  if (sel) trail.push({ sel, ...(app.was?.() || {}) })
+  const restore = sel && (source || z.staff) && returnTo(z, source)
+  if (sel) trail.push({ sel, restore, ...(app.was?.() || {}) })
   else {
     trail.length = 0
     ran = clock.on
     clock.on = false
   }
+  selectCard(z)
+  if (restore) {
+    sheet.scrollTop = 0
+    $('.shead .b', sheet).focus({ preventScroll: true })
+  }
+}
+
+// Replacing a detail keeps its original opener, clock and Back destination.
+export function selectCard(z) {
   sel = z
   app.select?.()
   card()
@@ -296,6 +392,7 @@ function stepBack() {
   app.select?.()
   app.again?.(b)
   card()
+  b.restore?.()
 }
 
 // A decision as people read it: the rule, what it was, what it is now. Two changes make two rows.
@@ -303,7 +400,7 @@ export const Decide = {
   rows: (d, id, t) =>
     d.kept
       ? '<p class="act">No rule changed</p>'
-      : `<div class="chg">${d.list.map((c) => `<div><p class="act"><span>${c.noun}</span>${c.to ? ` <em>${c.from ? `${c.from} <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="to"><path d="M4 12h15M13 6l6 6-6 6"/></svg> ` : ''}<b>${c.to}</b></em>` : ''}</p>${Decide.does(c, id, t) ? `<p class="does">${Decide.does(c, id, t)}</p>` : ''}${c.flip ? '' : `<div class="lev"><div class="bar"><i data-to="${c.b * 100}" style="width:${c.a * 100}%"></i><u style="left:${c.a * 100}%"></u></div></div>`}</div>`).join('')}</div>`,
+      : `<div class="chg">${d.list.map((c) => `<div><p class="act"><span>${c.noun}</span>${c.to ? ` <em>${c.from ? `${c.from} ${TO} ` : ''}<b>${c.to}</b></em>` : ''}</p>${Decide.does(c, id, t) ? `<p class="does">${Decide.does(c, id, t)}</p>` : ''}${c.flip ? '' : `<div class="lev"><div class="bar"><i data-to="${c.b * 100}" style="width:${c.a * 100}%"></i><u style="left:${c.a * 100}%"></u></div></div>`}</div>`).join('')}</div>`,
   does: (c, id, t) => c.does?.(c, id, t) || '',
   again(host, d, id, t) {
     const P = $$('.does', host)
@@ -528,8 +625,14 @@ export function relabel() {
     const n = el(l.go ? 'button' : 'div', l.cls || '', l.html)
     n.style.cssText = `left:${l.x}px;top:${l.y}px;width:${l.w}px;${l.h ? `height:${l.h}px;` : ''}${l.css || ''}`
     if (l.go) n.onclick = l.go
+    if (l.town) n.dataset.town = l.town
     if (l.hit) n.dataset.hit = l.hit
     if (l.aria) n.setAttribute('aria-label', l.aria)
+    const policy = n.querySelector('.town-policy')
+    if (policy) {
+      policy.id = 'town-policy-' + labels.childElementCount
+      n.setAttribute('aria-describedby', policy.id)
+    }
     labels.append(n)
   }
   words(true)
@@ -553,11 +656,15 @@ export function words(force) {
   if (!force && key === _w) return
   _w = key
   const t = clock.t
+  guide.update()
   $$('[data-n]', labels).forEach((n) => {
     const [k, id] = n.dataset.n.split(':')
     if (k === 'share') return app.share(n, id)
     n.textContent = app.num(k, id, t)
   })
+  // Replay changes the visible week without advancing the server's clock.
+  player.atEnd(route.v === 'place' && clock.feed && t >= clock.last ? route.a : null)
+  drawLoss()
   const s = one(app.say(t)),
     text = app.summaryText ?? say
   $('#say').style.display = s ? '' : 'none'
@@ -589,6 +696,7 @@ export const swap = (i) => ({
 
 function view() {
   const v = route.v
+  opener = null
   settle(labels)
   sel = null
   upd = null
@@ -610,6 +718,7 @@ function view() {
   drawAsk()
   if (v === 'leaders' && route.a) Lead.open()
   app.view?.()
+  guide.view()
   app.corner && ($('#corner').innerHTML = app.corner(clock.t) || '')
   relabel()
   mark()
@@ -622,11 +731,11 @@ function heading() {
   if (s !== head_) $('#h1').innerHTML = head_ = s
   return h
 }
-// The weeks on the slider in which a rule changed.
+// A decision can also leave the rules alone.
 const mark = () =>
   tb.marks(
     (route.v === 'leaders' || route.v === 'place') && route.a
-      ? decisionsOf(route.a).map((d) => ({ t: d.t, c: 'var(--ink)' }))
+      ? decisionsOf(route.a)
       : [],
   )
 // New weeks of a town on screen: the words and the marks follow, everything else stays where it is.
@@ -674,7 +783,10 @@ function pointers() {
     }
     const { kind, ...z } = best
     if (sel && same(sel, z)) return
-    dig(z)
+    if (sel?.id === z.id && ((sel.h && z.h) || (sel.f && z.f))) {
+      selectCard(z)
+      sheet.scrollTop = 0
+    } else dig(z)
   }
   cv.addEventListener('pointerup', up)
   cv.addEventListener('pointercancel', up)
@@ -840,7 +952,7 @@ export const page = {
   },
 }
 // Puts the page in place and starts from nothing.
-export function bootKit() {
+export function bootKit(exploration = {}) {
   root.insertAdjacentHTML('afterbegin', page_())
   cv = $('#cv')
   labels = $('#labels')
@@ -848,9 +960,12 @@ export function bootKit() {
   sheet = $('#sheet')
   say = $('#say p')
   ask = $('#ask')
+  loss = $('[data-loss]')
+  loss.onclick = openLoss
+  guide = explore(exploration)
   G = fit(cv)
   wide = innerWidth >= 900
-  app = sel = upd = tb = grab = _w = null
+  app = sel = upd = tb = grab = _w = opener = null
   head_ = ''
   if (!clock.ids.length) pair = ['halden', 'verity']
   q = ''

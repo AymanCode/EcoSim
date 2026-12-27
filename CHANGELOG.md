@@ -44,6 +44,60 @@ I also ran a town of 300 households and closed every private grocer. Before, eve
 
 With all five settings off, and on `income_late` and `legacy`, runs match the previous behavior exactly. See [Firms](docs/SIMULATION.md#firms).
 
+### 2026-12-26 - The town behind New town
+
+The pictures behind **New town** showed a town full of shops. They now show the town as it opens: the public co-ops, the
+clinic, the town hall, homes and open land. They come from the app's own 3D view and one command makes them again.
+
+### 2026-12-26 - A rule chosen at the end of a year
+
+The simulator is a few weeks ahead of the screen, so a year can be finished while you still see week 49. A rule chosen
+then was refused with no way on. The town hall now says that the change can start next year, keeps your choice and
+offers to add a year and apply it in one press. Closing the town hall or changing the map does not lose the choice. The
+date shown is the week the change really starts.
+
+### 2026-12-26 - What the hiring rule came to
+
+After you switch on **Town hall hires people**, the decision says how many people the crew has and leads to them. The
+money moved to the crew, the wages paid and what is still there are three separate amounts, each with its own weeks. The
+transfer happens once, so it no longer shortens the estimate of how long the town hall's money lasts.
+
+### 2026-12-26 - A large loss of staff leads the town
+
+When one business loses at least one in twenty of the town's households between two readings, the town now leads with it
+and names the business and the weeks. Select it to open that business's staff at the same week. Before private shops
+open, the island says that the town co-ops make every sale and no longer that there are no shops.
+
+### 2026-12-26 - The first weeks of a town
+
+You can now open every week of a town you run, starting from week 1. The slider marks the weeks the town spends setting
+up. Recorded towns still start in week 13, and the slider says why. The picture of week 20 is no longer offered before
+week 20.
+
+### 2026-12-26 - Why a resident's savings changed
+
+I put the reason next to the number on a resident's card: how much their savings changed, over which weeks and the main
+source or cost. Tap it for every kind of money that came in and went out, from the savings before to the savings after.
+If one shop of theirs paid them, you can open it and come back.
+
+### 2026-12-26 - Following a household's money and the town crew
+
+I added where each household's money came from and went to the `PEOPLE` message, for the weeks since the last one. I
+also send what the town hall moved to its own crew, the wages the crew paid and the cash it still holds, as three
+separate numbers. Towns run exactly as before.
+
+### 2026-12-26 - Exploring one island
+
+I kept **Town trends** and pay focused on the island you picked. **Business** now shows every open
+shop and stall. I added arrows to move from one shop or resident to the next on both maps. I used
+green for good health, yellow for poor health and red when someone is too ill to work.
+
+### 2026-12-25 — Choosing a town's size and exploring both maps
+
+I replaced the household presets with a slider and an exact count. I put the current rules next to **Custom policy** so you can see what you'll start with and change it for either town.
+
+I added arrows to both maps. Pick a town by its weekly pay, meet a resident, visit a shop or see the town's rules. **Town trends** opens all six charts.
+
 ### 2026-12-25 — Faster island startup
 
 I found that Places kept redrawing all five islands while **New town** covered them. I stopped those draws and kept the clock and live connection running. I also sped up reading the recorded towns and cut out the partial pictures behind the loading screen.

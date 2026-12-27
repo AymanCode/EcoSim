@@ -91,6 +91,7 @@ describe('totals', () => {
     })
     expect(Object.fromEntries(Object.entries(town.g).map(([key, values]) => [key, values[0]]))).toEqual({
       inc: 50, sup: 20, hired: 3, laid: 2, out: 1, no: 3, seen: 4, bad: 0, debt: 2500,
+      moved: null, wagesPaid: null, crewCash: null, crewStaff: null, // this server does not send them
     })
   })
 

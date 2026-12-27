@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from 'react'
+import { useCallback, useState, useSyncExternalStore } from 'react'
 import { session } from './game.js'
 import Rules from './setup/Rules.jsx'
 import { notesOf } from './notes.js'
@@ -12,16 +12,25 @@ export default function RunRules({ town }) {
     () => Math.floor(clock.live),
   )
   const at = now.towns.findIndex((t) => t.id === town.id)
-  const { pending, failed } = now.rules[at] ?? {}
+  const { pending, failed, later } = now.rules[at] ?? {}
+  const next = now.over[at] ?? null
   const [missed, setMissed] = useState(null) // changes the town could not take, because it is not running
-  const no = failed ?? missed
+  const keep = useCallback((changes) => session.keepLater(at, changes), [at])
+  const no = missed ?? (later ? null : failed)
+  const news = pending ? { changes: pending, error: null } : no ? { changes: no, error: 'refused' } : later ? { changes: later, error: null, later: true } : null
   return (
     <Rules
       town={town}
       rules={town.pol}
-      pending={pending ? { changes: pending, error: null } : no ? { changes: no, error: 'refused' } : null}
+      pending={news}
+      next={next}
       notes={notesOf(town, shown)}
-      onApply={(changes) => setMissed(session.setRules(at, changes) ? null : changes)}
+      onApply={(changes) => {
+        const took = next === 'year' ? session.addYearWith(at, changes) : session.setRules(at, changes)
+        setMissed(took ? null : changes)
+      }}
+      onDraft={keep}
+      onUndo={() => session.forgetLater(at)}
     />
   )
 }

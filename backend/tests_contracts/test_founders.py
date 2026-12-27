@@ -295,6 +295,8 @@ def test_a_founder_buys_space_with_savings_they_can_spare(factory, switch):
     assert not economy.bank.active_loans
     assert _everything(economy, shop, founder) == pytest.approx(4_800.0 + 8_000.0 - 5_000.0)
     assert founder.bank_deposit + founder.cash_balance >= 500.0 and shop.cash_balance > 0.0
+    spent = 8_000.0 - founder.bank_deposit - founder.cash_balance
+    assert spent > 0.0 and founder.last_business_money == pytest.approx(-spent)  # the island tells them where it went
 
 
 def test_the_bank_lends_what_the_founder_cannot_add(factory, switch):

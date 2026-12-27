@@ -129,6 +129,7 @@ def fund_opening(economy: Any, firm: Any, opening: Opening, term: int) -> bool:
     if paid:
         founder.cash_balance -= paid
         founder.add_ledger_flow("other", -paid)
+        founder.last_business_money -= paid
         firm.cash_balance += paid
         return True
     back = at_bank - founder.bank_deposit
@@ -178,6 +179,7 @@ def put_savings_in_shop(economy: Any, firm: Any, amount: float) -> None:
     economy._ensure_cash_for_payment(founder, amount)
     founder.cash_balance -= amount
     founder.add_ledger_flow("other", -amount)
+    founder.last_business_money -= amount
     firm.cash_balance += amount
 
 

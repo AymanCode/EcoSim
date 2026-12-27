@@ -4,7 +4,7 @@
 //
 // one       1 town of 1,000 people for 2 years, and everything a person can do with it
 // two       2 towns of 500 people side by side
-// two-ui    2 towns of 100 people side by side, using only sizes offered in Setup
+// two-ui    2 smaller towns of 100 households side by side
 // big       10,000 people. Only against the made-up server, so it asks for --made-up
 // lost      the connection drops in the middle of a run
 // full      the server has no room, and then it has
@@ -183,15 +183,13 @@ async function begin({ towns, people, years }, { second = false } = {}) {
   await nap(700)
   await picture(second ? 'second-setup' : 'setup')
   if (towns === 2) await press('secondTown', PRESS.secondTown)
-  // a wide screen shows people and years at once, a phone has a tab for each
+  // A phone can show one setting at a time.
   const tab = async (key) => { if (await sees(PRESS[key], 0, dialog)) { await press(key, PRESS[key], dialog); await nap(300) } }
-  await tab('choosePeople')
-  // A size the start screen does not offer is handed over when the town starts; the press is the nearest smaller one.
-  if (!(await sees(PRESS.people(people), 300, dialog))) {
-    if (args.plan === 'two-ui') throw new Error(`${people} people must be selectable in Setup`)
-    await ask('people', people)
-    await press('people 100', PRESS.people(100), dialog)
-  } else await press(`people ${people}`, PRESS.people(people), dialog)
+  await tab('chooseHouseholds')
+  const households = where(PRESS.households, dialog)
+  await households.fill(String(people))
+  await households.blur()
+  if (Number(await households.inputValue()) !== people) throw new Error(`Setup did not keep ${people} households`)
   await tab('chooseYears')
   await press(`years ${years}`, PRESS.years(years), dialog)
   await nap(300)
@@ -611,14 +609,12 @@ try {
         await nap(500)
         const both = await page.evaluate(() => location.hash.slice(1).split('-'))
         row('both towns are on screen', both.join(' '), 'compare and two towns', both[0] === 'compare' && both.length >= 3)
-        if (args.plan === 'two-ui') {
-          const setups = wire.setups.map((message) => message.config ?? message)
-          const shown = setups.map((setup) => [setup.num_households, setup.payment_sequence])
-          row('both setup messages use the selected size and sequence', JSON.stringify(shown), '100 and income_first in each town',
-            setups.length === 2 && setups.every((setup) => setup.num_households === 100 && setup.payment_sequence === 'income_first'))
-          row('both towns start from the same seed', setups.map((setup) => setup.seed).join(', '), 'the same seed',
-            setups.length === 2 && Number.isInteger(setups[0].seed) && setups[0].seed === setups[1].seed)
-        }
+        const setups = wire.setups.map((message) => message.config ?? message)
+        const shown = setups.map((setup) => [setup.num_households, setup.payment_sequence])
+        row('both setup messages use the selected size and sequence', JSON.stringify(shown), `${plan.people} and income_first in each town`,
+          setups.length === 2 && setups.every((setup) => setup.num_households === plan.people && setup.payment_sequence === 'income_first'))
+        row('both towns start from the same seed', setups.map((setup) => setup.seed).join(', '), 'the same seed',
+          setups.length === 2 && Number.isInteger(setups[0].seed) && setups[0].seed === setups[1].seed)
       })
       await part('looking back', async (r, n) => { then = await past(r, n, id) })
       await part('the end', (r, n) => finish(r, n, id, then))
