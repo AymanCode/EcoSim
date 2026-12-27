@@ -14,7 +14,7 @@ from statistics import median
 from typing import Any, Dict, Optional, Sequence, Set, Tuple
 
 from config import CONFIG
-from household_banking import money_in_reach
+from household_banking import money_in_reach, savings_held
 from owner_character import FIRST_SERVICES_PLACES, between, left_last_week
 from payment_payroll import is_private_payroll_firm
 from payments import MONEY_EPS
@@ -166,18 +166,37 @@ def _in_charge(economy: Any, firm: Any) -> Optional[int]:
     return firm.ceo_household_id if firm.ceo_household_id in firm.owners else None
 
 
+def living_pay(economy: Any, firm: Any) -> float:
+    """What the founder needs from the shop they run for food and rent this week, before the wage tax on it.
+
+    Nothing for someone who has a job, or whose savings stay as big as they want
+    after a week of food and rent. This week's pay comes after the week's shop,
+    so that week is always paid from what they already have. The tax is that of
+    the lowest wages, which is where this pay nearly always falls.
+    """
+    founder = economy.household_lookup[firm.ceo_household_id]
+    needs = economy._week_essentials.get(founder.household_id)
+    if needs is None or founder.is_employed or founder.runs_firm_id != firm.firm_id:
+        return 0.0
+    if savings_held(founder) - needs >= economy._cushion_wanted.get(founder.household_id, 0.0):
+        return 0.0
+    government = economy.government
+    return needs / (1.0 - government.wage_tax_rate * government.wage_bracket_scalers.get("low", 0.8))
+
+
 def manager_pay_limit(economy: Any, firm: Any, ordinary_wage: float) -> float:
-    """A founder who runs the shop is paid no more than it made last week. Hired managers have no such limit.
+    """A founder who runs the shop is paid no more than it made last week, or what they need for food and rent.
 
     While saving for more space they live on what one of the staff earns, or on
-    up to twice that when they care less about growing.
+    up to twice that when they care less about growing. Hired managers have no
+    such limit.
     """
     if firm.has_hired_manager or _in_charge(economy, firm) is None:
         return float("inf")
     limit = max(0.0, firm.last_profit)
     if firm.saving_for_space:
         limit = min(limit, ordinary_wage * (2.0 - firm.owner.ambition))
-    return limit
+    return max(limit, living_pay(economy, firm))
 
 
 def founder_spare_savings(economy: Any, firm: Any) -> float:

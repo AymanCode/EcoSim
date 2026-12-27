@@ -8,6 +8,7 @@ import pytest
 
 from config import clone_config, use_config
 from economy import Economy
+from founders import living_pay
 from frame_events import TickEventCollector
 from frame_projection import build_curated_metrics
 from owner_character import OwnerCharacter
@@ -199,6 +200,79 @@ def test_no_benefit_for_whoever_runs_a_shop(town):
     note_who_runs_a_shop(economy)
     economy._payment_fiscal_close()
     assert economy.payment_state["restrictions"]["B"] == level
+
+
+# --- a bad week ----------------------------------------------------------------
+
+NEEDS = 36.0  # what food and rent cost whoever runs shop 8
+
+
+def _paid(town, *, made=-500.0, till=10_000.0, wants=1_000.0, needs=NEEDS, shop=None, **person):
+    """Settle the week after the shop made ``made``. Returns what the shop paid them, and what is left after tax."""
+    economy, keeper, own, other = town(shop={"cash_balance": till, "last_profit": made, **(shop or {})},
+                                       **{"job": None, "cash_balance": 50.0, **person})
+    worker, government, book = economy.households[1], economy.government, economy.payment_book
+    worker.wage, other.cash_balance = 100.0, 10_000.0  # someone earns more, so the pay falls in the lowest band
+    economy._cushion_wanted, economy._week_essentials = {1: wants}, {} if needs is None else {1: needs}
+    everyone = (keeper, worker, own, other, government)
+    before = sum(x.cash_balance for x in everyone)
+    _settle(economy)
+    pay = book.funded_ceo.get(8, 0.0)
+    kept = pay - (book.paid_income[1]["ceo_tax"] if pay else 0.0)
+    assert economy.payment_state["ceo_holds"].get(1, 0.0) == pytest.approx(kept)
+    assert sum(x.cash_balance for x in everyone) + kept == pytest.approx(before)
+    return pay, kept
+
+
+def test_after_a_losing_week_the_shop_still_pays_for_food_and_rent(town):
+    pay, kept = _paid(town)
+    assert kept == pytest.approx(NEEDS) and pay > NEEDS
+    assert _paid(town, made=pay - 5.0)[0] == pytest.approx(pay)  # a poor week is topped up
+    assert _paid(town, made=60.0)[0] == pytest.approx(60.0)  # a better one pays what the shop made
+
+
+@pytest.mark.parametrize("case", [
+    {"wants": 50.0 - NEEDS},  # as much saved as they want, after this week's food and rent
+    {"job": 50.0},  # a wage from someone else
+    {"needs": None},  # nobody has been shopping yet
+])
+def test_who_leaves_the_money_in_the_shop(town, case):
+    assert _paid(town, **case) == (0.0, 0.0)
+
+
+def test_this_weeks_food_and_rent_are_not_savings(town):
+    """Their pay comes after the shop. Counting last week's pay as savings would pay them every other week."""
+    assert _paid(town, cash_balance=NEEDS, wants=NEEDS)[1] == pytest.approx(NEEDS)
+
+
+def test_staff_are_paid_before_the_person_who_runs_the_shop(town):
+    assert _paid(town, till=100.0)[0] == 0.0
+    assert _paid(town, till=110.0)[0] == pytest.approx(10.0)
+
+
+def test_nobody_goes_hungry_to_save_for_space(town):
+    keen = {"saving_for_space": True, "owner": OwnerCharacter(1.0, 0.0, 0.5, 0.5), "actual_wages": {2: 20.0}}
+    assert _paid(town, made=900.0, shop=keen)[1] == pytest.approx(NEEDS)
+    assert _paid(town, made=900.0, shop={**keen, "actual_wages": {2: 90.0}})[0] == pytest.approx(90.0)
+
+
+def test_two_shops_do_not_pay_for_the_same_food_and_rent(town):
+    economy, keeper, own, other = town(job=None, cash_balance=0.0)
+    economy._cushion_wanted, economy._week_essentials = {1: 500.0}, {1: NEEDS}
+    other.owners, other.ceo_household_id, other.employees = [1], 1, [2]
+    assert living_pay(economy, own) > NEEDS and living_pay(economy, other) == 0.0
+
+
+def test_the_shop_remembers_what_a_week_costs_everyone(settings):
+    setup = SimpleNamespace(num_households=60, num_firms=5, enable_llm_government=False, initial_policy={},
+                            disable_stabilizers=False, disabled_agents=[], payment_sequence="income_first")
+    with contextlib.redirect_stdout(io.StringIO()):
+        economy, _ = build_economy_from_setup(setup, 3)
+        for week in range(8):
+            economy.step()
+            assert set(economy._week_essentials) == {h.household_id for h in economy.households}
+            assert set(economy._cushion_wanted) == set(economy._week_essentials)
+    assert min(economy._week_essentials.values()) > 0.0
 
 
 @pytest.mark.parametrize("job", [None, 50.0])
