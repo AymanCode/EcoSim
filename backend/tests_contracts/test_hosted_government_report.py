@@ -12,12 +12,12 @@ from config import clone_config, use_config
 from economy import Economy
 from governance.policy import validate_decision, validate_profile
 from governance.provider import HostedProvider
-from governance.report import SYSTEM_PROMPT, build_report, observe_week, summarize_period
-from governance.request_budget import GROQ_GPT_OSS_INPUT_TOKENS, estimate_tokens
+from governance.report import SYSTEM_PROMPT, build_report, compact_request_report, observe_week, summarize_period
+from governance.request_budget import GROQ_GPT_OSS_INPUT_TOKENS, GROQ_GPT_OSS_OUTPUT_TOKENS, estimate_tokens
 from governance.session import GovernmentSession
 from policy_schema import PROMPT_POLICY_LEVERS
 import starter_shops
-from tests_contracts.factories import make_economy
+from server import SimulationManager
 
 
 def household(hid, *, working, can_work, rent, food, arrears=0):
@@ -51,6 +51,8 @@ def town(monkeypatch):
         config=config, payment_sequence="income_first", households=renters + other,
         firms=[housing, grocery], government=gov, last_tick_revenue={111111: 100, 222222: 8},
         last_tick_sales_units={111111: 2, 222222: 1}, payment_state={"restrictions": {"B": 60}},
+        payment_book=SimpleNamespace(rent_receipts={111111: 30}, rent_detail={111111: {"relief": 4}}),
+        last_tick_gov_subsidy_denied_by_cap=0,
         government_food_week={
             "minimum_units": 6, "consumed_units": 6, "short_of_food": 1,
             "requested_units": 5, "affordable_orders_units": 2, "filled_units": 1,
@@ -101,9 +103,12 @@ def test_observation_uses_household_minima_and_settled_source_maps(town):
     assert food["receipts"] == food["cash_paid"] + food["credit_redeemed"] + food["subsidy_paid"] == 8
     assert food["public_shortfall_reason"] == 1
     assert observation["sectors"]["housing"]["empty_homes"] == 1
+    assert observation["sectors"]["housing"]["revenue"] == 130
+    assert observation["town"]["output"] == 108
     assert observation["treasury"]["available_now"] == 940
     assert observation["treasury"]["spending"] == 120
     assert observation["treasury"]["debt_borrowed"] == 18
+    assert observation["treasury"]["subsidy_denied"] is None
     encoded = json.dumps(observation, allow_nan=False)
     for sentinel in ("111111", "222222", "928312", "837291", "723183", "PRIVATE_FIELD"):
         assert sentinel not in encoded
@@ -129,6 +134,7 @@ def test_missing_and_period_reducers_show_correct_bases_and_no_fabricated_flows(
     assert summary["food"]["highest_price"] == 8
     assert summary["food"]["public_shortfall_reason"] is None
     assert summary["groups"]["landlords"] is None
+    assert summary["sectors"]["housing"]["revenue"] == 260
     assert summary["treasury"]["available_now"] == 240
     assert summary["treasury"]["spending"] == 240
     assert "dollars" in summary["read_as"]["treasury"]["spending"]
@@ -137,6 +143,12 @@ def test_missing_and_period_reducers_show_correct_bases_and_no_fabricated_flows(
     population = observe_week(town, 18)
     assert population["town"]["unemployment_denominator"] == 5
     assert population["town"]["unemployment_rate"] == .8
+    del town.payment_book.rent_receipts
+    assert observe_week(town, 18)["sectors"]["housing"]["revenue"] is None
+    town.payment_book.rent_receipts = {}
+    assert observe_week(town, 18)["sectors"]["housing"]["revenue"] == 100
+    del town.last_tick_revenue
+    assert observe_week(town, 18)["sectors"]["housing"]["revenue"] is None
 
 
 def test_history_is_bounded_nonrecursive_and_uses_only_public_past_measurements(town):
@@ -148,8 +160,9 @@ def test_history_is_bounded_nonrecursive_and_uses_only_public_past_measurements(
         past.append({
             "week": week, "status": "enacted", "applied": {"food_price_ceiling": 2, "api_key": "SECRET_SENTINEL"},
             "decision": {"reason": "Check stock.", "expected": "Fewer unmet orders.", "risk": "https://private.invalid"},
-            "report": {**period, "week": week, "to_week": week, "previous_reviews": [{"secret": "HISTORY_SENTINEL"}]},
-            "followup": {**deepcopy(period), "from_week": week + 1, "to_week": week + 10,
+            "report": {**period, "week": week, "from_week": week, "to_week": week,
+                       "previous_reviews": [{"secret": "HISTORY_SENTINEL"}]},
+            "followup": {**deepcopy(period), "from_week": week + 1, "to_week": week + 10, "weeks": 10,
                          "town": {**period["town"], "firm_id": 222222}},
             "provider": "PROVIDER_SENTINEL", "message": "RAW_ERROR_SENTINEL",
         })
@@ -178,13 +191,21 @@ def test_history_is_bounded_nonrecursive_and_uses_only_public_past_measurements(
     assert allowed["changes"] == {}
 
 
-def test_observation_reads_real_completed_income_first_week():
-    config = clone_config()
-    config.payment_sequence = "income_first"
-    with use_config(config):
-        economy = make_economy(num_households=12, num_firms_per_category=1, seed=42)
+def test_observation_reads_real_completed_income_first_week(monkeypatch):
+    monkeypatch.setenv("ECOSIM_ENABLE_WAREHOUSE", "0")
+    manager = SimulationManager()
+    manager.initialize({"num_households": 12, "num_firms": 4, "seed": 42, "payment_sequence": "income_first"})
+    economy = manager.economy
+    with use_config(manager.config), manager._random_scope():
         economy.step()
         observed = observe_week(economy, economy.current_tick)
+    housing = next(f for f in economy.firms if f.good_category == "Housing")
+    assert housing.is_baseline and housing.owners
+    assert observed["groups"]["landlords"]["members"] == len(set(housing.owners))
+    assert economy.payment_book.rent_receipts[housing.firm_id] > 0
+    ordinary = economy.last_tick_revenue[housing.firm_id]
+    actual_rent = economy.payment_book.rent_receipts[housing.firm_id]
+    assert observed["sectors"]["housing"]["revenue"] == pytest.approx(ordinary + actual_rent)
     assert observed["town"]["households"] == 12
     assert observed["town"]["output"] == pytest.approx(sum(economy.last_tick_revenue.values()))
     assert observed["town"]["short_of_food"] == sum(h.food_consumed_this_tick < h.min_food_per_tick
@@ -192,6 +213,34 @@ def test_observation_reads_real_completed_income_first_week():
     assert observed["treasury"]["available_now"] == economy._payment_free_treasury_cash()
     assert observed["treasury"]["revenue"] == economy.government.last_tick_revenue
     assert json.dumps(observed, allow_nan=False)
+
+    renter = next(h for h in economy.households if h.renting_from_firm_id == housing.firm_id)
+    renter.rent_arrears = 17
+    second = deepcopy(housing)
+    second.firm_id = 654321
+    second.owners = [housing.owners[0], renter.household_id, renter.household_id]
+    second.last_profit = 5
+    economy.firms.append(second)
+    economy.last_tick_sales_units[second.firm_id] = 0
+    economy.last_tick_revenue[second.firm_id] = 2
+    economy.payment_book.record_rent(second, 10, current=5, arrears=2, relief=3)
+    overlap = observe_week(economy, economy.current_tick)
+    union = set(housing.owners) | {renter.household_id}
+    landlords = overlap["groups"]["landlords"]
+    assert landlords["members"] == len(union)
+    assert landlords["rent_arrears"] == sum(h.rent_arrears for h in economy.households if h.household_id in union)
+    assert overlap["groups"]["renters"]["rent_arrears"] >= 17
+    assert landlords["rental_firms"] == 2
+    assert landlords["rental_staff"] == len(housing.employees) + len(second.employees)
+    assert landlords["rental_profit"] == pytest.approx(housing.last_profit + second.last_profit)
+    assert overlap["sectors"]["housing"]["revenue"] == pytest.approx(ordinary + actual_rent + 12)
+    second.owners.append(987654)
+    unknown = observe_week(economy, economy.current_tick)
+    assert unknown["groups"]["landlords"] is None
+    assert unknown["sectors"]["housing"]["revenue"] == overlap["sectors"]["housing"]["revenue"]
+    for sentinel in ("654321", "987654"):
+        assert sentinel not in json.dumps(overlap, allow_nan=False)
+
 
 def test_maximum_multibyte_profile_and_reviews_fit_a_request_without_losing_the_goal(town):
     symbol = chr(0x1F345)
@@ -204,8 +253,8 @@ def test_maximum_multibyte_profile_and_reviews_fit_a_request_without_losing_the_
     history = [{
         "week": week, "status": "held", "applied": {},
         "decision": {"reason": symbol * 600, "expected": symbol * 400, "risk": symbol * 400},
-        "report": {**period, "to_week": week},
-        "followup": {**period, "from_week": week + 1, "to_week": week + 13},
+        "report": {**period, "from_week": week, "to_week": week},
+        "followup": {**period, "from_week": week + 1, "to_week": week + 13, "weeks": 13},
     } for week in range(15, 93, 13)]
     result = build_report(town, 93, profile, policy, [observed], history)
     assert result["government"] == profile
@@ -213,8 +262,9 @@ def test_maximum_multibyte_profile_and_reviews_fit_a_request_without_losing_the_
     assert len(json.dumps(result, ensure_ascii=False, separators=(",", ":")).encode()) <= 56 * 1024
 
 
+@pytest.mark.parametrize("model", ["openai/gpt-oss-20b", "openai/gpt-oss-120b"])
 @pytest.mark.asyncio
-async def test_late_groq_review_keeps_full_archive_and_inspects_the_exact_retry(town, monkeypatch):
+async def test_late_groq_review_keeps_full_archive_and_inspects_the_exact_retry(town, monkeypatch, model):
     from governance import policy
 
     week = 106
@@ -222,20 +272,27 @@ async def test_late_groq_review_keeps_full_archive_and_inspects_the_exact_retry(
     profile = validate_profile({
         "objective": "Keep food affordable for renters.",
         "beliefs": "Examine whether funded orders go unfilled before adding production.",
-        "favor": ["renters"], "forbidden": ["bailout"], "risk": "cautious",
+        "favor": ["landlords", "private_grocers", "renters"], "forbidden": ["bailout"], "risk": "cautious",
     }, laws)
     observed = observe_week(town, week)
     period = summarize_period([observed])
     decision = {
         "changes": {}, "reason": "Wait.", "expected": "Watch food access.", "risk": "Stock may run low.",
-        "evidence": ["town.households", "food.unsold_units"],
+        "evidence": ["town.households", "food.unsold_units", "groups.landlords.rental_profit",
+                     "groups.renters.rent_arrears", "groups.private_grocers.profit"],
     }
+    earlier = deepcopy(period)
+    earlier["groups"]["landlords"]["rental_profit"] = 80
+    earlier["groups"]["renters"]["rent_arrears"] = 16
+    earlier["groups"]["private_grocers"]["profit"] = -4
     history = [{
-        "week": last, "status": "held", "applied": {},
+        "week": last, "status": "enacted", "applied": {"food_price_ceiling": 2},
         "decision": {**decision, "reason": "Consider tradeoffs. " * 30,
                      "expected": "Watch renters. " * 26, "risk": "Watch shops. " * 30},
-        "report": {**period, "from_week": last - 12, "to_week": last},
-        "followup": {**period, "from_week": last + 1, "to_week": last + 13},
+        "report": {**earlier, "from_week": last - 12, "to_week": last, "weeks": 13,
+                   "policy": {**laws, "food_price_ceiling": None}, "budget": {"amount_tested": 150}},
+        "proposal_budget": {"amount_tested": 200, "secret": "PRIVATE_SENTINEL"},
+        "followup": {**period, "from_week": last + 1, "to_week": last + 13, "weeks": 13},
     } for last in range(week - 78, week, 13)]
     requests, validated, events = [], [], []
 
@@ -256,7 +313,6 @@ async def test_late_groq_review_keeps_full_archive_and_inspects_the_exact_retry(
         events.append(event)
 
     monkeypatch.setattr(policy, "validate_decision", capture_validation)
-    model = "openai/gpt-oss-20b"
     host = HostedProvider("groq", model, "synthetic-late-budget-key", transport=httpx.MockTransport(transport))
     controller = GovernmentSession(town, "generation", send, lambda: laws, lambda *_: None, provider=host,
                                    settings={"provider": "groq", "model": model, "profile": profile, "wait_seconds": 60})
@@ -282,6 +338,25 @@ async def test_late_groq_review_keeps_full_archive_and_inspects_the_exact_retry(
     assert recent[-1]["evidence"] == decision["evidence"]
     assert recent[-1]["observed_now"]["food"]["unsold_units"] == 50
     assert recent[-1]["actual_costs"]["spending"] == 1560
+    for item in (recent[-1], full["previous_reviews"][-1]):
+        assert item["previous_values"] == {"food_price_ceiling": None}
+        assert item["changes"] == {"food_price_ceiling": 2}
+        assert item["opening_budget"] == {"amount_tested": 150}
+        assert item["proposal_budget"] == {"amount_tested": 200}
+        assert item["observed_then"]["to_week"] == 93
+        assert item["observed_now"]["from_week"] == 94
+        assert item["observed_now"]["to_week"] == 106
+        assert item["observed_now"]["groups"]["private_grocers"] == {
+            "members": 1, "staff": 1, "closed": 13, "profit": -13, "losing_money": 1,
+        }
+        assert item["cited_results"] == {
+            "town.households": {"before": 3, "after": 3},
+            "food.unsold_units": {"before": 50, "after": 50},
+            "groups.landlords.rental_profit": {"before": 80, "after": 78},
+            "groups.renters.rent_arrears": {"before": 16, "after": 10},
+            "groups.private_grocers.profit": {"before": -4, "after": -13},
+        }
+        assert "PRIVATE_SENTINEL" not in json.dumps(item)
     assert effective["read_as"] != full["read_as"]
     assert {k: v for k, v in effective.items() if k not in {"read_as", "previous_reviews"}} == {
         k: v for k, v in full.items() if k not in {"read_as", "previous_reviews"}
@@ -292,7 +367,74 @@ async def test_late_groq_review_keeps_full_archive_and_inspects_the_exact_retry(
     ]
     corrected_message = user_message + "\n\n" + review["correction"]
     assert requests[1]["messages"][-1]["content"] == corrected_message
+    assert all(body["max_completion_tokens"] == GROQ_GPT_OSS_OUTPUT_TOKENS for body in requests)
     assert estimate_tokens(SYSTEM_PROMPT) + estimate_tokens(corrected_message) <= GROQ_GPT_OSS_INPUT_TOKENS
     assert estimate_tokens(SYSTEM_PROMPT) + estimate_tokens(json.dumps(full, separators=(",", ":"))) > 8000
     published = next(event["period"] for event in events if event["type"] == "GOVERNMENT_PERIOD")
     assert published["read_as"]["town"] == full["read_as"]["town"]
+
+
+def test_history_rejects_misaligned_and_nonfinite_or_unknown_citations(town):
+    laws = opening(town)
+    profile = validate_profile({"objective": "Follow the rent ledger.", "favor": ["landlords"]}, laws)
+    before, after, current = (observe_week(town, week) for week in (15, 16, 28))
+    report = summarize_period([before])
+    report["groups"]["landlords"]["PRIVATE_SENTINEL"] = 123
+    report["groups"]["landlords"]["checkout_cash"] = float("nan")
+    report["food"]["public_staff"] = float("inf")
+    report["food"]["public_target"] = True
+    report["treasury"]["additional_weekly_room_estimate"] = 60
+    followup = summarize_period([after])
+    followup["groups"]["landlords"]["rental_profit"] = float("inf")
+    followup["treasury"]["additional_weekly_room_estimate"] = 80
+    history = [{
+        "week": 15, "status": "enacted", "report": report, "followup": followup,
+        "decision": {"evidence": ["groups.landlords.rental_profit", "groups.landlords.PRIVATE_SENTINEL",
+                                  "groups.landlords.checkout_cash", "food.public_staff", "food.public_target",
+                                  "treasury.additional_weekly_room_estimate"]},
+        "applied": {"food_price_ceiling": 2, "unknown": 3},
+    }]
+    output = build_report(town, 28, profile, laws, [current], history)
+    for packet in (output, compact_request_report(output, history)):
+        encoded = json.dumps(packet, allow_nan=False)
+        assert "PRIVATE_SENTINEL" not in encoded
+        assert packet["previous_reviews"][0]["cited_results"] == {
+            "groups.landlords.rental_profit": {"before": 6, "after": None},
+            "treasury.additional_weekly_room_estimate": {"before": 60, "after": None},
+        }
+    history[0]["followup"] = {**followup, "from_week": 17, "to_week": 17}
+    output = build_report(town, 28, profile, laws, [current], history)
+    assert "observed_now" not in output["previous_reviews"][0]
+    history[0]["report"] = {**report, "from_week": 16, "to_week": 16}
+    output = build_report(town, 28, profile, laws, [current], history)
+    assert "observed_then" not in output["previous_reviews"][0]
+    assert "cited_results" not in output["previous_reviews"][0]
+
+
+@pytest.mark.parametrize("model", ["openai/gpt-oss-20b", "openai/gpt-oss-120b"])
+@pytest.mark.asyncio
+async def test_groq_unfit_current_report_records_zero_attempts(town, model):
+    laws = opening(town)
+    profile = validate_profile({"objective": "🍅" * 1200, "beliefs": "🍅" * 800}, laws)
+    events = []
+
+    async def send(event):
+        events.append(event)
+
+    def transport(_):
+        pytest.fail("An oversized report reached HTTP dispatch")
+
+    host = HostedProvider("groq", model, "synthetic-unfit-key", transport=httpx.MockTransport(transport))
+    controller = GovernmentSession(town, "generation", send, lambda: laws, lambda *_: None, provider=host,
+                                   settings={"provider": "groq", "model": model, "profile": profile, "wait_seconds": 60})
+    controller.resume()
+    try:
+        controller.observe(15)
+        await controller.boundary(15)
+    finally:
+        await controller.close()
+    review = next(event["review"] for event in events if event["type"] == "GOVERNMENT_REVIEW")
+    assert review["status"] == "missed"
+    assert review["attempts"] == review["calls"] == 0
+    assert "request budget" in review["message"]
+    assert review["report"]["government"] == profile

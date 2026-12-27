@@ -6,9 +6,7 @@ from numbers import Real
 from operator import itemgetter
 from statistics import median
 
-from governance.policy import (
-    _LEVERS, _PROFILE_FIELDS, _check_evidence, _lever_value, _public_text, _work_counts, legal_options,
-)
+from governance.policy import _LEVERS, _PROFILE_FIELDS, _lever_value, _public_text, _work_counts, legal_options
 from governance.request_budget import GROQ_GPT_OSS_REPORT_TOKENS, estimate_tokens
 
 
@@ -35,7 +33,7 @@ _TOWN = {
     "unemployed": ("households without work in the official denominator", "mean"),
     "unemployment_denominator": ("households in the official denominator", "mean"),
     "unemployment_rate": ("fraction of the official denominator", "share"),
-    "output": ("dollars of economy sales (EcoSim tick GDP)", "total"),
+    "output": ("dollars of ordinary sales excluding rent (EcoSim tick GDP)", "total"),
     "happiness": ("0 to 1", "mean"),
     "mean_health": ("0 to 1", "mean"),
     "homeless": ("households", "mean"),
@@ -68,7 +66,7 @@ _GROCERS = {
 }
 _LANDLORDS = {
     **_GROUP,
-    "rental_firms": ("active private rental firms with household owners", "mean"),
+    "rental_firms": ("active rental firms with household owners, including baseline firms", "mean"),
     "rental_staff": ("workers at those rental firms", "mean"),
     "rental_profit": ("dollars of last-week profit at those rental firms", "total"),
 }
@@ -125,7 +123,11 @@ _SECTOR = {
     "revenue": ("dollars received by firms that remain active at week close", "total"),
 }
 _SECTOR_EXTRA = {
-    "housing": {"empty_homes": ("rental homes", "end"), "rent_arrears": ("dollars", "end")},
+    "housing": {
+        "revenue": ("ordinary sales plus settled rent receipts at active firms, dollars", "total"),
+        "empty_homes": ("rental homes", "end"),
+        "rent_arrears": ("dollars", "end"),
+    },
     "services": {"unfilled_orders_units": ("Services units of recorded unmet demand", "total")},
     "healthcare": {"unserved_visits": ("eligible visits awaiting physical capacity", "total")},
     "food": {},
@@ -140,13 +142,13 @@ _FISCAL_FLOWS = {
     "public_works_paid": "last_tick_gov_public_works_capitalization",
     "public_works_denied": "last_tick_gov_public_works_denied_by_budget",
     "public_grocer_paid": "last_tick_gov_public_grocer_pay",
-    "subsidy_denied": "last_tick_gov_subsidy_denied_by_cap",
     "stimulus_paid": "last_tick_gov_post_warmup_stimulus",
 }
 _TREASURY = {
     **dict.fromkeys(("available_now", "cash", "debt", "net_position", "restricted"), ("dollars", "end")),
     **dict.fromkeys(("revenue", "spending", "debt_interest", "debt_borrowed", "debt_principal_paid",
-                     "grocery_credit_issued", "benefits_denied", "services_project_paid", *_FISCAL_FLOWS),
+                     "grocery_credit_issued", "benefits_denied", "services_project_paid",
+                     "subsidy_denied", *_FISCAL_FLOWS),
                     ("dollars", "total")),
 }
 _NON_COSTS = {
@@ -155,11 +157,24 @@ _NON_COSTS = {
     "benefits_denied", "subsidy_denied", "public_works_denied",
 }
 _GROUPS = ("renters", "unemployed", "workers", "landlords", "private_grocers")
+_GROUP_SCHEMAS = {**dict.fromkeys(_GROUPS, _GROUP), "landlords": _LANDLORDS, "private_grocers": _GROCERS}
+_ROOM_EVIDENCE = "treasury.additional_weekly_room_estimate"
+_EVIDENCE_PATHS = {
+    _ROOM_EVIDENCE,
+    *(f"{domain}.{field}" for domain, schema in (("town", _TOWN), ("food", _FOOD), ("treasury", _TREASURY))
+      for field in schema),
+    *(f"groups.{group}.{field}" for group, schema in _GROUP_SCHEMAS.items() for field in schema),
+    *(f"sectors.{sector}.{field}" for sector, extra in _SECTOR_EXTRA.items() for field in (*_SECTOR, *extra)),
+}
+_FORECAST_FIELDS = ("available_now", "amount_tested", "additional_weekly_room_estimate", "shortfall_estimate")
 
 
 def _number(value):
     if type(value) is int or type(value) is float:
-        return value if isfinite(value) else None
+        try:
+            return value if isfinite(value) else None
+        except OverflowError:
+            return None
     if isinstance(value, Real) and not isinstance(value, bool) and isfinite(value):
         return float(value)
     return None
@@ -244,8 +259,7 @@ def observe_week(economy, week: int) -> dict:
         if key in firms:
             firms[key].append(firm)
     resident_ids = {getattr(h, "household_id", None) for h in residents} - {None}
-    rental_firms = [f for f in firms["housing"] if getattr(f, "max_rental_units", 0) > 0
-                    and not getattr(f, "is_baseline", False)]
+    rental_firms = [f for f in firms["housing"] if getattr(f, "max_rental_units", 0) > 0]
     owner_ids = [set(getattr(f, "owners", ()) or ()) for f in rental_firms]
     known_owners = all(owners and owners <= resident_ids for owners in owner_ids)
     landlords = set().union(*owner_ids)
@@ -285,7 +299,15 @@ def observe_week(economy, week: int) -> dict:
         }
         for key, active in firms.items()
     }
+    book = getattr(economy, "payment_book", None)
+    rent_receipts = getattr(book, "rent_receipts", None)
+    ordinary_housing_revenue = sectors["housing"]["revenue"]
     sectors["housing"].update(
+        revenue=_sum_known((
+            ordinary_housing_revenue,
+            _sum_known(rent_receipts.get(f.firm_id, 0.0) for f in rental_firms)
+            if rent_receipts is not None else None,
+        )),
         empty_homes=_sum_known(
             max(0, f.max_rental_units - len(f.current_tenants))
             if hasattr(f, "max_rental_units") and hasattr(f, "current_tenants") else None
@@ -302,7 +324,6 @@ def observe_week(economy, week: int) -> dict:
     state = getattr(economy, "payment_state", {})
     restrictions = state.get("restrictions")
     project = state.get("services_project") or {}
-    book = getattr(economy, "payment_book", None)
     treasury = {
         "available_now": _number(economy._payment_free_treasury_cash()) if restrictions is not None else None,
         "cash": cash,
@@ -316,6 +337,7 @@ def observe_week(economy, week: int) -> dict:
         "debt_principal_paid": _number(getattr(gov, "last_tick_debt_repaid", None)),
         "grocery_credit_issued": _number(getattr(book, "food_credit_issued", None)),
         "benefits_denied": _number(getattr(book, "denied_benefits", None)),
+        "subsidy_denied": None,
         "services_project_paid": (
             _number(project.get("paid_installments"))
             if project.get("status") == "completed" and project.get("work_tick") == week
@@ -376,7 +398,7 @@ def summarize_period(observations: list) -> dict:
     groups = {}
     for key in _GROUPS:
         rows = [row["groups"].get(key) for row in ordered]
-        schema = {"private_grocers": _GROCERS, "landlords": _LANDLORDS}.get(key, _GROUP)
+        schema = _GROUP_SCHEMAS[key]
         groups[key] = (_summarize(rows, schema)
                        if rows and all(row is not None for row in rows) else None)
     return {
@@ -393,7 +415,8 @@ def summarize_period(observations: list) -> dict:
         "treasury": _summarize([row["treasury"] for row in ordered], _TREASURY),
         "read_as": {
             "missing": "Null means unavailable, unobserved or without a denominator. Group counts can overlap. "
-                       "Landlord membership is unavailable if active private rental ownership cannot be identified.",
+                       "Landlords are distinct household owners of active rental firms, including baseline firms. "
+                       "Membership is unavailable if their ownership register is incomplete.",
             "town": _units(_TOWN),
             "unemployment_basis": "Households able to work by default. A town can use all households instead.",
             "groups": _units(_GROUP),
@@ -402,18 +425,22 @@ def summarize_period(observations: list) -> dict:
             "food": _units(_FOOD),
             "public_shortfall_codes": dict(_SHORTFALL),
             "sectors": {key: _units({**_SECTOR, **extra}) for key, extra in _SECTOR_EXTRA.items()},
+            "sector_accounting": "Housing revenue adds settled rent, relief and recovered arrears once. "
+                                 "An empty rent ledger contributes zero. A missing ledger makes revenue unavailable. "
+                                 "Rental profit includes relief. Housing and Healthcare receipts do not use "
+                                 "the goods subsidy on income_first.",
             "treasury": _units(_TREASURY),
             "treasury_accounting": "Spending is the economy's fiscal counter. Program payments include separate "
-                                   "ledger entries. Borrowing and principal payments are financing flows.",
+                                   "ledger entries. Borrowing and principal payments are financing flows. "
+                                   "Subsidy denials are unavailable on income_first.",
+            "history": "Opening and proposal budgets forecast the week after review. Actual costs total the dated "
+                       "follow-up period. Cited results compare dated observations. Forecast citations keep the earlier estimate.",
         },
     }
 
 
 def _history_measurements(period):
-    if not isinstance(period, dict):
-        return None
-    groups = period.get("groups", {})
-    result = {}
+    result = _period_dates(period)
     for domain, keys in (
         ("town", ("unemployed", "unemployment_rate", "output", "happiness", "short_of_food")),
         ("food", ("unsold_units", "unfilled_affordable_orders_units", "public_produced", "public_staff")),
@@ -422,17 +449,56 @@ def _history_measurements(period):
         node = period.get(domain)
         if isinstance(node, dict):
             result[domain] = {key: _number(node.get(key)) for key in keys}
-    if isinstance(groups, dict):
+    if isinstance(groups := period.get("groups"), dict):
+        group_fields = ("members", "short_of_food", "unemployed", "rent_in_arrears", "rent_arrears")
         result["groups"] = {
-            name: {key: _number(groups[name].get(key)) for key in ("members", "short_of_food", "unemployed")
+            name: {key: _number(groups[name].get(key)) for key in group_fields + extras
                    if key in groups[name]}
-            for name in _GROUPS if isinstance(groups.get(name), dict)
+            for name, extras in (
+                ("renters", ()), ("unemployed", ()), ("workers", ()),
+                ("landlords", ("rental_firms", "rental_staff", "rental_profit")),
+                ("private_grocers", ("staff", "closed", "profit", "losing_money")),
+            )
+            if isinstance(groups.get(name), dict)
         }
-    for key in ("from_week", "to_week", "weeks"):
-        value = period.get(key)
-        if type(value) is int and value >= 0:
-            result[key] = value
     return result
+
+
+def _period_dates(period):
+    if not isinstance(period, dict):
+        return {}
+    start, end, weeks = (period.get(key) for key in ("from_week", "to_week", "weeks"))
+    if all(type(value) is int for value in (start, end, weeks)) and 0 < start <= end and weeks == end - start + 1:
+        return {"from_week": start, "to_week": end, "weeks": weeks}
+    return {}
+
+
+def _evidence_value(node, parts):
+    for part in parts:
+        node = node.get(part) if isinstance(node, dict) else None
+    return _number(node)
+
+
+def _cited_results(decision, opening, followup):
+    paths = decision.get("evidence")
+    if type(paths) is not list or not 1 <= len(paths) <= 8:
+        return {}
+    result = {}
+    for path in paths:
+        if type(path) is not str or path not in _EVIDENCE_PATHS:
+            continue
+        parts = path.split(".")
+        before = _evidence_value(opening, parts)
+        if before is not None:
+            after = None if path == _ROOM_EVIDENCE else _evidence_value(followup, parts)
+            result[path] = {"before": before, "after": after}
+    return result
+
+
+def _history_budget(budget):
+    if isinstance(budget, dict):
+        return {key: value for key in _FORECAST_FIELDS if (value := _number(budget.get(key))) is not None}
+    return {}
 
 
 def _recent_reviews(previous, week):
@@ -440,16 +506,20 @@ def _recent_reviews(previous, week):
                if isinstance(row, dict) and type(row.get("week")) is int and 0 < row["week"] < week]
     records = sorted(records, key=lambda row: row["week"])[-6:]
     summaries = []
-    for record in records:
-        entry = {"week": record["week"]}
+    for index, record in enumerate(records):
+        review_week = record["week"]
+        next_week = records[index + 1]["week"] if index + 1 < len(records) else week
+        entry = {"week": review_week}
         if record.get("status") in ("enacted", "held", "missed", "handoff", "connection_error"):
             entry["status"] = record["status"]
         changes = {}
         applied = record.get("applied")
         if isinstance(applied, dict):
-            for key, value in applied.items():
+            for key in _LEVERS:
+                if key not in applied:
+                    continue
                 try:
-                    changes[key] = _lever_value(key, value)
+                    changes[key] = _lever_value(key, applied[key])
                 except ValueError:
                     continue
         entry["changes"] = changes
@@ -461,22 +531,41 @@ def _recent_reviews(previous, week):
                 except ValueError:
                     continue
         report = record.get("report")
-        if isinstance(report, dict) and report.get("to_week", record["week"]) == record["week"]:
-            entry["observed_then"] = _history_measurements(report)
-            budget = report.get("budget")
-            if isinstance(budget, dict):
-                entry["opening_budget"] = {
-                    key: _number(budget.get(key))
-                    for key in ("available_now", "amount_tested", "additional_weekly_room_estimate")
-                }
+        dates = _period_dates(report)
+        opening = report if dates.get("to_week") == review_week and report.get("week", review_week) == review_week else None
+        if opening:
+            entry["observed_then"] = _history_measurements(opening)
+            prior = opening.get("policy")
+            if isinstance(prior, dict):
+                before = {}
+                for key in changes:
+                    if key not in prior:
+                        continue
+                    try:
+                        before[key] = _lever_value(key, prior[key])
+                    except ValueError:
+                        continue
+                if before:
+                    entry["previous_values"] = before
+            if budget := _history_budget(opening.get("budget")):
+                entry["opening_budget"] = budget
+            if budget := _history_budget(record.get("proposal_budget")):
+                entry["proposal_budget"] = budget
         followup = record.get("followup")
-        if (isinstance(followup, dict) and type(followup.get("from_week")) is int
-                and type(followup.get("to_week")) is int
-                and record["week"] < followup["from_week"] <= followup["to_week"] <= week):
+        followup_dates = _period_dates(followup)
+        if followup_dates.get("from_week") == review_week + 1 and followup_dates["to_week"] <= next_week:
             entry["observed_now"] = _history_measurements(followup)
             treasury = followup.get("treasury")
             if isinstance(treasury, dict):
                 entry["actual_costs"] = {key: _number(treasury.get(key)) for key in _TREASURY if key not in _NON_COSTS}
+        else:
+            followup = None
+        effective = record.get("request_report", opening)
+        if opening and _period_dates(effective) == dates and effective.get("week", review_week) == review_week:
+            cited = _cited_results(decision, effective, followup) if isinstance(decision, dict) else {}
+            if cited:
+                entry["evidence"] = list(cited)
+                entry["cited_results"] = cited
         summaries.append(entry)
     return summaries
 
@@ -508,11 +597,12 @@ def build_report(economy, week: int, profile: dict, policy: dict, observations: 
 
 _COMPACT_LEGEND = {
     "period": "Weeks from_week through to_week inclusive. Null is unavailable, unobserved or has no denominator. "
-              "Household groups overlap. Landlords are identified owners of active private rental firms. "
+              "Groups overlap. Landlords are distinct household owners of active rental firms including baseline. "
+              "An incomplete ownership register makes membership unavailable. "
               "Private grocer members count shops. Short of food counts households consuming below their own minimum.",
     "town": "Counts, health and happiness are weekly means. Health and happiness range from 0 to 1. "
             "Unemployment rate is total unemployed / total official denominators (usually labor force). "
-            "Output is period sales in dollars (tick GDP). Median pay and weekly rent are end-week dollars per household.",
+            "Output is ordinary sales excluding rent (tick GDP). Median pay and rent are end-week dollars per household.",
     "groups": "Counts and checkout dollars (cash or restricted credit) are weekly means. Rent arrears are end-week "
               "dollars. Food units, shop exits and profit dollars at observed firms are period totals.",
     "food": "Food quantities and exits are period totals. Unsold stock, lowest eligible ask and public target "
@@ -521,14 +611,18 @@ _COMPACT_LEGEND = {
             "Checkout dollars, staff and short-of-food counts are weekly means. Other money fields total dollars "
             "over the period. Payroll is earned; payroll_paid is paid. Affordable orders are funded.",
     "public_shortfall_codes": dict(_SHORTFALL),
-    "sectors": "Firms and jobs are weekly means. Sales and revenue are period units and dollars at active firms. "
-               "Unfilled Services units and unserved visits are period totals. Empty homes and arrears dollars are end-week.",
+    "sectors": "Firms and jobs are weekly means. Sales and receipts total units and dollars at active firms. "
+               "Housing revenue adds settled rent including relief and recovered arrears once. "
+               "Empty rent ledgers contribute zero. Missing ledgers make Housing revenue unavailable. Rental profit includes relief. "
+               "Housing and Healthcare receipts use no goods subsidy on income_first. "
+               "Unfilled Services units and unserved visits total the period. Empty homes and arrears dollars are end-week.",
     "treasury": "Dollars. Cash, restrictions, debt, net position and available cash are end-week balances. "
                 "Other flows are period totals, including separate ledger payments and financing. "
-                "Additional room is next-week forecast dollars. Budget estimates and authorizations are not actual payments.",
+                "Subsidy denials are unavailable on income_first. Additional room forecasts next-week dollars.",
     "history": "observed_then precedes the decision and may match the preceding review's observed_now. "
-               "observed_now is the next observed period. Omitted costs are zero or unavailable. "
-               "Evidence paths describe the earlier report. Cite current numeric fields only.",
+               "observed_now is the next period. Opening and proposal budgets forecast the week after review. "
+               "Actual costs total the follow-up period. Omitted costs are zero or unavailable. "
+               "Cited results compare those periods. Forecast citations keep the earlier estimate. Cite current fields only.",
 }
 
 
@@ -544,43 +638,47 @@ def _compact_history_values(node):
 
 def compact_request_report(full: dict, previous: list) -> dict:
     """Fit recent forecasts and their outcomes around all current decision inputs."""
-    evidence_by_week = {}
-    for record in previous:
-        decision = record.get("decision")
-        effective = record.get("request_report", record.get("report"))
-        if isinstance(decision, dict) and isinstance(effective, dict):
-            try:
-                evidence_by_week[record["week"]] = _check_evidence(decision.get("evidence"), effective)
-            except ValueError:
-                continue
+    # Keep the second argument for the session API. The full report already holds scrubbed history.
     history = []
-    preceding_outcome = None
+    opening_periods = []
     for review in full["previous_reviews"]:
-        entry = {key: review[key] for key in ("week", "status", "changes", "expected") if key in review}
-        if evidence := evidence_by_week.get(review["week"]):
-            entry["evidence"] = evidence
-        if values := review.get("observed_then"):
-            if preceding_outcome != values:
-                entry["observed_then"] = _compact_history_values(values)
-        preceding_outcome = review.get("observed_now")
-        if preceding_outcome:
-            entry["observed_now"] = _compact_history_values(preceding_outcome)
+        entry = {key: review[key] for key in (
+            "week", "status", "changes", "previous_values", "expected", "evidence", "cited_results",
+            "opening_budget", "proposal_budget",
+        ) if key in review}
+        opening = _compact_history_values(review.get("observed_then", {}))
+        opening_periods.append(opening)
+        if opening and (not history or history[-1].get("observed_now") != opening):
+            entry["observed_then"] = opening
+        if values := review.get("observed_now"):
+            entry["observed_now"] = _compact_history_values(values)
         if costs := review.get("actual_costs"):
-            entry["actual_costs"] = _compact_history_values({
-                key: value for key, value in costs.items() if key == "spending" or value
-            })
+            entry["actual_costs"] = {
+                key: value for key, value in costs.items() if value is not None and (key == "spending" or value)
+            }
         history.append(entry)
     compact = {**full, "read_as": _COMPACT_LEGEND, "previous_reviews": history}
-    # A newer decision's evidence and follow-up take precedence over older reviews.
     system_tokens = estimate_tokens(SYSTEM_PROMPT)
-    while history and (
-        system_tokens
-        + estimate_tokens(json.dumps(compact, ensure_ascii=False, separators=(",", ":")))
-        > GROQ_GPT_OSS_REPORT_TOKENS
-    ):
+
+    def fits():
+        return system_tokens + estimate_tokens(json.dumps(compact, ensure_ascii=False, separators=(",", ":"))) <= (
+            GROQ_GPT_OSS_REPORT_TOKENS
+        )
+
+    # Try the newest complete summary before dropping the dated evidence that matters to the profile.
+    while len(history) > 1 and not fits():
         history.pop(0)
-        if history and "observed_then" not in history[0]:
-            first = next(item for item in full["previous_reviews"] if item["week"] == history[0]["week"])
-            if values := first.get("observed_then"):
-                history[0]["observed_then"] = _compact_history_values(values)
+        opening_periods.pop(0)
+        if opening_periods[0]:
+            history[0].setdefault("observed_then", opening_periods[0])
+    if history and not fits():
+        favored = full["government"].get("favor", ())
+        for key in ("observed_then", "observed_now"):
+            if period := history[0].get(key):
+                history[0][key] = {**_period_dates(period), "groups": {
+                    name: period.get("groups", {})[name]
+                    for name in favored if name in period.get("groups", {})
+                }}
+        if not fits():
+            history.clear()
     return compact
