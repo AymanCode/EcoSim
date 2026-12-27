@@ -4,6 +4,39 @@ Notable changes and decisions for EcoSim, newest first. The project does not use
 
 ## Unreleased
 
+### 2026-12-27: Running a shop is work
+
+Before, running a shop changed nothing about the rest of a person's week. In two towns of 1,000 people about 27 ran a private shop in years 9 and 10. Of those, 20 also held a full-time job somewhere else and 7 drew unemployment benefit. The shops paid them about $100 a week each and none of it was taxed. Without another job they counted as out of work everywhere. Now, on `income_first` after warm-up and with no on/off switch:
+
+- **Quitting the day job.** People keep their job while the shop is small. Once the shop has paid them more than that job and more than an ordinary private shop offers, for 4 to 13 weeks in a row (`households.day_job_weeks_range`, longer for careful people), they quit. If it later pays less than an ordinary offer for as long, they look for a job again and keep the shop. The weeks are my choice. That founders often keep a job and move over in steps is well known (Folta, Delmar and Wennberg, 2010).
+- **No benefit.** Whoever runs a shop gets none and does not count as out of work. A shop without any staff is no work, so its owner gets the benefit and looks for a job. In my first runs such owners had nothing to live on.
+- **Tax.** What a shop pays the person who runs it is taxed as a wage, together with the wage from a day job.
+- **Shopping.** That pay arrives after the week's shopping, so it counts as ordinary pay at the next shop, like a wage. Before, it counted as savings and mostly piled up. It also counts when they look for a home or ask for a small loan.
+
+Two paired towns (seeds 42 and 43, 1,000 households, 520 weeks), average of both. People who run a shop count as working in both columns:
+
+| | Before | After |
+|---|---|---|
+| Out of work, years 3-5 | 14.4% | 13.3% |
+| Out of work, years 6-8 | 16.4% | 15.8% |
+| Out of work, years 9-10 | 20.1% | 21.2% |
+| Shopkeepers with a second job, years 9-10 | 20 of 27 | 0.4 of 29 |
+| Shopkeepers on benefit, years 9-10 | 7 of 27 | 0.2 of 29 |
+| Median savings of shopkeepers, years 9-10 | $8,100 | $710 |
+| Shopkeepers short of food in a week, years 9-10, of 1,000 | 0 | 5 |
+| People short of food, years 3-5, of 1,000 | 1.8 | 2.5 |
+| People short of food, years 9-10 | 1.7 | 2.3 |
+| Median savings of everyone, years 9-10 | $101 | $101 |
+| Services sold a week, years 9-10 | 2,206 | 2,062 |
+| Wage tax a week, years 9-10 | $5,690 | $6,050 |
+| Money in the treasury, years 9-10 | $3.7 million | $4.0 million |
+
+- **Who loses.** Mostly the shopkeepers. They live on one income and keep a small cushion, so a few run short of food when their shop is tiny or loses money for a week. The 40 richest people after the first ten hold $29,000 in year 10 instead of $121,000.
+- **The towns differ late on.** In years 9 and 10 unemployment fell from 21.5% to 20.9% in one town and rose from 18.7% to 21.5% in the other. The treasury takes in more and holds on to it, so less is spent on Services.
+- **What the shopping part does.** I ran both towns without it too. Shopkeepers then keep about $4,700 and hardly ever run short of food (0.6 of 1,000), but 18.1% of people are out of work in years 6-8 instead of 15.8%.
+- **Going back to a job.** Of 60 people who quit for their shop and could be followed for a year, 3 took a job again within it.
+- `income_late` and `legacy` runs are identical to before. See [Firms](docs/SIMULATION.md#firms).
+
 ### 2026-12-27: Owners live on what their business pays them
 
 Before, money a business paid its owners counted as savings at the next shop. They spent only 0.5% to 2.5% a week of what they had above their cushion, and less when worried, so the money piled up with a few people. Now a payout counts as pay on `income_first`, with no on/off switch:
