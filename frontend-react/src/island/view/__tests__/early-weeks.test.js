@@ -101,8 +101,8 @@ describe('what the slider says about the first weeks', () => {
     expect(slider()).toHaveAttribute('aria-valuemin', '1')
     expect(host.querySelector('.at')).toHaveTextContent('Year 1, week 5 · setting up')
     expect(slider()).toHaveAttribute('aria-valuetext', 'Year 1, week 5, setting up')
-    expect(host).toHaveTextContent('The town is setting up. Every job is at a town co-op.')
-    expect(slider()).toHaveAccessibleDescription(/^Weeks 1 to 10: the town is setting up\. Every job is at a town co-op\./)
+    expect(host).toHaveTextContent('The town is setting up. No private shops are open yet.')
+    expect(slider()).toHaveAccessibleDescription(/^Weeks 1 to 10: the town is setting up\. No private shops are open yet\./)
     expect(host.querySelector('.early')).toBeVisible()
     clock.set(9, true)
     bar.draw()
@@ -123,7 +123,7 @@ describe('what the slider says about the first weeks', () => {
     expect(host.querySelector('.early')).not.toBeVisible()
   })
   it('says why a recording starts in week 13, and drops it when its town leaves', () => {
-    const why = 'The recording starts in week 13. In weeks 1 to 10 the town was setting up, and the co-ops hired almost everyone.'
+    const why = 'The recording starts in week 13. In weeks 1 to 10 the town was setting up, and no private shops were open.'
     towns.add(old('halden'))
     towns.add(small('mine', { setupWeeks: null }))
     clock.watch(['halden'])

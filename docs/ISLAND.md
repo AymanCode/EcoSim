@@ -31,7 +31,7 @@ from the server's `setupWeeks`. Without it there is no mark. The town hall shows
 because nobody knows what it held before.
 
 A recorded town starts in week 13. In weeks 1 to 10 its town was setting up: from week 2 to week 10 every person in the
-nine files works for a co-op, so the recording would say that nobody wants a job. The slider hatches the first 12 weeks and
+nine files has a job, so the recording would say that nobody wants a job. The slider hatches the first 12 weeks and
 gives the reason, also in its spoken description. Beside a recording, your own town starts in week 13 too.
 
 When one business loses staff equal to at least 5% of the town's households between two readings, that
