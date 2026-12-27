@@ -314,6 +314,19 @@ def test_a_refused_founder_keeps_their_savings(factory, switch):
     assert (founder.cash_balance, founder.bank_deposit, shop.cash_balance) == (0.0, 2_000.0, 4_800.0)
 
 
+@pytest.mark.parametrize("bank_cash", [3_000.0, 5_000.0, 6_000.0, 7_000.0])
+def test_nobody_spends_money_the_bank_cannot_pay_out(factory, switch, bank_cash):
+    """The bank holds enough for the loan, but perhaps not for the loan and the founder's withdrawal together."""
+    grew, economy, shop, founder = _crowded_shop(factory, own=4_500.0, cashflow=100.0, bank_cash=bank_cash)
+    lent = sum(loan["principal"] for loan in economy.bank.active_loans)
+    assert founder.cash_balance >= 0.0 and founder.bank_deposit >= 0.0 and shop.cash_balance >= 0.0
+    assert _everything(economy, shop, founder) == pytest.approx(4_800.0 + 4_500.0 + lent - (5_000.0 if grew else 0.0))
+    held = economy.bank.cash_reserves + founder.cash_balance + shop.cash_balance
+    assert held == pytest.approx(bank_cash + 4_800.0 - (5_000.0 if grew else 0.0))  # every dollar is somewhere
+    if not grew:
+        assert (founder.cash_balance, founder.bank_deposit) == (0.0, 4_500.0)
+
+
 @pytest.mark.parametrize("change", [
     {"wanted": 8_000.0},  # it is what they live on
     {"ceo_household_id": 7},  # a hired manager runs it

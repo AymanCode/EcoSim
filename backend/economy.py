@@ -69,7 +69,7 @@ from owner_character import FIRST_SERVICES_PLACES, between, give_character, revi
 from owner_lessons import count_hires, learn_experience_worth
 from owner_trade_lessons import learn_from_last_week
 from founders import (
-    TRADES, bank_money, founder_spare_savings, fund_opening, owners_closing, plan_opening, put_savings_in_shop,
+    TRADES, bank_money, fund_opening, keep_savings, owners_closing, plan_opening, put_savings_in_shop, take_out_savings,
 )
 from household_cushion import comfort_shares, cushion_budgets, cushion_gap, cushion_target, hard_times_worry, own_job_worry, trait_position, worry_level
 from firm_research import PROJECT_MODELS, RESEARCH_CATEGORIES, ResearchState, sample_entry_quality
@@ -8207,15 +8207,16 @@ class Economy:
         contribution, borrowed = self._service_expansion_funding_quote(
             firm, cost, annual_rate, term_ticks, slots_added,
         )
-        own_money = 0.0
+        own_money = withdrawn = 0.0
         if borrowed > MONEY_EPS and subtype == "long_term_capital":
-            own_money = min(borrowed, founder_spare_savings(self, firm))
+            own_money, withdrawn = take_out_savings(self, firm, borrowed)
             borrowed -= own_money
         if borrowed > MONEY_EPS:
             loan = originate_v2(
                 self, "firm", firm.firm_id, borrowed, annual_rate, term_ticks, subtype,
             )
             if loan is None:
+                keep_savings(self, firm, withdrawn)
                 return None
         else:
             # Do not leave an unfunded floating-point tail in project spending.

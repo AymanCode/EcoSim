@@ -132,13 +132,17 @@ def fund_opening(economy: Any, firm: Any, opening: Opening, term: int) -> bool:
         founder.last_business_money -= paid
         firm.cash_balance += paid
         return True
-    back = at_bank - founder.bank_deposit
-    if back > 0.0:
-        founder.cash_balance -= back
-        founder.bank_deposit += back
-        economy.bank.accept_deposit(founder.household_id, back)
-        founder.add_ledger_flow("bank", -back)
+    _back_to_bank(economy, founder, at_bank - founder.bank_deposit)
     return False
+
+
+def _back_to_bank(economy: Any, founder: Any, amount: float) -> None:
+    """Return what a founder took out for a plan that fell through."""
+    if amount > 0.0:
+        founder.cash_balance -= amount
+        founder.bank_deposit += amount
+        economy.bank.accept_deposit(founder.household_id, amount)
+        founder.add_ledger_flow("bank", -amount)
 
 
 def _founder_runs_it(economy: Any, firm: Any) -> bool:
@@ -173,10 +177,33 @@ def founder_spare_savings(economy: Any, firm: Any) -> float:
     return max(0.0, money - wanted)
 
 
-def put_savings_in_shop(economy: Any, firm: Any, amount: float) -> None:
-    """Move ``amount`` of the founder's own money, at most ``founder_spare_savings``, into the shop's till."""
+def take_out_savings(economy: Any, firm: Any, most: float) -> Tuple[float, float]:
+    """Get up to ``most`` dollars the founder can spare into their hand, before the bank is asked for the rest.
+
+    Returns the amount, and how much of it came out of the bank.
+    """
+    amount = min(most, founder_spare_savings(economy, firm))
+    if amount <= 0.0:
+        return 0.0, 0.0
     founder = economy.household_lookup[firm.ceo_household_id]
-    economy._ensure_cash_for_payment(founder, amount)
+    at_bank = founder.bank_deposit
+    ready = economy._ensure_cash_for_payment(founder, amount)
+    withdrawn = at_bank - founder.bank_deposit
+    if ready:
+        return amount, withdrawn
+    _back_to_bank(economy, founder, withdrawn)
+    return 0.0, 0.0
+
+
+def keep_savings(economy: Any, firm: Any, withdrawn: float) -> None:
+    """The bank said no, so the founder's money goes back where it was."""
+    if withdrawn > 0.0:
+        _back_to_bank(economy, economy.household_lookup[firm.ceo_household_id], withdrawn)
+
+
+def put_savings_in_shop(economy: Any, firm: Any, amount: float) -> None:
+    """Move ``amount`` that ``take_out_savings`` made ready from the founder into the shop's till."""
+    founder = economy.household_lookup[firm.ceo_household_id]
     founder.cash_balance -= amount
     founder.add_ledger_flow("other", -amount)
     founder.last_business_money -= amount
