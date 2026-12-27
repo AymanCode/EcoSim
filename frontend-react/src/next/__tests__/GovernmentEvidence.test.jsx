@@ -1,6 +1,6 @@
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { GovernmentResults, ReviewDetails } from '../government/GovernmentEvidence.jsx'
+import { GovernmentResults, GovernmentSummary, ReviewDetails } from '../government/GovernmentEvidence.jsx'
 
 // The definitions are nested objects in governance.report.summarize_period.
 const report = {
@@ -38,5 +38,41 @@ describe('government evidence from the comparison protocol', () => {
     const receipt = within(screen.getByRole('dialog'))
     expectDefinitions(receipt)
     expect(receipt.getByText('No workers', { selector: 'dd' })).toBeInTheDocument()
+  })
+
+  it('aligns group readings and exposes missing observations alongside the town totals', () => {
+    const second = { ...arm, label: 'Town B', governmentPeriods: [{ ...report, groups: { renters: null } }] }
+    render(<GovernmentResults arms={[arm, second]} />)
+    fireEvent.change(screen.getByLabelText('Inspect a group'), { target: { value: 'renters' } })
+    const row = within(screen.getByRole('row', { name: /Renting households/ }))
+    expect(row.getAllByRole('cell').map(cell => cell.textContent)).toEqual(['80', 'Unobserved'])
+    expect(screen.getByRole('row', { name: /All households 100 100/ })).toBeVisible()
+  })
+
+  it('distinguishes choosing to hold from a failed review, with no invented policy difference', () => {
+    const second = { ...arm, label: 'Town B', governmentReviews: [{ week: 15, status: 'missed', attempts: 2 }] }
+    render(<GovernmentResults arms={[arm, second]} />)
+    expect(screen.getByText('1 missed review')).toBeVisible()
+    expect(screen.queryByText(/First differing policy decision/)).toBeNull()
+    expect(screen.getByText(/Week 15 · Chose to keep the rules/)).toBeVisible()
+    expect(screen.getByText(/Week 15 · Review missed/)).toBeVisible()
+  })
+
+  it('counts down on the same clock as incoming events and omits empty provider metadata', () => {
+    const status = { week: 15, status: 'rate_wait', attempts: 1, calls: 1, receivedAt: performance.now(), remaining_seconds: 45, usage: {}, quota: {} }
+    render(<GovernmentSummary arm={{ ...arm, government: { provider: 'groq' }, governmentStatus: status }} />)
+    expect(screen.getByLabelText('Provider quota countdown')).toHaveTextContent('45s remaining')
+    expect(screen.getByText('1 call so far · 1 attempt this review')).toBeVisible()
+    expect(screen.queryByText('Reported token usage')).toBeNull()
+    expect(screen.queryByText('Reported quota')).toBeNull()
+  })
+
+  it('shows the exact shortened request, retry addition and full observation as distinct evidence', () => {
+    const review = { week: 15, status: 'held', attempts: 2, report, request_report: { read_as: 'Short legend' }, correction: 'Correct the amount.' }
+    render(<ReviewDetails arm={{ ...arm, governmentReviews: [review] }} week={15} />)
+    fireEvent.click(screen.getByText('Full report and public answer'))
+    expect(screen.getByText(/Short legend/, { selector: 'pre' })).toBeVisible()
+    expect(screen.getByText('Correct the amount.')).toBeVisible()
+    expect(screen.getByText(/Group counts can overlap/, { selector: 'pre' })).toBeVisible()
   })
 })
