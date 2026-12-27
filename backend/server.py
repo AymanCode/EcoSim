@@ -2137,12 +2137,16 @@ class SimulationManager:
         if self.governance:
             with use_config(self.config):
                 await self.governance.finish(self.tick)
+            # A later extension starts at the acknowledged stop, including
+            # an early finish. Never silently restore unused paid reviews.
+            self.horizon_tick = self.tick
         receipts = await self.drain_pending_config_updates()
         self.run_finished = True  # whatever the warehouse outcome below
         analysis_ready = self._finalize_warehouse_run()
         finished = {
             "type": "FINISHED",
             "tick": self.tick,
+            **({"horizonTick": self.horizon_tick} if self.governance else {}),
             "analysisReady": analysis_ready,
             "runId": self.warehouse_run_id,
             "drained": len(receipts),
@@ -2155,6 +2159,8 @@ class SimulationManager:
             raise ValueError("no active simulation; send SETUP first")
         if isinstance(ticks, bool) or not isinstance(ticks, int) or ticks < 1 or ticks > 5_200:
             raise ValueError("EXTEND ticks must be between 1 and 5200")
+        if self.governance and self.tick < self.horizon_tick:
+            raise ValueError("finish this comparison before adding more time")
         if not self._reopen_warehouse_run():
             raise ValueError("could not reopen the finished warehouse run")
         self.run_finished = False
@@ -3872,7 +3878,7 @@ async def websocket_endpoint(websocket: WebSocket):
                     continue
             if command == "GOVERNMENT_HANDOFF":
                 controller = session_manager.governance
-                if not controller or not controller.handoff(data.get("week")):
+                if not controller or not await controller.switch_to_fixed(data.get("week")):
                     await channel.send_json({"type": "GOVERNMENT_REJECTED", "message": "No matching rate wait."})
                 continue
             if command not in VALID_COMMANDS:

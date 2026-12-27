@@ -53,7 +53,11 @@ def town(monkeypatch):
     def report(economy, week, profile, policy, observations, previous):
         return {"week": week, "period": period(observations), "previous": [row["week"] for row in previous]}
 
-    def validate(raw, report, economy):
+    def validate(raw, report, economy, *, forecast=None):
+        if forecast is not None and raw in ("unaffordable", "law"):
+            forecast.update({"amount_tested": 500 if raw == "unaffordable" else 30})
+        if raw == "unaffordable":
+            raise session.policy._DecisionError("insufficient_cash", {"food_credit_weekly_budget": 500})
         if raw == "hold":
             return {"changes": {}, "reason": "I choose to wait."}
         if raw == "law":
@@ -124,6 +128,22 @@ def test_five_years_match_fixed_periods_and_extend_without_repeating_a_call(town
         assert ai.reviews()[-1]["week"] == 262 and len(ai.reviews()) == 20
         assert ai.control.history[-2]["followup"]["weeks"] == 13
         assert not ai.changes
+
+    asyncio.run(check())
+
+
+def test_rejected_commitment_has_its_own_forecast(town):
+    async def check():
+        t = town("unaffordable", "law", "unaffordable", "bad")
+        await advance(t, end=28)
+        first, second = t.reviews()
+        assert first["rejections"][0]["proposal_budget"]["amount_tested"] == 500
+        assert first["proposal_budget"]["amount_tested"] == 30
+        assert "proposal_budget" not in first["decision"]
+        assert second.get("proposal_budget") is None
+        assert second["rejections"][0]["proposal_budget"]["amount_tested"] == 500
+        assert "proposal_budget" not in second["rejections"][1]
+        assert len(t.changes) == 1
 
     asyncio.run(check())
 
@@ -219,6 +239,49 @@ def test_early_handoff_preserves_last_law_and_keeps_measuring(town):
         await advance(t, 29, 54)
         assert [r["status"] for r in t.reviews()] == ["enacted", "handoff"]
         assert t.control.calls == 2 and len(t.changes) == 1 and len(t.periods()) == 4
+
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize("how", ["just_switched", "completed_switch", "expired", "auth", "quota"])
+def test_paused_terminal_result_survives_finish_and_extension(town, how):
+    async def check():
+        blocked, release = asyncio.Event(), asyncio.Event()
+
+        async def wait(switch, seconds):
+            blocked.set()
+            await switch.wait()
+            return True
+
+        async def delayed_failure():
+            blocked.set()
+            await release.wait()
+            raise ProviderFailure(how, attempted=True)
+
+        t = town(delayed_failure if how in ("auth", "quota") else rate(60), "hold")
+        t.control.wait = wait
+        boundary = asyncio.create_task(advance(t))
+        await asyncio.wait_for(blocked.wait(), 1)
+        t.control.pause()
+        await boundary
+        if how == "expired":
+            t.clock.now = 60
+        elif how in ("auth", "quota"):
+            release.set()
+            await t.control.pending.task
+        else:
+            assert t.control.handoff(15)
+            if how == "completed_switch":
+                await t.control.pending.task
+        # In the other switch case FINISH arrives before the waiting task next runs.
+        await t.control.finish(15)
+        await t.control.finish(15)
+        assert t.provider.closed
+        t.control.resume()
+        await advance(t, 16, 67)
+        assert t.control.calls == 1
+        assert [r["status"] for r in t.reviews()] == ["connection_error" if how == "auth" else "handoff"]
+        assert [p["to_week"] for p in t.periods()] == [15, 28, 41, 54, 67]
 
     asyncio.run(check())
 

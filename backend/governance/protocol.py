@@ -172,11 +172,15 @@ class ComparisonChannel:
 
         manager.initialize(config)
         connection = None
+        resolved = manager._snapshot_government_levers()
+        try:
+            if settings:
+                settings["profile"] = policy.validate_profile(settings["profile"], resolved)
+            else:
+                policy.validate_initial_policy(resolved)
+        except (TypeError, ValueError, AttributeError):
+            raise SetupProblem("Check the objective, groups, bans and starting policies.") from None
         if settings:
-            try:
-                settings["profile"] = policy.validate_profile(settings["profile"], manager._snapshot_government_levers())
-            except (TypeError, ValueError, AttributeError):
-                raise SetupProblem("Check the objective, groups, bans and starting policies.") from None
             connection = provider.HostedProvider(settings["provider"], settings["model"], key)
         manager.governance = GovernmentSession(
             manager.economy, self.generation, self.send_json, manager._snapshot_government_levers,

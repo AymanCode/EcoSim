@@ -1,4 +1,5 @@
 """End-to-end comparison protocol using a real town and only in-memory HTTP."""
+import asyncio
 import json
 from pathlib import Path
 
@@ -7,7 +8,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 import server
-from governance import provider
+from config import use_config
+from governance import policy, provider
+from starter_shops import PublicGrocer, is_public_grocer
 
 HOST = "127.0.0.1:8047"
 ORIGIN = f"http://{HOST}"
@@ -241,6 +244,122 @@ def test_fixed_comparison_produces_the_same_periods_without_a_provider(client):
         assert [r["period"]["weeks"] for r in rows if "period" in r] == [15, 1]
         assert not any("review" in row for row in rows)
         assert manager.governance.provider is None and manager.governance.calls == 0
+
+
+@pytest.mark.parametrize("initial", [
+    {"food_credit_policy": "on", "food_credit_weekly_budget": 0},
+    {"price_stabilization_target": "food"},
+])
+def test_fixed_comparisons_reject_invalid_resolved_laws_before_start(client, initial):
+    with socket(client) as ws:
+        gen, manager = hello(ws)
+        ws.send_json(setup(gen, hosted=False, config={**SETUP, "initial_policy": initial}))
+        assert recv(ws, gen)[0]["error"].startswith("SETUP failed")
+        assert manager.economy is None and manager.governance is None
+        ws.send_json({"command": "START", "generation": gen})
+        assert recv(ws, gen)[0]["type"] == "GOVERNMENT_REJECTED"
+
+
+def test_identical_packages_respect_each_towns_own_bans(client, monkeypatch):
+    changes = {"food_price_ceiling": 2, "wage_tax_rate": 0.19, "profit_tax_rate": 0.24}
+
+    async def answer(request):
+        return completion(reply(changes))
+
+    install_transport(monkeypatch, answer)
+    for banned in (True, False):
+        with socket(client) as ws:
+            gen, manager = hello(ws)
+            start = setup(gen, config={**SETUP, "arm_label": "Town A" if banned else "Town B"})
+            profile = {**GOVERNMENT["profile"], "forbidden": ["food_price_ceiling"] if banned else []}
+            start["government"] = {**GOVERNMENT, "profile": profile}
+            ws.send_json(start)
+            recv(ws, gen, "SETUP_COMPLETE")
+            before = manager._snapshot_government_levers()
+            ws.send_json({"command": "START", "generation": gen})
+            events = recv(ws, gen, "HORIZON_REACHED")
+            review = next(event["review"] for event in events if "review" in event)
+            assert review["report"]["government"] == profile
+            if banned:
+                assert review["status"] == "missed" and review["attempts"] == 2
+                assert all(error["code"] == "food_price_ceiling" for error in review["rejections"])
+                assert not review["applied"] and manager._snapshot_government_levers() == before
+            else:
+                assert review["status"] == "enacted" and review["attempts"] == 1
+                assert review["applied"] == changes
+                assert review["proposal_budget"]["available_now"] == review["report"]["budget"]["available_now"]
+
+
+def test_add_a_year_after_an_early_finish_produces_just_four_new_reviews(client, monkeypatch):
+    calls = []
+
+    async def handler(request):
+        report = json.loads(json.loads(request.content)["messages"][-1]["content"])
+        calls.append(report["week"])
+        if len(calls) == 1:
+            await asyncio.Event().wait()
+        return completion(reply({}))
+
+    install_transport(monkeypatch, handler)
+    with socket(client) as ws:
+        gen, manager = hello(ws)
+        ws.send_json(setup(gen, config={**SETUP, "horizon_ticks": 260}))
+        recv(ws, gen, "SETUP_COMPLETE")
+        ws.send_json({"command": "START", "generation": gen})
+        assert recv(ws, gen, "GOVERNMENT_STATUS")[-1]["status"] == "queued"
+        assert recv(ws, gen, "GOVERNMENT_STATUS")[-1]["status"] == "waiting"
+        ws.send_json({"command": "STOP", "generation": gen})
+        recv(ws, gen, "STOPPED")
+        ws.send_json({"command": "FINISH", "generation": gen})
+        sealed = recv(ws, gen, "FINISHED")
+        assert sealed[-1]["tick"] == 15 and sealed[-1]["horizonTick"] == 15
+        assert next(row["review"] for row in sealed if "review" in row)["status"] == "missed"
+        ws.send_json({"command": "EXTEND", "generation": gen, "ticks": 52})
+        assert recv(ws, gen, "EXTENDED")[-1]["horizonTick"] == 67
+        events = recv(ws, gen, "HORIZON_REACHED")
+        assert manager.tick == 67
+        assert calls == [15, 28, 41, 54, 67]
+        assert [e["review"]["week"] for e in events if "review" in e] == calls[1:]
+        assert manager.governance.history[-1]["followup"] is None
+
+
+def test_forecast_counts_current_wages_before_distributing_spare_cash_to_old_claims(client):
+    # Use the server town and the actual payroll forecast, without mocking any costs.
+    with socket(client) as ws:
+        gen, manager = hello(ws)
+        ws.send_json(setup(gen, hosted=False))
+        recv(ws, gen, "SETUP_COMPLETE")
+        town = manager.economy
+        with use_config(manager.config):
+            firm = next(f for f in town.firms if is_public_grocer(town, f))
+            regular, extra, former = [h.household_id for h in town.households[:3]]
+            firm.employees = [regular, extra]
+            firm.actual_wages = {regular: 100, extra: 100}
+            firm.public_grocer = PublicGrocer(
+                covered=True, protected_workers={regular}, ordinary_entitlement=1, expansion_claims={former: 100},
+            )
+            firm.cash_balance = 250
+            town.payment_state["wage_claims"] = {(firm.firm_id, regular): 100, (firm.firm_id, former): 100}
+            town.in_warmup = False
+            town.post_warmup_stimulus_ticks = 0
+            government = town.government
+            government.set_lever("social_spending", "none")
+            program = {"weekly_units": 50, "unit_price": 2, "weekly_budget": 25}
+            government.set_lever("public_grocer", program)
+            benefits = sum(not h.has_work for h in town.households) * government.get_unemployment_benefit_level()
+            town.payment_state["restrictions"]["B"] = benefits
+            government.cash_balance = sum(town.payment_state["restrictions"].values()) + 140
+            packet = {"town": {"households": 30}, "government": GOVERNMENT["profile"]}
+            increase = json.dumps(reply({"public_grocer": {**program, "weekly_budget": 100}}))
+            forecast = {}
+            with pytest.raises(ValueError, match="^insufficient_cash$"):
+                policy.validate_decision(increase, packet, town, forecast=forecast)
+            assert forecast["components"]["ordinary_grocer_payroll_and_claims"] == pytest.approx(75)
+            assert forecast["components"]["expansion_grant"] == 100
+            assert 175 <= forecast["amount_tested"] <= 178
+            assert government.public_grocer == program
+            government.cash_balance += 50
+            assert policy.validate_decision(increase, packet, town)["changes"]["public_grocer"]["weekly_budget"] == 100
 
 
 def test_recorder_refuses_hosted_frames_and_nested_credentials_before_opening(tmp_path, monkeypatch):

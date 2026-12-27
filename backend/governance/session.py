@@ -38,12 +38,14 @@ class _Review:
     remaining: float
     request_report: dict | None = None
     correction: str | None = None
+    proposal_budget: dict | None = None
     attempts: int = 0
     usage: dict = field(default_factory=dict)
     quota: dict = field(default_factory=dict)
     rejections: list = field(default_factory=list)
     switch: asyncio.Event = field(default_factory=asyncio.Event)
     rate_wait: bool = False
+    handoff_deadline: float | None = None
     task: asyncio.Task | None = None
 
     @property
@@ -177,6 +179,15 @@ class GovernmentSession:
         review.switch.set()
         return True
 
+    async def switch_to_fixed(self, week: int) -> bool:
+        if not self.handoff(week):
+            return False
+        # STOP has taken the stepper out of boundary(). A switch can still
+        # take effect while paused, without resuming or consuming a week.
+        if not self.active.is_set():
+            await self._seal_review(self.pending)
+        return True
+
     async def _rate_wait(self, review: _Review, seconds: float | None):
         left = review.remaining
         known = seconds is not None and math.isfinite(seconds) and seconds >= 0
@@ -188,6 +199,7 @@ class GovernmentSession:
         expires = delay >= left
         review.rate_wait = True
         started = self.clock()
+        review.handoff_deadline = started + left if expires else None
         try:
             await self._status(
                 review, "rate_wait", wait_seconds=math.ceil(delay), remaining_seconds=math.ceil(delay),
@@ -276,16 +288,21 @@ class GovernmentSession:
                 if review.attempts == before:
                     return "connection_error", None, "The provider did not send the request."
                 review.account(response.get("usage"), response.get("quota"))
+                forecast = {}
                 try:
-                    decision = policy.validate_decision(response["text"], review.effective_report, self.economy)
+                    decision = policy.validate_decision(
+                        response["text"], review.effective_report, self.economy, forecast=forecast,
+                    )
                 except ValueError as exc:
                     code = _rejection_code(exc)
                     review.rejections.append({
                         "attempt": review.attempts, "code": code, "proposed": getattr(exc, "proposed", {}),
+                        **({"proposal_budget": forecast} if forecast else {}),
                     })
                     correction = f"The last plan failed validation ({code}). Return one complete, permitted plan."
                     await self._status(review, "invalid", message=correction)
                     continue
+                review.proposal_budget = forecast or None
                 return ("enacted" if decision["changes"] else "held"), decision, None
         except _Handoff as exc:
             return "handoff", None, str(exc)
@@ -315,6 +332,8 @@ class GovernmentSession:
             record["request_report"] = review.request_report
         if review.correction:
             record["correction"] = review.correction
+        if decision is not None and review.proposal_budget:
+            record["proposal_budget"] = review.proposal_budget
         self.pending = None
         self.consumed = review.week
         self.observations.clear()
@@ -336,14 +355,27 @@ class GovernmentSession:
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
 
+    async def _seal_review(self, review: _Review):
+        """Preserve a terminal outcome even if the player paused before its delivery."""
+        result = ("missed", None, "This run finished before the plan took effect.")
+        if review.switch.is_set():
+            result = ("handoff", None, "You chose to keep the current rules for the rest of this run.")
+        elif review.handoff_deadline is not None and self.clock() >= review.handoff_deadline:
+            result = ("handoff", None, "The wait ended. The current rules will stay in force.")
+        elif review.task and review.task.done() and not review.task.cancelled():
+            completed = review.task.result()
+            if completed[0] in {"handoff", "connection_error", "missed"}:
+                result = completed
+        await self._cancel_review()
+        await self._consume(review, *result)
+
     async def finish(self, week: int):
         """Seal an interrupted review. Retain a partial observation window for EXTEND."""
         await self._period(week)
         if due(week) and week > self.consumed:
             if self.provider:
                 review = self.pending or self._freeze(week)
-                await self._cancel_review()
-                await self._consume(review, "missed", None, "This run finished before the plan took effect.")
+                await self._seal_review(review)
             else:
                 self.observations.clear()
                 self.consumed = week
