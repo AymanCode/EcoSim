@@ -4,6 +4,12 @@ Notable changes and decisions for EcoSim, newest first. The project does not use
 
 ## Unreleased
 
+### 2026-12-27 · I let a government choose its own policy package
+
+I gave each town its own government and a review calendar. After week 15 and every 13 weeks after that, a government can act on its goal, favor a group or keep the same rules. I kept the check on spending and legal changes in the simulator. A rejected plan leaves every rule intact.
+
+I recorded what the government saw, what it expected and what happened over the following weeks. A deliberate hold, a failed review and losing access to the provider have different records. If the quota wait runs out, the town keeps its last rules.
+
 ### 2026-12-27 · I added two ways to change the price and supply of food
 
 I can set a maximum price for food or ask the public grocer to make a given number of units each week at a posted price. I can use either rule on its own or both together on `income_first`. Both start off.

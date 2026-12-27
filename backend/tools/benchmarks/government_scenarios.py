@@ -25,10 +25,11 @@ from config import use_config
 from governance.provider import HostedProvider
 from governance.session import GovernmentSession
 from server import SimulationManager
+from starter_shops import is_public_grocer
 from tools.benchmarks.panel_money import total_money_net_of_injections
 from tools.benchmarks.regression_snapshot import snapshot_economy
 
-ARMS = ("fixed", "hold", "cap", "public", "combined", "replay", "nonbinding")
+ARMS = ("fixed", "hold", "cap", "public", "combined", "replay", "nonbinding", "discount")
 MODEL = "gpt-4o-mini"
 
 
@@ -40,16 +41,21 @@ def opening_contrast(economy, arm):
         changes["food_price_ceiling"] = max(0.01, math.floor(75 * median) / 100)
     if arm == "nonbinding":
         changes["food_price_ceiling"] = 1_000_000
-    if arm in {"public", "combined", "replay"}:
+    if arm in {"public", "combined", "replay", "discount"}:
+        # The median private offer may exceed the public shop's own price.
+        # The additional discount contrast always lowers that opening quote.
+        anchor = median
+        if arm == "discount":
+            anchor = min(anchor, next(f.price for f in economy.firms if is_public_grocer(economy, f)))
         changes["public_grocer"] = {
             "weekly_units": len(economy.households),
-            "unit_price": max(0.01, math.floor(80 * median) / 100),
+            "unit_price": max(0.01, math.floor(80 * anchor) / 100),
             "weekly_budget": min(1000, math.floor(economy._payment_free_treasury_cash() * 100) / 100),
         }
     return changes
 
 
-def weekly_evidence(economy, initial_money):
+def weekly_evidence(economy, initial_money, previous):
     """Check the actual postings, including held wages and grocery balances."""
     food = economy.government_food_week
     govt = economy.government
@@ -60,6 +66,14 @@ def weekly_evidence(economy, initial_money):
         raise AssertionError(f"week {economy.current_tick}: money changed by {drift}")
     if abs(food["receipts"] - tender) > 1e-6:
         raise AssertionError("Food receipts do not reconcile with the three sources of payment")
+    if abs(food["receipts"] - food["public_receipts"] - food["private_receipts"]) > 1e-6:
+        raise AssertionError("Public and private sales do not reconcile")
+    if abs(food["filled_units"] - food["public_units_sold"] - food["private_units_sold"]) > 1e-6:
+        raise AssertionError("Public and private deliveries do not reconcile")
+    if previous:
+        stock = previous["food"]["public_unsold"] + food["public_produced"] - food["public_units_sold"]
+        if abs(stock - food["public_unsold"]) > 1e-6:
+            raise AssertionError("Public shop stock does not reconcile")
     if abs(food["ordinary_support"] + food["expansion_support"] - economy.last_tick_gov_public_grocer_pay) > 1e-6:
         raise AssertionError("Public payroll support does not reconcile")
     program = govt.public_grocer
@@ -71,6 +85,13 @@ def weekly_evidence(economy, initial_money):
         raise AssertionError("A seller exceeded the ceiling")
     if any(f.inventory_units < -1e-6 for f in economy.firms):
         raise AssertionError("Negative inventory")
+    grocer = next(f for f in economy.firms if is_public_grocer(economy, f))
+    if food["public_vacancies"] != grocer.last_tick_unfilled_vacancies:
+        raise AssertionError("Public vacancies include filled positions")
+    if program and abs(food["public_price"] - min(
+        program["unit_price"], govt.food_price_ceiling or math.inf
+    )) > 1e-6:
+        raise AssertionError("The public offer differs from its legal price")
     employees = [hid for f in economy.firms for hid in f.employees]
     if len(employees) != len(set(employees)):
         raise AssertionError("One person is on two payrolls")
@@ -81,6 +102,15 @@ def weekly_evidence(economy, initial_money):
     paid = math.fsum(book.current_paid_by_firm_worker.values())
     if paid > due + 1e-6 or any(x < -1e-6 for x in economy.payment_state["wage_claims"].values()):
         raise AssertionError("Paid more than earned")
+    if any(not 0 <= amount <= book.current_due[fid][hid] + 1e-6
+           for (fid, hid), amount in book.current_paid_by_firm_worker.items()):
+        raise AssertionError("A worker's pay exceeds the individual contract")
+    public_claims = math.fsum(amount for (fid, _), amount in economy.payment_state["wage_claims"].items()
+                              if fid == grocer.firm_id)
+    opening_claims = previous["public_claims"] if previous else 0
+    funded = book.funded_wages_by_firm[grocer.firm_id]
+    if abs(opening_claims + food["public_payroll"] - funded - public_claims) > 1e-6:
+        raise AssertionError("Public wages and back pay do not reconcile")
     # Include the ordinary regression series and a census of employment and
     # household outcomes. Keep only its digest in the result.
     digest = hashlib.sha256(json.dumps([
@@ -97,6 +127,9 @@ def weekly_evidence(economy, initial_money):
         "vacancies": sum(f.last_tick_unfilled_vacancies for f in economy.firms),
         "hires": sum(f.last_tick_actual_hires for f in economy.firms),
         "median_offer": statistics.median(f.wage_offer for f in economy.firms),
+        "public_claims": public_claims, "public_hires": grocer.last_tick_actual_hires,
+        "public_cash": grocer.cash_balance, "public_paid_including_arrears": funded,
+        "service_jobs": sum(len(f.employees) for f in economy.firms if f.good_category == "Services"),
         "payroll": due, "payroll_paid": paid, "claims": math.fsum(economy.payment_state["wage_claims"].values()),
         "treasury": govt.cash_balance, "debt": govt.public_debt, "revenue": govt.last_tick_revenue,
         "spending": govt.last_tick_spending, "food": food,
@@ -167,7 +200,7 @@ async def run(arm, seed, households, weeks):
                 started = time.perf_counter()
                 controller.observe(week)
                 observation_ms.append(1000 * (time.perf_counter() - started))
-                rows.append(weekly_evidence(economy, initial_money))
+                rows.append(weekly_evidence(economy, initial_money, rows[-1] if rows else None))
                 if week == 15:
                     proposal = opening_contrast(economy, "cap" if arm == "hold" else arm)
                 await controller.boundary(week)
