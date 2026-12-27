@@ -6,6 +6,7 @@ import { Folk } from './folk.js'
 import { GX } from './gl.js'
 import { clamp, lerp } from './core.js'
 import { hp, mixh, rnd } from './kit.js'
+import { HEALTH_GLSL } from './health.js'
 
 export let People = null
 export const bootPeople = () => (People = build())
@@ -24,7 +25,7 @@ const build = () => {
       white: 7,
       kit: 8,
       eye: 9,
-      pink: 10,
+      shawl: 10,
       wood: 11,
       metal: 12,
       mouth: 13,
@@ -685,7 +686,7 @@ const build = () => {
           [0.63, 0.172, 0.114, 0],
           [0.585, 0.166, 0.112, 0.004],
         ],
-        { b: B.torso, c: C.pink, g: 'shawl' },
+        { b: B.torso, c: C.shawl, g: 'shawl' },
         K(14, 8, 5),
       )
     }
@@ -866,13 +867,19 @@ void pose(out vec3 w,out vec3 n){vec3 p=aP;n=aN;int b=int(aB.x+.5);int g=int(aB.
  float k=uH*d3.x*mix(.88,1.1,c1.w),c=cos(d0.w),s=sin(d0.w);p*=k;w=vec3(p.x*c+p.z*s,p.y,-p.x*s+p.z*c)+d0.xyz;n=normalize(vec3(n.x*c+n.z*s,n.y,-n.x*s+n.z*c));}`
   const VS = `#version 300 es
 precision highp float;precision highp int;${POSE}
-uniform vec3 uSkin[6],uKit[8];out vec3 vP,vN,vC,vR;flat out vec4 vK;
-void main(){vec3 w,n;pose(w,n);vP=w;vN=n;vR=aP;int c=int(aB.y+.5);vec3 k=vec3(.17,.12,.13),sk=uSkin[int(c2.w*255.+.5)&7];float pale=d3.w>90.?1.:0.;if(c==0)k=sk;else if(c==1||c==14)k=c1.rgb;else if(c==2)k=c0.rgb;else if(c==3)k=c2.rgb;else if(c==4)k=vec3(.2,.15,.16);else if(c==5)k=c3.rgb;else if(c==6)k=c0.rgb*.62;else if(c==7)k=vec3(1.,.97,.91);else if(c==8)k=uKit[int(c3.w*255.+.5)&7];else if(c==10)k=vec3(.96,.56,.70);else if(c==11)k=vec3(.66,.46,.29);else if(c==12)k=vec3(.62,.66,.70);else if(c==13)k=sk*vec3(.58,.34,.33);else if(c==15)k=mix(sk,vec3(.93,.45,.38),.3);
- float pat=0.;if(c==2)pat=floor(c2.w*255./8.+.01);vK=vec4(pat,d3.y,aB.x,c);vC=k;gl_Position=uVP*vec4(w,1.);}`
+uniform vec3 uSkin[6],uKit[8];uniform float uHealth;out vec3 vP,vN,vC,vR;flat out vec4 vK;
+void main(){vec3 w,n;pose(w,n);vP=w;vN=n;vR=aP;int c=int(aB.y+.5);vec3 k=vec3(.17,.12,.13),sk=uSkin[int(c2.w*255.+.5)&7];float pale=d3.w>90.?1.:0.;if(c==0)k=sk;else if(c==1||c==14)k=c1.rgb;else if(c==2)k=c0.rgb;else if(c==3)k=c2.rgb;else if(c==4)k=vec3(.2,.15,.16);else if(c==5)k=c3.rgb;else if(c==6)k=c0.rgb*.62;else if(c==7)k=vec3(1.,.97,.91);else if(c==8)k=uKit[int(c3.w*255.+.5)&7];else if(c==10)k=${HEALTH_GLSL[1]};else if(c==11)k=vec3(.66,.46,.29);else if(c==12)k=vec3(.62,.66,.70);else if(c==13)k=sk*vec3(.58,.34,.33);else if(c==15)k=mix(sk,vec3(.93,.45,.38),.3);
+ // Every level of detail, including the box-sized distant coat and legs,
+ // reads the same current state. Leave skin, hair and carried goods alone.
+ bool cloth=c==2||c==3||c==6||c==8||c==10;
+ bool mark=uHealth>.5&&d3.y>.5&&cloth;
+ if(mark)k=d3.y>2.5?${HEALTH_GLSL[2]}:d3.y>1.5?${HEALTH_GLSL[1]}:${HEALTH_GLSL[0]};
+ float pat=0.;if(c==2&&!mark)pat=floor(c2.w*255./8.+.01);
+ vK=vec4(pat,min(d3.y,1.),mark?1.:0.,c);vC=k;gl_Position=uVP*vec4(w,1.);}`
   const FS = (LIGHT) => `#version 300 es
 precision highp float;in vec3 vP,vN,vC,vR;flat in vec4 vK;out vec4 o;uniform float uFlat;${LIGHT}
 void main(){vec3 b=vC;if(vK.x>.5){float s=0.;if(vK.x<1.5)s=step(.5,fract(vR.y*19.));else if(vK.x<2.5)s=step(.86,fract(vR.y*24.))+step(.86,fract((vR.x+vR.z)*24.));else if(vK.x<3.5)s=step(.62,vR.y)*.8;else s=step(.8,fract(vR.x*26.));b=mix(b,b*.55+vec3(.42,.40,.36),clamp(s,0.,1.)*.55);}
- vec3 n=normalize(vN);vec3 c=lit(b,n,vP,mix(.78,1.,smoothstep(.0,.6,vR.y)),vK.y);float rim=pow(1.-max(0.,dot(n,normalize(uEye-vP))),3.);c+=rim*.09*uSunC;c=mix(c,b,.16*(1.-uLens*(1.-vK.y)));o=vec4(c,1.);}`
+ vec3 n=normalize(vN);vec3 c=lit(b,n,vP,mix(.78,1.,smoothstep(.0,.6,vR.y)),vK.y);float rim=pow(1.-max(0.,dot(n,normalize(uEye-vP))),3.);c+=rim*.09*uSunC;c=mix(c,b,.16*(1.-uLens*(1.-vK.y)));o=vec4(mix(c,b,.8*vK.z),1.);}`
   const DV = `#version 300 es
 precision highp float;precision highp int;${POSE}
 void main(){vec3 w,n;pose(w,n);gl_Position=uVP*vec4(w,1.);}`

@@ -118,6 +118,11 @@
 .island .ru-do button:focus-visible { outline: 3px solid var(--ru-ink); outline-offset: 2px; }
 .island .ru-refused { height: 0; overflow: hidden; font-weight: 600; font-size: 16px; line-height: 22px; color: var(--bad, #ffab97); transition: height .3s var(--ru-ease); }
 .island .ru-refused.ru-on { height: 30px; }
+/* what the calendar allows is no refusal: the same place, in the usual ink */
+.island .ru-said { display: grid; grid-template-rows: 0fr; font-weight: 600; font-size: 16px; line-height: 22px; color: var(--ru-ink); transition: grid-template-rows .3s var(--ru-ease); }
+.island .ru-said span { min-height: 0; overflow: hidden; text-wrap: pretty; }
+.island .ru-said.ru-on { grid-template-rows: 1fr; }
+.island .ru-said.ru-on span { padding-bottom: 8px; }
 /* seven days going by */
 .island .ru-wait { flex: none; height: 48px; display: flex; align-items: center; gap: 12px; animation: ru-settle .3s var(--ru-ease); }
 .island .ru-wait b { font: 600 19px/1 var(--ru-tf); letter-spacing: -.015em; }
@@ -141,3 +146,4 @@
 }
 /* a refusal is told in a line of its own, so the footer is taller then */
 .island .ru-panel:has(.ru-refused.ru-on) .ru-pane { --ru-under: calc(144px + env(safe-area-inset-bottom, 0px)); }
+.island .ru-panel:has(.ru-said.ru-on) .ru-pane { --ru-under: calc(166px + env(safe-area-inset-bottom, 0px)); }

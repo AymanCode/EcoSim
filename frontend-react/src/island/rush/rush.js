@@ -1,10 +1,14 @@
 import { $, clock, count, el, esc, go, ICON, kOf, P, root, route, ruleNow, wk } from '../view/core.js'
-import { cv, dig, dock, hits, say, sel, sheet, shows, shut, start, swap } from '../view/kit.js'
+import { cv, dig, dock, drawLoss, hits, leadingLoss, loss, openFrom, say, sel, sheet, shows, shut, start, swap } from '../view/kit.js'
+import { GONE } from '../codes.js'
 import { frame, on, watchSize } from '../view/lease.js'
 import { player } from '../view/player.js'
 import { T } from '../view/towns.js'
+import { policyLabel } from '../view/policyLabels.js'
 import { schedule } from './loop.js'
 import { brand, scene } from './scene.js'
+import { lowMoodKey } from '../view/mood.js'
+import { healthKey } from '../view/health.js'
 import './rush.css'
 
 const gallery = () => route.v === 'places' || (route.v === 'leaders' && !route.a)
@@ -72,6 +76,7 @@ function pic({ c, w, h }, key, d) {
 export function bootRush(ready) {
   let maps,
     ids,
+    meet,
     inside = false,
     day = 0.19,
     paused = false,
@@ -95,6 +100,12 @@ export function bootRush(ready) {
     wake()
   }
   cv.setAttribute('aria-label', 'Street map. Choose a person, business or town hall.')
+  cv.setAttribute('aria-describedby', 'key')
+  const jobless = el('button', 'jobless-link', '<b></b> want a job' + ICON.back)
+  jobless.type = 'button'
+  jobless.dataset.jobless = ''
+  jobless.setAttribute('aria-controls', 'sheet')
+  jobless.onclick = () => openFrom(jobless, () => dig({ beach: 1, id: route.a }))
   watchSize(dock, () => player.dock(dock.offsetHeight))
   watchSize($('header'), () => wake())
 
@@ -102,7 +113,7 @@ export function bootRush(ready) {
   const report = el(
     'button',
     'town-summary',
-    `<span id="work-count"></span>
+    `<span id="work-count"></span><span class="trends">Town trends</span>
      <svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M3 20h18M6 15V9m6 6V4m6 11v-4"/></svg>`,
   )
   report.type = 'button'
@@ -118,6 +129,9 @@ export function bootRush(ready) {
     $('.tabs [aria-selected="true"]', sheet)?.focus({ preventScroll: true })
   }
   function select() {
+    jobless.hidden = !!sel
+    drawLoss()
+    if (meet) meet.hidden = !!sel
     report.setAttribute('aria-expanded', !!sel?.town)
     if (sel?.town) clock.on = false
     inside = paused = false
@@ -161,12 +175,25 @@ export function bootRush(ready) {
       player.at((route.v === 'place' || route.v === 'compare') && mine)
       const corner = $('#corner')
       corner.replaceChildren()
+      meet = null
       if (route.v === 'places' && player.ready) {
         corner.innerHTML = '<button id="begin" aria-haspopup="dialog">+ New town</button>'
         $('#begin').onclick = () => player.setup()
       } else if (route.v === 'place') {
         corner.innerHTML = '<button class="hall-link">Town hall</button>'
+        corner.prepend(loss, jobless)
         $('.hall-link').onclick = () => dig({ id: route.a, hall: 1 })
+      } else if (route.v === 'compare' && T(ids[0]).matchedRun && T(ids[0]).matchedRun === T(ids[1]).matchedRun) {
+        // Each small map is one button that enters the town. Stay in Compare
+        // to see the same household under both sets of rules.
+        const id = ids[0]
+        meet = el('button', 'meet-pair', 'Meet a resident')
+        meet.onclick = () => {
+          const k = kOf(id, clock.t)
+          const h = T(id).hh.find(person => person.J[k] !== GONE)
+          if (h) openFrom(meet, () => dig({ id, h }))
+        }
+        corner.append(meet)
       }
       if (first && !motion.matches && !clock.feed && route.v !== 'leaders') clock.on = true
       if (route.v === 'leaders' && route.a) clock.on = false
@@ -178,13 +205,15 @@ export function bootRush(ready) {
       return boxes(s, ids).flatMap(({ x, y, w, h, id }, i) => {
         const name = esc(P(id).name),
           lead = route.v === 'leaders'
-        const detail = compare ? '<span data-n="jobs:' + id + '"></span>' : '<span>' + esc(ruleNow(id)) + '</span>'
+        const policy = `<span class="town-policy" data-n="policy:${id}"></span>`
+        const detail = compare ? `<span data-n="jobs:${id}"></span>` : lead ? '<span>' + esc(ruleNow(id)) + '</span>' : policy
         const open = {
           x,
           y,
           w,
           h,
           cls: 'map-link',
+          town: id,
           html: '<strong><b>' + name + '</b>' + detail + '</strong>',
           go: () => go(lead ? 'leaders-' + id.slice(2) : id),
           aria: (lead ? 'Read decisions for ' : 'Explore ') + P(id).name,
@@ -192,45 +221,60 @@ export function bootRush(ready) {
         return compare
           ? [
               { ...open, y: y + 46, h: h - 46, html: '<strong>' + detail + '</strong>' },
-              { ...swap(i), x, y, w, h: 44, cls: 'switch-town', html: name + ICON.down },
+              { ...swap(i), x, y, w, h: 44, cls: 'town-choice', html: `<span class="switch-town">${name}${ICON.down}</span>${policy}` },
             ]
           : [open]
       })
     },
     num(key, id, t) {
+      if (key === 'policy') {
+        const town = T(id)
+        const week = route.v === 'places' && !town.recorded ? Math.min(town.live, clock.fronts.get(id) ?? town.live) : t
+        return policyLabel(id, week)
+      }
       return number(count(id, t, 'w')) + ' in work · Mood ' + Math.round(wk(id, 'mood', t)) + '/100'
     },
+    loss: () => (route.v === 'place' && !sel ? leadingLoss(route.a) : null),
     say(t) {
       if (route.v !== 'place') return ''
+      const looking = number(count(route.a, t, 'l'))
+      if (jobless.firstChild.textContent !== looking) jobless.firstChild.textContent = looking
       return '<b>' + number(count(route.a, t, 'w')) + '</b> in work out of ' + number(T(route.a).hh.length)
     },
     beat() {
-      return [focus()?.people.length, !!sel, focus()?.shops.length].join()
+      return [focus()?.people.length, sel?.h?.i, !!sel, focus()?.shops.length].join()
     },
     key() {
       const r = focus()
-      const cues = '<span>Cooler colors mean lower mood</span><span><i class="pk"></i>Poor health</span>'
+      const cues = healthKey + '<span>Cooler colors mean lower town mood</span>' + lowMoodKey
       if (route.v !== 'place' || !r) return cues
       const shops = r.shops.length < r.open ? ' · ' + r.shops.length + ' of ' + r.open + ' businesses' : ''
       return (
         '<span>Illustrated trips · ' +
-        r.people.length +
+        r.people.filter((p) => p.home).length +
         ' homes shown' +
         shops +
         '</span><span>Bigger shops take a larger share of sales</span>' +
+        (r.people.some((p) => p.square) ? '<span>Shown by town hall · No home</span>' : '') +
         cues
       )
     },
     more() {
       return route.v === 'place' && focus()?.people.some((p) => p.way) ? ['Follow a commuter', follow] : null
     },
-    at: pick,
+    at(x, y) {
+      for (const map of maps.values()) {
+        const person = map.marked(x, y)
+        if (person) return person
+      }
+      return pick(x, y)
+    },
     select,
-    unselect() {
+    unselect(trigger) {
       if (report.getAttribute('aria-expanded') === 'true') {
         // Keep the week just inspected, even if playback was running before opening the card.
         clock.on = false
-        if (sheet.contains(document.activeElement)) frame(() => report.focus({ preventScroll: true }))
+        if (!trigger && sheet.contains(document.activeElement)) frame(() => report.focus({ preventScroll: true }))
       }
       select()
     },
@@ -248,6 +292,7 @@ export function bootRush(ready) {
       settling = following = false
       let caption = ''
       const rows = boxes(s, ids)
+      let complete = true
       for (const box of rows) {
         const { id } = box,
           t = T(id)
@@ -259,7 +304,10 @@ export function bootRush(ready) {
         }
         const time = route.v === 'places' && !t.recorded ? (clock.fronts.get(id) ?? 0) : clock.t
         const drawn = map.draw(c, box, kOf(id, time), day, dt, inside, time, RM)
-        if (!drawn) continue
+        if (!drawn) {
+          complete = false
+          continue
+        }
         settling ||= drawn.settling
         const { me, a } = drawn
         if (me?.way && !inside) {
@@ -271,9 +319,10 @@ export function bootRush(ready) {
       if (caption) {
         if (trip.textContent !== caption) trip.textContent = caption
         trip.disabled = RM
-        trip.style.top = s.y0 + 8 + 'px'
+        trip.style.top = s.y0 + (route.v === 'compare' ? 64 : 8) + 'px'
         trip.style.left = (s.x0 + s.x1) / 2 + 'px'
       }
+      if (complete && !gallery()) player.onDraw?.((id) => ids.includes(id))
       if (first) {
         first = false
         ready()

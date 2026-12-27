@@ -1,0 +1,46 @@
+.island .news-week {
+  color: var(--soft);
+  font-size: 16px;
+}
+.island .news > button[data-job-staff] {
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding-block: 9px;
+}
+.island .news [data-job-staff] b {
+  color: var(--acc);
+  overflow-wrap: anywhere;
+}
+.island .news [data-job-staff] span {
+  display: block;
+  margin-top: 5px;
+  font: var(--tw) 20px/1.1 var(--tf);
+  font-variant-numeric: tabular-nums;
+}
+.island .waiting-loss:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  padding: 8px 0;
+  text-align: left;
+  color: var(--soft);
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.island .waiting-loss b {
+  font: var(--tw) 20px/1.1 var(--tf);
+  color: var(--acc);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+.island .waiting-loss:focus-visible,
+.island .news [data-job-staff]:focus-visible {
+  outline: 2px solid var(--acc);
+  outline-offset: 2px;
+}
+/* Money the hall moved once stands beside its weekly numbers, not in them. */
+.island .once .sums {
+  margin: 0 0 10px;
+  padding: 0;
+}

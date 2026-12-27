@@ -6799,6 +6799,7 @@ class Economy:
                 for hid in owners:
                     self.household_lookup[hid].cash_balance += per_owner
                     self.household_lookup[hid].add_ledger_flow("other", per_owner)
+                    self.household_lookup[hid].last_business_money += per_owner
                 firm.cash_balance = 0.0
         if firm.cash_balance > MONEY_EPS:
             # Ownerless residual still has a recipient; it cannot vanish on exit.
@@ -7217,6 +7218,7 @@ class Economy:
                 founder_id = founder.household_id
                 founder.cash_balance -= requested
                 founder.add_ledger_flow("other", -requested)
+                founder.last_business_money -= requested
                 seed_cash = requested
             else:
                 return
@@ -7332,6 +7334,7 @@ class Economy:
                     return
                 founder.cash_balance -= founder_amount
                 founder.add_ledger_flow("other", -founder_amount)
+                founder.last_business_money -= founder_amount
                 new_firm.cash_balance += founder_amount
                 founder_id = founder.household_id
             self._next_private_firm_id = new_firm_id + 1

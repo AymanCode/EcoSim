@@ -94,7 +94,10 @@ The split keeps Chromium's compositor layers low: two towns render with 13 layer
 The island view draws a town as a small 3D island. A shop's land is its share of sales, everyone in the town walks on it, and anything can be tapped to look inside. It plays two kinds of town:
 
 - **Recorded towns** ship as files in `public/island/` and need no backend. Leaders who change a town's rules are recorded for now: you can see what they decided and why, but a live town has no leader.
-- **Live towns** come from the backend while they run. Start one or two, with up to 10,000 people shared between them, for 1, 2, 5 or 10 years.
+- **Live towns** come from the backend while they run. Choose 3 to 10,000 households for one town or up to 5,000 each for two towns, for 1, 2, 5 or 10 years. Both towns use the same seed, size and duration. You can edit each town's starting rules separately.
+
+The [exploration bar](../frontend-react/src/island/view/explore.js) offers the same actions on both maps.
+It reads the displayed week and opens the existing cards. **Town trends** opens the six town charts.
 
 You can change a live town's rules while it runs. The server works at most 8 weeks ahead of the screen, so a change lands within those few weeks. It then joins the town's list of decisions, in the same place as a leader's.
 

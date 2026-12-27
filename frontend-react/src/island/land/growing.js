@@ -39,8 +39,10 @@ export function freeSlot(held, most, used) {
   throw new Error(`More than ${most} shops on one island`)
 }
 
+// Below 100, enlarging people and houses further can leave no plots between the streets.
+export const personSize = n => 0.43 * (Math.max(100, n) / 100) ** -0.345
 // How big a small house is with this many people, in map units.
-export const houseFor = n => (0.43 * (n / 100) ** -0.345) / 0.44 / 0.2
+export const houseFor = n => personSize(n) / 0.44 / 0.2
 
 // The ground the shops share. A big town has more shops than plots, so it keeps a strip of each bank free for the
 // market from its first day: four rows of stalls, or two in a middling town. Fences then never have to make way for it.

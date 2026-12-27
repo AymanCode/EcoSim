@@ -9,6 +9,7 @@ import { Planet } from './planet.js'
 import { T } from './towns.js'
 import { clamp, lerp } from './core.js'
 import { hp, mixh, rnd, weak, wide } from './kit.js'
+import { HEALTH_GLSL } from './health.js'
 import { later } from './lease.js'
 
 export let City = null
@@ -178,8 +179,9 @@ const build = () => {
       (st === 'halden' && h.floors > 7 ? 0.7 : 0)
   }
 
-  // ---- the lit windows. A picture with one dot for every household: has work, is poorly, feels good or low, behind on rent. The last dots of a row are the building's averages.
-  const WD = 256
+  // The first 250 texels are windows. The last seven give the shares
+  // unable, working, unwell, happy, low, behind on rent and housed here.
+  const WD = 257
   function lights(I, k) {
     if (!I.addr) return
     const key = k + '|' + I.n
@@ -191,25 +193,27 @@ const build = () => {
     for (const h of I.homes) {
       if (!h.segs) continue
       const o = h.i * WD,
-        c = [0, 0, 0, 0, 0]
+        c = [0, 0, 0, 0, 0, 0, 0]
       h.who.forEach((i, j) => {
         const z = I.folk[i].h,
           J = z.J[k],
           here = J !== GONE && !z.noHome(k),
           work = here && J < NOT_WORKING,
-          ill = here && hp(z, k) < 2,
+          health = here ? hp(z, k) + 1 : 0,
           m = z.m[k],
           owe = z.owe[k] > 0 || z.noHome(k)
         if (j < 250)
           A[o + j] =
-            (work ? 1 : 0) | (ill ? 2 : 0) | (here && m >= 60 ? 4 : 0) | (here && m < 40 ? 8 : 0) | (owe ? 16 : 0)
-        c[0] += work
-        c[1] += ill
-        c[2] += here && m >= 60
-        c[3] += here && m < 40
-        c[4] += owe
+            (work ? 1 : 0) | (health << 5) | (here && m >= 60 ? 4 : 0) | (here && m < 40 ? 8 : 0) | (owe ? 16 : 0)
+        c[0] += health === 1
+        c[1] += work
+        c[2] += health === 1 || health === 2
+        c[3] += here && m >= 60
+        c[4] += here && m < 40
+        c[5] += owe
+        c[6] += here
       })
-      c.forEach((v, j) => (A[o + 251 + j] = Math.round((255 * v) / Math.max(1, h.who.length))))
+      c.forEach((v, j) => (A[o + 250 + j] = Math.round((255 * v) / Math.max(1, h.who.length))))
     }
     I.litT ||= gl.createTexture()
     gl.activeTexture(gl.TEXTURE6)
@@ -239,11 +243,19 @@ const build = () => {
             `
  if(abs(vM.y)<.5){int id=int(vF.x+.5),pk=int(-vF.y+.5),fl=pk&31,cf=(pk>>5)&15,cs=(pk>>9)&15,st=int(vF.z+.5),C,f0,per=2*(cf+cs);float u;if(vM.z>.5){u=vO.x+.5;C=cf;f0=0;}else if(vM.x>.5){u=.5-vO.z;C=cs;f0=cf;}else if(vM.z<-.5){u=.5-vO.x;C=cf;f0=cf+cs;}else{u=vO.z+.5;C=cs;f0=2*cf+cs;}
   vec2 g=vec2(clamp(u,0.,.9999)*float(C),clamp(vO.y,0.,.9999)*float(fl)),w=max(fwidth(vec2(u*float(C),vO.y*float(fl))),1e-4),q=fract(g);int n=st+int(g.y)*per+f0+int(g.x),fg=int(texelFetch(uLit,ivec2(min(n,249),id),0).r*255.+.5),qi=int(uQ+.5);
-  bool on=qi==0?(fg&1)>0:qi==1?(fg&2)>0:qi==2?(fg&12)>0:(fg&16)>0;bool cold=qi==2&&(fg&8)>0;
+  int health=fg>>5;
+  bool on=qi==0?(fg&1)>0:qi==1?health>0:qi==2?(fg&12)>0:(fg&16)>0;bool cold=qi==2&&(fg&8)>0;
   float far=smoothstep(.30,.75,max(w.x,w.y)),A=texelFetch(uLit,ivec2(251+(qi==0?0:qi==1?1:qi==2?2:4),id),0).r,A2=qi==2?texelFetch(uLit,ivec2(254,id),0).r:0.;
   vec2 e0=vec2(.2,.24),e1=vec2(.8,.80),aw=min(w,vec2(.2));vec2 in2=smoothstep(e0-aw*.5,e0+aw*.5,q)*(1.-smoothstep(e1-aw*.5,e1+aw*.5,q)),in3=smoothstep(e0-.07-aw*.5,e0-.07+aw*.5,q)*(1.-smoothstep(e1+.07-aw*.5,e1+.07+aw*.5,q));float win=in2.x*in2.y,fr=in3.x*in3.y;
-  vec3 gold=qi==0?vec3(1.,.80,.40):qi==1?vec3(1.,.55,.75):qi==2?vec3(1.,.80,.40):vec3(1.,.30,.20),cool=vec3(.50,.72,1.),slate=vec3(.15,.21,.28)*(uAmbS*1.1+uSunC*.18),wc=on?(cold?cool:gold):slate;float dim=qi==0?1.-.7*uLens:1.;wc=mix(slate,wc,on?dim:1.);
-  float line=(1.-smoothstep(.03,.03+w.y,q.y))*step(1.,g.y)*.22;vec3 near_=mix(c*(1.-line),c*1.18+.03,fr*.7);near_=mix(near_,wc,win);vec3 far_=mix(c*1.06,mix(mix(slate,gold*1.06,A*dim),cool,A2),.46);c=mix(near_,far_,far);}
+  vec3 unable=${HEALTH_GLSL[0]},poorly=${HEALTH_GLSL[1]},well=${HEALTH_GLSL[2]};
+  vec3 gold=qi==1?(health==1?unable:health==2?poorly:well):qi==3?vec3(1.,.30,.20):vec3(1.,.80,.40),cool=vec3(.50,.72,1.),slate=vec3(.15,.21,.28)*(uAmbS*1.1+uSunC*.18),wc=on?(cold?cool:gold):slate;float dim=qi==0?1.-.7*uLens:1.;wc=mix(slate,wc,on?dim:1.);
+  float line=(1.-smoothstep(.03,.03+w.y,q.y))*step(1.,g.y)*.22;vec3 near_=mix(c*(1.-line),c*1.18+.03,fr*.7);near_=mix(near_,wc,win);vec3 far_=mix(c*1.06,mix(mix(slate,gold*1.06,A*dim),cool,A2),.46);
+  if(qi==1){
+    // At a distance keep the three shares separate instead of blending red and green into brown.
+    float sick=texelFetch(uLit,ivec2(250,id),0).r,here=texelFetch(uLit,ivec2(256,id),0).r;
+    far_=mix(c*1.06,u<sick?unable:u<A?poorly:u<here?well:slate,.66);
+  }
+  c=mix(near_,far_,far);}
  c=mix(c,vec3(1.,.96,.86),rg);`,
           ),
       )
@@ -607,7 +619,7 @@ precision highp float;void main(){}`,
           b,
           {
             snow,
-            keep: lens === 'biz' && s === I.boss ? 1 : 0,
+            keep: lens === 'biz' && s.live ? 1 : 0,
             weak: bad,
             big: 0,
             n: t,

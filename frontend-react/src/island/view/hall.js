@@ -1,6 +1,9 @@
 // The town hall. One building that answers five questions: its money, its leader, who holds the savings, who is losing their home, and what happened this week.
 // Each question has its own picture in the card and its own place on the island: the strongroom, the notice board, the gold over the roofs, the red notices on the doors, the whole island.
 import './panels.css'
+import './decisions.css'
+import { hiringOf, staffAt, transfersIn } from './hiring.js'
+import { came, headcount, oneOff, outcomes } from './outcomes.js'
 import {
   $,
   $$,
@@ -13,6 +16,7 @@ import {
   el,
   esc,
   fit,
+  folkOf,
   grow,
   lerp,
   money,
@@ -35,6 +39,7 @@ import {
   mixh,
   near,
   now,
+  openStaff,
   page,
   rnd,
   rr,
@@ -42,7 +47,6 @@ import {
   sells,
   sheet,
   show,
-  staff,
   upd,
   wide,
 } from './kit.js'
@@ -65,6 +69,8 @@ import { Geo } from '../land/geo.js'
 import { Graph } from './graph.js'
 import { Land } from './land.js'
 import { Record } from './record.js'
+import { newsLoss, staffChange } from './staffing.js'
+import './hall.css'
 
 export let Hall = null
 export const bootHall = (panelOnly = false) => (Hall = build(panelOnly))
@@ -128,17 +134,22 @@ const build = (panelOnly) => {
       w = Math.max(1, e - a),
       inn = mean(id, 'inc', t, w),
       help = mean(id, 'sup', t, w),
-      out = Math.max(help, inn - (H[e] - H[a]) / w),
+      // What it held before week 1 is not known, so neither is what went out that week, apart from the help it paid.
+      unknown = e === 0,
+      // what the hall moved to its own crew was moved once, so it is no weekly cost
+      moved = transfersIn(T(id), a + 1, e),
+      out = unknown ? help : Math.max(help, inn - (H[e] - H[a] + moved.reduce((s, z) => s + z.amount, 0)) / w),
       m = grow(id)
     return {
       have: wk(id, 'hall', t) * m,
-      first: lerp(H[FIRST - 1], H[FIRST + 3], 0.25) * m,
       in: inn * m,
       help: help * m,
       other: (out - help) * m,
       out: out * m,
+      moved,
       gap: (inn - out) * m,
       debt: T(id).g.debt[e] * m,
+      unknown,
       early: e - a < 4, // too few weeks to say how long the money lasts
     }
   }
@@ -218,8 +229,15 @@ const build = (panelOnly) => {
       hasLeader(id) ? 'Run by an AI leader' : isYours(id) ? 'You set the rules' : 'Rules never change',
     nameOf = (k, n, id) => (k === 'leader' && isYours(id) ? 'Rules' : n)
   function open() {
-    const { id } = sel
-    if (!keep) {
+    const { id, from } = sel
+    delete sel.from
+    if (from) {
+      // back from a person or the crew: the decision they were opened from
+      tab = 'leader'
+      pick = from.pick
+      list = from.list
+      road = from.road
+    } else if (!keep) {
       pick = null
       list = true
       road = false
@@ -351,12 +369,13 @@ const build = (panelOnly) => {
         S = months(id, (w) => H[w] * grow(id))
       let unit = 0,
         was = ''
-      host.innerHTML = `<div class="pair"><p><b></b><span></span></p><p><b></b><span></span></p>${PLAY}</div><div class="purse"><div><p><b></b>in</p><canvas></canvas></div><div><p><b></b>out</p><canvas></canvas></div></div><div class="ck"><span><i class="co"></i>help</span><span><i class="pa"></i>the rest</span><span><i class="ho"></i>missing</span><span></span></div>${plot('Town hall money', 36)}`
+      host.innerHTML = `<div class="pair"><p><b></b><span></span></p><p><b></b><span></span></p>${PLAY}</div><div class="once"></div><div class="purse"><div><p><b></b>in</p><canvas></canvas></div><div><p><b></b>out</p><canvas></canvas></div></div><div class="ck"><span><i class="co"></i>help</span><span><i class="pa"></i>the rest</span><span><i class="ho"></i>missing</span><span></span></div>${plot('Town hall money', 36)}`
       const [B, L] = $$('.pair b', host),
         [X, Y] = $$('.pair span', host),
         R = $$('.purse b', host),
         C = $$('.purse canvas', host).map(fit),
         K = $$('.ck span', host),
+        once = $('.once', host),
         cv_ = $('.his', host),
         g = line_(cv_, 'Money in the town hall, week by week'),
         tick = reel()
@@ -398,9 +417,10 @@ const build = (panelOnly) => {
         put_(X, b.debt > 0 ? `in the hall, owes ${money(b.debt)}` : 'in the town hall')
         put_(L, b.early ? `Week ${Math.floor(t) + 1}` : even ? 'Steady' : less ? lasts(b) : '+' + dollars(b.gap))
         put_(Y, b.early ? 'too soon to tell' : even ? 'in matches out' : less ? 'until it runs out' : 'saved a week')
+        put_(once, oneOff(b.moved))
         L.style.color = even ? INK : !less ? GREEN_ : b.have / -b.gap < 260 ? '#ff9d8a' : INK
         put_(R[0], dollars(b.in))
-        put_(R[1], dollars(b.out))
+        put_(R[1], b.unknown ? '–' : dollars(b.out))
         K[1].hidden = b.other / unit < 0.4
         K[2].hidden = -b.gap / unit <= 0.25
         row(C[0], b.in / unit, 0, Math.max(0, -b.gap) / unit)
@@ -421,17 +441,21 @@ const build = (panelOnly) => {
       const D = decisionsOf(id),
         yours = isYours(id)
       let key = ''
+      host.onclick = (e) => {
+        const b = e.target.closest('[data-hiring]')
+        if (b) toHiring(id, b)
+      }
       if (yours && list) return controls(id, host)
       if (listing(id)) return Record.open(host, id, (i) => to('leader', D[i]))
       const step = (i, L) =>
         `<button class="all">${ROAD}${yours ? 'All changes' : 'All rules'}</button><button data-d="-1" aria-label="Earlier decision" ${i ? '' : 'disabled'}>${ICON.back}</button><div>${when(L[i].t).replace('y', 'Y')}${L.length > 14 ? `<span class="of">${i + 1} of ${L.length}</span>` : `<ol aria-label="Decision ${i + 1} of ${L.length}">${L.map((_, j) => `<li class="${j === i ? 'on' : ''}"></li>`).join('')}</ol>`}</div><button data-d="1" aria-label="Later decision" ${i < L.length - 1 ? '' : 'disabled'}><span style="display:grid;rotate:180deg">${ICON.back}</span></button>`
       const draw_ = () => {
-        const L = D.filter((d) => d.t <= clock.live || d.i === pick),
-          i = pick ?? D.filter((d) => d.t <= clock.t).length - 1,
+        const L = known(id),
+          i = pick ?? L.filter((d) => d.t <= clock.t).length - 1,
           d = L[i],
-          end = Math.min(clock.live, L[i + 1]?.t ?? clock.last),
-          t = !d ? 0 : Math.max(d.t, pick != null && L[i + 1] ? end : clock.t),
-          k_ = [i, L.length, Math.floor(d ? t : clock.t)].join()
+          end = Math.floor(Math.min(clock.live, T(id).live, L[i + 1]?.t ?? clock.last)),
+          t = Math.min(end, Math.floor(clock.t)),
+          k_ = [i, L.length, Math.floor(clock.t), end].join()
         if (k_ === key) return
         const was = key.split(','),
           same_ = was[0] === `${i}`,
@@ -449,7 +473,7 @@ const build = (panelOnly) => {
         if (!same_) {
           const led = hasLeader(id)
           host.said = null
-          host.innerHTML = `<div class="st al"></div>${Decide.rows(d, id, t)}${d.mine ? (led ? '<p class="plain">You changed this yourself.</p>' : '') : Bot.says(d, id)}<div class="then"><p></p>${['want a job', 'mood', 'hall money'].map((n) => `<div><span>${n}</span><canvas></canvas><b></b><em></em></div>`).join('')}</div><h3>Rules now</h3><div class="now_">${rules(id)}</div>${led ? `<p class="note">${Bot.note(id)}${grow(id) > 1 ? ` Rules chosen for ${num(N(id))} people.` : ''}</p>` : ''}`
+          host.innerHTML = `<div class="st al"></div>${Decide.rows(d, id, t)}<div class="came" hidden></div>${d.mine ? (led ? '<p class="plain">You changed this yourself.</p>' : '') : Bot.says(d, id)}<div class="then readings"></div><h3>Rules now</h3><div class="now_">${rules(id)}</div>${led ? `<p class="note">${Bot.note(id)}${grow(id) > 1 ? ` Rules chosen for ${num(N(id))} people.` : ''}</p>` : ''}`
           Decide.slide(host)
           if (!d.mine) Bot.write(host, d)
         }
@@ -473,55 +497,18 @@ const build = (panelOnly) => {
         }
         put_($('.now_', host), rules(id))
         Decide.again(host, d, id, t)
-        const w = Math.floor(t - d.t),
-          Hm = T(id).recorded
-            ? Math.max(...T(id).w.hall.slice(0, 150))
-            : Math.max(1, ...T(id).w.hall.slice(0, T(id).live + 1))
-        put_($('.then>p', host), w < 1 ? (d.mine ? 'Starts this week' : 'Starts next week') : `${w} week${w === 1 ? '' : 's'} later`)
-        // each row: the weeks before the decision, the decision, and the weeks since. Only weeks that have been lived
-        $$('.then>div', host).forEach((n, j) => {
-          const [k, good, span, f] = [
-              ['out', -1, 14, (v) => Math.round(v) + ' of 100'],
-              ['mood', 1, 14, (v) => Math.round(v) + ' of 100'],
-              ['hall', 1, Hm * 0.12, (v) => money(v * grow(id))],
-            ][j],
-            g = (n.g_ ||= fit($('canvas', n))),
-            c = g.c,
-            a0 = Math.max(Math.min(FIRST, Math.max(0, d.t - 2)), d.t - 9),
-            V = []
-          for (let x = a0; x < t; x++) V.push([x, wk(id, k, x)])
-          V.push([t, wk(id, k, t)])
-          const a = wk(id, k, Math.max(0, d.t - 1)),
-            z = V.at(-1)[1],
-            q = V.map((v) => v[1]),
-            m = (Math.max(...q) + Math.min(...q)) / 2,
-            r = Math.max(span, Math.max(...q) - Math.min(...q)) / 2 || 1,
-            X = (x) => 5 + ((x - a0) / Math.max(12, t - a0)) * (g.w - 12),
-            Y = (v) => g.h / 2 - ((v - m) / r) * (g.h / 2 - 6),
-            same = j < 2 ? Math.round(a) === Math.round(z) : Math.abs(z - a) < Hm * 0.008,
-            col = w < 1 || same ? INK : (z - a) * good > 0 ? GREEN_ : '#ff9d8a'
-          clear_(g)
-          c.lineWidth = 3
-          c.lineJoin = c.lineCap = 'round'
-          for (const [from, to_, s] of [
-            [a0, d.t - 1, 'rgba(207,227,223,.55)'],
-            [d.t - 1, t, col],
-          ]) {
-            const P = V.filter((v) => v[0] >= from && v[0] <= to_)
-            if (P.length < 2) continue
-            c.strokeStyle = s
-            c.beginPath()
-            P.forEach((v, i) => (i ? c.lineTo(X(v[0]), Y(v[1])) : c.moveTo(X(v[0]), Y(v[1]))))
-            c.stroke()
-          }
-          rr(c, X(d.t - 1) - 1, 1, 2, g.h - 2, 1, INK)
-          if (w >= 1) disc(c, X(t), Y(z), 4.5, col)
-          put_($('b', n), f(z))
-          const by = j < 2 ? Math.abs(Math.round(z) - Math.round(a)) : money(Math.abs(z - a) * grow(id)),
-            e = $('em', n)
-          put_(e, w < 1 ? '' : same ? 'same' : `${z > a ? '▲' : '▼'} ${by}`)
-          e.style.color = col
-        })
+        came($('.came', host), id, d, t, leave)
+        const result = $('.then', host)
+        put_(result, outcomes(id, d, t, end))
+        const jump = $('button[data-jump]', result)
+        if (jump) jump.onclick = () => {
+          pick = i
+          clock.set(end, true)
+          draw_()
+          app.repin?.()
+          result.tabIndex = -1
+          result.focus({ preventScroll: true })
+        }
       }
       return draw_
     },
@@ -536,19 +523,21 @@ const build = (panelOnly) => {
         cv_ = $('.his', host),
         g = line_(cv_, 'What the richest tenth holds, week by week'),
         tick = reel()
-      let was = -1
+      let was = -1,
+        part = ''
       return () => {
         const t = clock.t,
           k = stepOf(t)
         tick()
         Graph.line(g, S(), t, { key: 'top', col: GOLD, unit: Graph.dollars, full: 1 })
-        if (k === was) return
+        if (k === was) return Graph.spoken(cv_, t, part)
         was = k
         const p = savingsParts(id, k),
           R = roundTo(p.s, 100)
         R.forEach((v, i) => put_(V[i], v || p.s[i] < 0.05 ? '$' + v : '&lt;$1'))
         p.each.forEach((v, i) => put_(E[i], dollars(v)))
-        Graph.spoken(cv_, t, `$${R[2]} of every $100`)
+        part = `$${R[2]} of every $100`
+        Graph.spoken(cv_, t, part)
         const c = C.c,
           W = C.w / 3,
           y0 = 78
@@ -672,8 +661,9 @@ const build = (panelOnly) => {
 
     // News: hired against laid off, week by week, then what else happened
     news(id, host) {
-      host.innerHTML = `<div class="pair now"><p><b></b><span>hired</span></p><p><b></b><span>laid off</span></p>${PLAY}</div><canvas class="bars"></canvas><h3></h3><div class="news"></div>`
+      host.innerHTML = `<div class="news-week"></div><div class="pair now"><p><b></b><span>hired</span></p><p><b></b><span>laid off</span></p>${PLAY}</div><canvas class="bars"></canvas><h3></h3><div class="news"></div>`
       const [A, B] = $$('.pair b', host),
+        week = $('.news-week', host),
         C = fit($('.bars', host)),
         list = $('.news', host),
         h3 = $('h3', host),
@@ -687,23 +677,25 @@ const build = (panelOnly) => {
         if (w === was) return
         was = w
         const g = T(id).g
+        put_(week, `Across town · Week ${w + 1}`)
         put_(A, num(g.hired[w] * grow(id)))
         put_(B, num(g.laid[w] * grow(id)))
-        bars(C, g, w, T(id).recorded ? FIRST - 2 : 1)
+        bars(C, g, w, T(id).recorded ? FIRST - 2 : 0)
         const L = news(id, w)
         put_(
           h3,
           L.length ? (w < 8 ? 'So far' : 'Last 8 weeks') : w < 8 ? 'Nothing else yet' : 'Nothing else in 8 weeks',
         )
-        const key = L.map((e) => e.k + e.t + e.s + !!e.go).join()
+        const key = L.map((e) => [e.k, e.t, e.s, !!e.go, e.firm?.id].join('|')).join()
         if (list.key !== key) {
           list.key = key
           list.innerHTML = ''
           for (const e of L) {
-            const n = el(e.go ? 'button' : 'div', '', `<canvas></canvas><p>${e.s}</p><small></small>`)
+            const n = el(e.go ? 'button' : 'div', '', `${e.firm ? '' : '<canvas></canvas>'}<p>${e.s}</p><small></small>`)
+            if (e.firm) n.dataset.jobStaff = e.firm.id
             if (e.go) n.onclick = e.go
             list.append(n)
-            icon(fit($('canvas', n)), e.k)
+            if (!e.firm) icon(fit($('canvas', n)), e.k)
             n.e_ = e
           }
         }
@@ -750,13 +742,39 @@ const build = (panelOnly) => {
       if (!out) put_(place, `<h3>Rules now</h3>${rules(id, 11)}`)
     }
   }
+  // The decision behind a rule that hires. A town that began with the rule has none, only the crew once there is one.
+  function behindHiring(id) {
+    const d = known(id).findLast((z) => z.t <= clock.t && hiringOf(z))
+    return { d, crew: d ? null : staffAt(T(id), Math.min(Math.floor(clock.t), T(id).live)).crew }
+  }
   const rules = (id, most = 5) =>
     `<div class="rules">${rulesOf(id, most, clock.t)
       .map(
-        (r) =>
-          `<div>${r.n}<span>${Array.from({ length: r.f[1] }, (_, i) => `<i class="${i < r.f[0] ? 'on' : ''}"></i>`).join('')}</span><em>${r.f[2]}</em></div>`,
+        (r) => {
+          const hires = r.k === 'public_works' && r.f[0] > 0,
+            from = hires && behindHiring(id)
+          return `<div>${from.d || from.crew ? `<button type="button" data-hiring data-back="rule">${r.n}</button>` : r.n}<span>${Array.from({ length: r.f[1] }, (_, i) => `<i class="${i < r.f[0] ? 'on' : ''}"></i>`).join('')}</span><em>${(hires && headcount(id, clock.t)) || r.f[2]}</em></div>`
+        },
       )
       .join('')}</div>`
+  // Opens a card from the list of rules or a decision. `sel` waits in the trail, so Back finds what was open.
+  const leave = (z, source) => {
+    sel.from = { pick: list ? null : seen, list, road }
+    dig(z, source)
+  }
+  function toHiring(id, source) {
+    const { d, crew } = behindHiring(id)
+    if (!d) {
+      if (crew) leave({ f: crew, id, staff: true }, source)
+      return
+    }
+    if (list || seen !== d.i) to('leader', d)
+    sheet.scrollTop = 0
+    const at = $('.came', sheet),
+      spot = $('button', at) ?? at
+    if (spot === at) at.tabIndex = -1
+    spot.focus({ preventScroll: true })
+  }
   function bars(C, g, w, from) {
     const c = C.c,
       n = 16,
@@ -842,9 +860,23 @@ const build = (panelOnly) => {
       n = sum(id, 'no', w, 8) * grow(id)
     if (o > 1) E.push({ k: 'home', t: w, w: 'in all', s: `<b>${num(o)}</b> homes lost`, go: () => to('rent'), i: 8.5 })
     if (n > 1) E.push({ k: 'care', t: w, w: 'in all', s: `<b>${num(n)}</b> doctor visits refused`, i: 7.5 })
-    return E.sort((a, b) => b.i - a.i || b.t - a.t)
+    const entries = E.sort((a, b) => b.i - a.i || b.t - a.t)
       .slice(0, 6)
       .sort((a, b) => (a.w ? 1 : 0) - (b.w ? 1 : 0) || b.t - a.t)
+    const town = T(id)
+    const loss = grow(id) === 1 && folkOf(id).length === town.hh.length ? newsLoss(town, w) : null
+    if (loss) {
+      const { firm, from, to, before, after } = loss
+      entries.unshift({
+        k: 'staff',
+        firm,
+        t: to - 1,
+        w: `Weeks ${from}–${to}`,
+        s: `<b>${esc(firm.n)}</b> <span>Staff ${num(before)} → ${num(after)}</span>`,
+        go: () => openStaff(id, firm),
+      })
+    }
+    return entries
   }
   function icon(g, k) {
     const c = g.c,
@@ -929,7 +961,8 @@ const build = (panelOnly) => {
   const spots = Land.annex
   const shown = (I) => {
     const D = decisionsOf(I.id)
-    return on(I) && tab === 'leader' && pick != null && D[pick]
+    // The board stands in the week on screen, so a decision read ahead of that week is not on it yet.
+    return on(I) && tab === 'leader' && pick != null && D[pick]?.t <= clock.t
       ? D[pick]
       : D.filter((d) => d.t <= clock.t).at(-1) || null
   }
@@ -970,7 +1003,7 @@ const build = (panelOnly) => {
     const g_ = (I.goldU = near(I.goldU || 0, on(I) && tab === 'savings' ? 1 : 0, o.dt, 5)),
       b = wk(I.id, 'hall', clock.t),
       n = clamp(
-        Math.round((b / Math.max(1, T(I.id).w.hall[Math.min(FIRST, Math.max(0, T(I.id).live))])) * 160),
+        Math.round((b / Math.max(1, T(I.id).w.hall[Math.min(FIRST, wkOf(I.id, clock.t))])) * 160),
         0,
         200,
       ),
@@ -1369,30 +1402,36 @@ const build = (panelOnly) => {
       }
     }
     if (tab === 'news') {
-      const L = I.shops
+      const clip = I.c?.clip,
+        lo = Math.max(s.x0, clip?.[0] ?? s.x0),
+        hi = Math.min(s.x1, clip?.[2] ?? s.x1),
+        top = Math.max(s.y0, clip?.[1] ?? s.y0),
+        bottom = Math.min(s.y1, clip?.[3] ?? s.y1),
+        L = I.shops
           .filter((z) => (z.live || z.shut) && z.bays.size)
           .map((z) => {
             const f = z.f,
-              n = alive(f, k) ? staff(f, k) : 0,
-              o = k && alive(f, k - 1) ? staff(f, k - 1) : 0
-            return [
-              z,
-              n - o,
-              alive(f, k) && !alive(f, k - 1) ? 'opened' : !alive(f, k) && alive(f, k - 1) ? 'closed' : '',
-            ]
+              change = staffChange(f, k),
+              d = change ? change.after - change.before : 0,
+              event = !k ? '' : alive(f, k) && !alive(f, k - 1) ? 'opened' : !alive(f, k) && alive(f, k - 1) ? 'closed' : ''
+            return [z, d, event, change]
           })
           .filter((z) => z[2] || Math.abs(z[1]) >= 2)
           .sort((a, b) => (b[2] ? 99 : 0) + Math.abs(b[1]) - (a[2] ? 99 : 0) - Math.abs(a[1])),
         used = []
       let n = 0
-      for (const [z, d, w] of L) {
+      for (const [z, d, w, change] of L) {
         if (n > 4) break
         const q = cam.px([z.bx * U, Land.height(I, z.bx, z.by) + 1.4 * I.hs, z.by * U]),
-          t = w || `${d > 0 ? '+' : '−'}${num(Math.abs(d) * grow(I.id))} jobs this month`
-        if (q[1] < s.y0 + 20 || used.some((u) => Math.abs(u[0] - q[0]) < 160 && Math.abs(u[1] - q[1]) < 40)) continue
-        used.push(q)
+          t = w || `${d > 0 ? '+' : '−'}${num(Math.abs(d) * grow(I.id))} jobs · weeks ${change.from}–${change.to}`
+        c.font = '600 16px "Figtree Variable"'
+        const half = c.measureText(t).width / 2 + 10
+        if (hi - lo < 2 * half + 12 || q[1] < top + 34 || q[1] > bottom) continue
+        const x = clamp(q[0], lo + half + 6, hi - half - 6)
+        if (used.some(([cx, cy, r]) => Math.abs(cx - x) < r + half + 6 && Math.abs(cy - q[1]) < 40)) continue
+        used.push([x, q[1], half])
         n++
-        plate(c, q[0], q[1] - 20, t, w === 'closed' || d < 0 ? '#ffd2c4' : '#d6f0c4', '#1f2a22', a)
+        plate(c, x, q[1] - 20, t, w === 'closed' || d < 0 ? '#ffd2c4' : '#d6f0c4', '#1f2a22', a)
       }
     }
   }

@@ -218,6 +218,46 @@ describe('rules', () => {
 })
 
 describe('another year', () => {
+  it('keeps a dismissal through redraws and other towns until this town returns to its end', () => {
+    const { session, now, play } = setup()
+    const run = play(planOf(), 103)
+    const id = run.towns[0].id
+    session.shown(103)
+    run.done()
+    session.atEnd(id)
+    session.dismiss()
+    const closed = now()
+    session.at(id)
+    session.shown(103)
+    session.atEnd(id)
+    expect(now()).toBe(closed)
+    session.atEnd(null)
+    session.atEnd('another')
+    expect(now()).toBe(closed)
+    session.atEnd(id)
+    expect(now()).toMatchObject({ state: 'finished', canAddYear: true, quiet: false })
+    expect(run.calls.some(call => call[0] === 'extend')).toBe(false)
+  })
+
+  it.each([
+    ['a capped town', { years: 100 }, 5199],
+    ['an early stop near the end', {}, 101],
+    ['a pair of towns', { towns: [{ name: 'A' }, { name: 'B' }] }, 103],
+    ['a lost connection', {}, 103, 'lost'],
+  ])('keeps a closed notice hidden for %s', (_, plan, week, state) => {
+    const { session, now, play } = setup()
+    const run = play(planOf('Halden', plan), week)
+    session.shown(week)
+    if (state === 'lost') run.drop()
+    else run.done()
+    const id = run.towns[0].id
+    session.atEnd(id)
+    session.dismiss()
+    session.atEnd(null)
+    session.atEnd(id)
+    expect(now().quiet).toBe(true)
+  })
+
   it('is only for a town at its end, and only once at a time', () => {
     const { session, now, play } = setup()
     const run = play()

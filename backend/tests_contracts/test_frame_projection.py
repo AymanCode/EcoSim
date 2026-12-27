@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import pytest
 
 from config import CONFIG
-from frame_projection import build_curated_metrics, build_firm_list, firm_state, sector_mean_prices
+from frame_projection import build_curated_metrics, build_firm_list, firm_state, sector_mean_prices, town_crew
 
 
 def _firm(firm_id, name, *, cash=100.0, employees=2, hires=0, burn=False, survival=False, baseline=False,
@@ -172,3 +172,21 @@ def test_town_hall_flag_off_matches_main_cash_projection(tiny_economy_factory, m
         assert economy.government.public_debt == 0.0
         assert curated["townHallCash"] == float(economy.government.cash_balance)
     assert curated["townHallCash"] < 0.0
+
+
+def test_no_crew_leaves_no_trace_in_the_frame(tiny_economy_factory):
+    economy = tiny_economy_factory()
+    curated = build_curated_metrics(economy=economy, econ_metrics={}, tick=1, wealth_as_of_tick=1)
+    assert "publicWorks" not in curated and curated["publicWorksJobs"] == 0
+
+
+def test_town_crew_keeps_transfer_wages_and_cash_apart():
+    crew = SimpleNamespace(firm_id=26, good_category="PublicWorks", cash_balance=199_946.0, employees=[200])
+    shop = SimpleNamespace(firm_id=5, good_category="Food", cash_balance=10.0, employees=[1, 2])
+    economy = SimpleNamespace(last_tick_gov_public_works_capitalization=200_000.0,
+                              payment_book=SimpleNamespace(funded_wages_by_firm={26: 54.0, 5: 80.0}))
+    assert town_crew(economy, [shop, crew]) == {"moved": 200_000.0, "paid": 54.0, "left": 199_946.0, "staff": 1}
+    economy.last_tick_gov_public_works_capitalization = 0.0
+    economy.payment_book = None
+    assert town_crew(economy, [shop, crew]) == {"moved": 0.0, "paid": None, "left": 199_946.0, "staff": 1}
+    assert town_crew(economy, [shop]) is None
