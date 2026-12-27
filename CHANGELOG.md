@@ -4,6 +4,15 @@ Notable changes and decisions for EcoSim, newest first. The project does not use
 
 ## Unreleased
 
+### 2026-12-26 - The line under a town's name follows the week
+
+The line under the name of your town said "changed since" from your first rule change on, also after you went back to a
+week before that change. It now matches the week on screen: the starting rules alone before the change starts, and
+"changed since" from the week it starts. The town picker, Places, Compare and Leaders read as before.
+
+On a phone a long rule name takes a second line once "changed since" is added. The header now takes that room as soon as
+you make the change, so nothing below it moves when the week the change starts comes on screen.
+
 ### 2026-12-26: Every shop is run by a person
 
 Private Food and Services shops used to carry one of three labels, aggressive, moderate or conservative, and nobody in them ever learned anything. Now each has an owner with a character who learns, opens a shop for a reason and can give it up. This holds on `income_first` and has no on/off switch:
