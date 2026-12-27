@@ -21,7 +21,9 @@ def workers_quit_when_unpaid(economy: Any) -> bool:
 
 
 def nobody_applies(economy: Any, firm: Any) -> bool:
-    """Word gets around: nobody applies to a business that owes its staff."""
+    """Word gets around: nobody applies to a business that owes its staff, unless town hall pays them."""
+    if firm.public_grocer is not None and firm.public_grocer.covered:
+        return False
     return firm.payment_wage_arrears > MONEY_EPS and workers_quit_when_unpaid(economy)
 
 

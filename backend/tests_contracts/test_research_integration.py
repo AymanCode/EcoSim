@@ -39,6 +39,7 @@ def research_world(factory, monkeypatch, sequence, model, *, price=1000.0,
             technology_spending=0.0, social_spending=0.0,
             investment_tax_rate=0.1)
         ec = factory.economy(households=households, firms=[firm], government=gov)
+    monkeypatch.setattr(ec, "_owner_has_character", lambda firm: False)  # exact cash is checked for a shop of average productivity
     ec.current_tick = 5
     ec.warmup_ticks = 100
     ec.configure_stabilizers(households=False, firms=False, government=False)

@@ -466,9 +466,10 @@ def test_entry_median_and_identity_survive_exit_with_both_id_policies(
 ):
     research_config.payment_sequence = sequence
     research_config.payment_bank_startup_loans_enabled = startup_enabled
-    buyer = factory.household(household_id=1, cash_balance=100_000.0)
+    buyer = factory.household(household_id=1, cash_balance=100_000.0, category_experience={"Services": 52})
     baseline = private_firm(factory, firm_id=1, category="Services", is_baseline=True)
-    incumbent = private_firm(factory, firm_id=2, category="Services", quality_level=7.0)
+    incumbent = private_firm(factory, firm_id=2, category="Services", quality_level=7.0, price=50.0,
+                             employees=[900, 901, 902, 903])  # worth copying, so a founder opens one too
     economy = factory.economy(households=[buyer], firms=[baseline, incumbent],
                               government=factory.government(cash_balance=0.0))
     economy.in_warmup = False
