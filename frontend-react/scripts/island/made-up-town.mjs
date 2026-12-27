@@ -30,6 +30,7 @@ const WEALTH_EVERY = 5
 const EVENT_CAP = 50
 const PINNED_MAX = 8
 const NOWHERE = -1
+const SETUP_WEEKS = 10
 
 const COUNTS = ['hired', 'laidOff', 'careDenied', 'careCompleted', 'firmsOpened', 'firmsClosed', 'loanDefaults', 'policyChanges', 'shocks', 'regime', 'detailed', 'dropped']
 // Where a household's money comes from and goes, as in PEOPLE.flows.
@@ -106,6 +107,7 @@ export class MadeUpTown {
     this.supplyShock = 0
     this.index = 1
     this.townHall = 220 * n
+    this.crewShare = 0.07 // how many of those able to work the town hall's crew wants
     this.histories = Object.fromEntries(HISTORIES.map(name => [name, []]))
     this.priceHistory = Object.fromEntries(SECTORS.map(sector => [sector.toLowerCase(), []]))
     this.supplyHistory = Object.fromEntries(SECTORS.map(sector => [sector.toLowerCase(), []]))
@@ -228,7 +230,7 @@ export class MadeUpTown {
 
   setupComplete() {
     const message = { type: 'SETUP_COMPLETE', config: this.setup, trackedProfiles: this.profiles(this.tracked) }
-    if (this.every) message.people = { every: this.every, ids: Array.from({ length: this.n }, (_, i) => i), ages: Array.from(this.age), setupWeeks: 10 }
+    if (this.every) message.people = { every: this.every, setupWeeks: SETUP_WEEKS, ids: Array.from({ length: this.n }, (_, i) => i), ages: Array.from(this.age) }
     return message
   }
 
@@ -365,7 +367,6 @@ export class MadeUpTown {
     const r = this.rules
     this.rescued = 0
     const leaves = firm => {
-      if (firm.sector === 'PublicWorks') return r.public_works === 'off'
       if (firm.baseline || firm.broke < 4) return false
       const covered = r.bailout_policy === 'all' || r.bailout_target === firm.sector.toLowerCase()
       if (covered && r.bailout_budget - this.rescued >= 1500) {
@@ -406,8 +407,12 @@ export class MadeUpTown {
       this.counts.firmsOpened += 1
       return firm
     }
+    // The town hall starts one crew with one transfer. The crew then stays, also while the rule is off.
+    this.crewMoved = 0
     if (r.public_works === 'on' && !this.firms.some(firm => firm.sector === 'PublicWorks')) {
-      open('PublicWorks', `PublicWorks${this.byId.length}`, true).cash = 4 * this.n
+      this.crewMoved = 160 * this.n
+      this.townHall -= this.crewMoved
+      open('PublicWorks', `PublicWorks${this.byId.length}`, true).cash = this.crewMoved
     }
     const climate = 1 - 0.6 * (r.profit_tax_rate - 0.2) - 0.3 * (r.investment_tax_rate - 0.1)
     const wanted = this.firstCount + (this.fullCount * climate - this.firstCount) * (1 - Math.exp(-this.tick / 28))
@@ -442,9 +447,11 @@ export class MadeUpTown {
     const pull = sum(firms, firm => firm.pull)
     for (const firm of firms) {
       firm.staff = 0
-      firm.wanted = firm.sector === 'PublicWorks' ? Math.max(1, Math.round(0.07 * able)) : Math.max(1, Math.round(able * level * (firm.pull / pull)))
+      firm.wanted = firm.sector === 'PublicWorks' ? Math.max(1, Math.round(this.crewShare * able)) : Math.max(1, Math.round(able * level * (firm.pull / pull)))
     }
     for (let i = 0; i < n; i += 1) if (this.firm[i]) byId[this.firm[i]].staff += 1
+    // With the rule off the crew takes on nobody new.
+    if (this.rules.public_works === 'off') for (const firm of firms) if (firm.sector === 'PublicWorks') firm.wanted = firm.staff
     for (const firm of firms) firm.spare = Math.max(0, Math.ceil((firm.staff - firm.wanted * 1.06 - 1) * 0.35))
 
     // Start somewhere else each week, so the same people are not always first in line.
@@ -635,7 +642,17 @@ export class MadeUpTown {
       const fresh = firm.usualSales === 0
       const swing = fresh || !firm.sales ? 0 : clamp(firm.sales / firm.usualSales - 1, -0.3, 0.3)
       const luck = firm.baseline ? 0 : 0.24 * (draw(this.seed, Math.floor((this.tick + firm.id * 11) / 26), 65, firm.id) - 0.55)
-      let profit = firm.sector === 'PublicWorks' ? -0.5 * firm.staff : firm.sales * (firm.margin + luck + 1.2 * swing) - (firm.baseline ? 0 : 12)
+      if (firm.sector === 'PublicWorks') {
+        // It sells nothing: wages come out of what the town hall moved.
+        let wages = 0
+        for (let i = 0; i < n; i += 1) if (this.firm[i] === firm.id) wages += this.pay[i]
+        firm.paid = Math.min(firm.cash, wages)
+        firm.cash -= firm.paid
+        firm.profit = -firm.paid
+        firm.state = 'steady'
+        continue
+      }
+      let profit = firm.sales * (firm.margin + luck + 1.2 * swing) - (firm.baseline ? 0 : 12)
       firm.usualSales = fresh ? firm.sales : firm.usualSales + 0.15 * (firm.sales - firm.usualSales)
       if (firm.sector === 'Housing') {
         const levy = (r.land_tax ?? 0) * (firm.sales / BASE_PRICE.Housing)
@@ -661,10 +678,9 @@ export class MadeUpTown {
       firm.broke = firm.cash <= 0 ? firm.broke + 1 : 0
       firm.state = firm.cash <= 0 || (swing < -0.2 && firm.cash < 4 * firm.usualSales) ? 'struggling' : firm.short > 0.02 * firm.wanted ? 'growing' : 'steady'
     }
-    const publicPay = sum(firms, firm => (firm.sector === 'PublicWorks' ? firm.staff * 42 : 0))
     const invested = 2.2 * n * (SPEND[r.infrastructure_spending] + SPEND[r.technology_spending])
     const income = flow.tax + profitTax + landTax + r.investment_tax_rate * this.invested
-    const spending = flow.support + flow.credit + subsidies + this.rescued + publicPay + invested + n * (1 + SPEND[r.social_spending])
+    const spending = flow.support + flow.credit + subsidies + this.rescued + invested + n * (1 + SPEND[r.social_spending])
     this.townHall += income - spending
     this.public = { income, spending, invested, balance: income - spending }
     this.writtenOffNow = this.writtenOff ?? 0
@@ -711,6 +727,8 @@ export class MadeUpTown {
       familySupportPaid: flow.support, topTenthShare, bottomHalfShare,
     }
     for (const sector of SECTORS) curated[PRICE_KEY[sector]] = this.meanPrice(sector)
+    const crew = firms.find(firm => firm.sector === 'PublicWorks')
+    if (crew) curated.publicWorks = { moved: this.crewMoved, paid: crew.paid, left: crew.cash, staff: crew.staff }
     return curated
   }
 

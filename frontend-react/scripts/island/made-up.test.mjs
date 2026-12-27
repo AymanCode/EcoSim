@@ -121,6 +121,26 @@ describe('the town', () => {
     expect(after({ food_credit_policy: 'on' }).metrics.payment.fiscal.food_credit.issued).toBe(500)
   })
 
+  test('the town hall starts one crew with one transfer, and the crew stays while the rule is off', () => {
+    const town = lean()
+    const [first] = run(town, 1)
+    expect(first.curated).not.toHaveProperty('publicWorks')
+    expect(town.setupComplete().people.setupWeeks).toBe(10)
+    const weeks = []
+    for (const value of ['on', 'off', 'on']) {
+      town.configure({ public_works: value })
+      weeks.push(...run(town, 10).map(frame => frame.curated.publicWorks))
+    }
+    expect(weeks.map(week => week.moved)).toEqual([160 * 400, ...Array(29).fill(0)])
+    let left = 0
+    for (const week of weeks) {
+      left += week.moved - week.paid
+      expect(week.left).toBeCloseTo(left, 6)
+      expect(week.staff).toBeGreaterThan(0)
+    }
+    expect(weeks[19].staff).toBeLessThanOrEqual(weeks[9].staff)
+  })
+
   test('a town hall that overspends goes into debt, sent in millions', () => {
     const rules = { wage_tax_rate: 0, profit_tax_rate: 0, benefit_level: 'crisis', social_spending: 'high', infrastructure_spending: 'high', technology_spending: 'high', public_works: 'on' }
     const { curated, metrics } = run(lean({ initial_policy: rules }), 40).at(-1)

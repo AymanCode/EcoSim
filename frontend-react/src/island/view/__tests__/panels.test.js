@@ -1,6 +1,7 @@
 // Every card, opened on a town that is still growing. The island itself is left out: jsdom cannot draw it.
 import { readFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { DEFAULT_POLICY } from '../../../next/catalog.js'
 import { everyoneOf, setupOf, shop, weeksOf } from '../../live/__tests__/madeUp.js'
 import { createLiveTown } from '../../live/town.js'
 import { BEHIND_ON_RENT } from '../../codes.js'
@@ -563,6 +564,228 @@ describe('weekly readings beside a decision', () => {
     card().querySelector('[aria-label="Later decision"]').click()
     expect(outcome()).not.toHaveTextContent(/Food price|Service price|Weekly rent|Pay tax/)
     expect(rows()).toHaveLength(3)
+  })
+})
+
+describe('what came of the town hall hiring people', () => {
+  // One transfer in week 10 and one person at $54.14 a week, as the server sends it.
+  const hired = (tick, start = 10) => ({
+    ...frame(tick),
+    firms: [...frame(tick).firms, ...(tick >= start ? [shop(26, { name: 'PublicWorks26', sector: 'PublicWorks', isBaseline: true, staff: 1 })] : [])],
+    curated: {
+      townHallCash: 900000 - (tick >= start ? 200000 : 0) - 10 * tick,
+      ...(tick >= start ? { publicWorks: { moved: tick === start ? 200000 : 0, paid: 54.14, left: 200000 - 54.14 * (tick - start + 1), staff: 1 } } : {}),
+    },
+  })
+  const works = (many = 1, start = 10) => (tick) => (i) => (tick >= start && i >= N - many ? { firm: 26 } : person(tick)(i))
+  const play = async (to, { rule = [], frames = hired, people = works() } = {}) => {
+    const inForce = (tick) => Object.assign({ ...DEFAULT_POLICY }, ...rule.filter(([from]) => from <= tick).map(([, applied]) => applied))
+    for (const m of weeksOf(week + 1, to, N, { frame: (tick) => ({ ...frames(tick), policy: inForce(tick) }), person: people })) {
+      if (m.type !== 'PEOPLE') for (const [tick, applied] of rule) if (tick === m.tick) town.ingest({ type: 'CONFIG_APPLIED', effectiveTick: tick, applied, rejected: {} })
+      town.ingest(m)
+    }
+    week = to
+    X.towns.grew('mine')
+    await look()
+  }
+  const at = (tick) => {
+    X.clock.t = tick - 1
+    X.kit.upd()
+  }
+  const came = () => card().querySelector('.came')
+  const amounts = () => [...came().querySelectorAll('.sums p')].map((p) => [...p.children].map((n) => n.textContent))
+  const openChange = (n = 0) => {
+    X.kit.dig({ hall: 1, id: 'mine' })
+    tab('leader')
+    card().querySelector('.flip').click()
+    card().querySelectorAll('button.rul')[n].click()
+  }
+  const ON = { public_works: 'on' }, OFF = { public_works: 'off' }
+
+  it('names the person first, then three amounts with their own dates', async () => {
+    await play(24, { rule: [[10, ON]] })
+    openChange()
+    expect(came().querySelector('.team strong').textContent).toBe('1 person works there')
+    expect(came().querySelector('.team u').textContent).toBe(town.hh[N - 1].name)
+    expect(came().querySelector('.team time').textContent).toBe('year 1, week 24')
+    expect(amounts()).toEqual([
+      ['$200,000', 'moved to the crew', 'year 1, week 10'],
+      ['$812', 'paid in wages', 'weeks 10 to 24'],
+      ['$199,188', 'still with the crew', 'year 1, week 24'],
+    ])
+    expect(came().previousElementSibling.className).toBe('chg')
+    expect(text()).not.toMatch(bad)
+  })
+  it('accounts for every dollar that was moved, in every week', async () => {
+    const frames = (tick) => {
+      const made = hired(tick), crew = made.curated.publicWorks
+      if (crew) Object.assign(crew, { paid: 64.25, left: 200000 - 64.25 * (tick - 9) }) // half dollars, every second week
+      return made
+    }
+    await play(24, { rule: [[10, ON]], frames })
+    openChange()
+    for (let week = 10; week <= 24; week++) {
+      at(week)
+      const [moved, paid, left] = amounts().map(([amount]) => Number(amount.replace(/\D/g, '')))
+      expect([week, paid + left]).toEqual([week, moved])
+    }
+  })
+  it('opens the person, and Back returns to the same decision, week, scroll and link', async () => {
+    await play(24, { rule: [[10, ON], [14, { wage_tax_rate: 0.3 }]] })
+    openChange(0)
+    expect(came().hidden).toBe(false)
+    at(13)
+    const said = came().textContent
+    card().scrollTop = 40
+    came().querySelector('button').click()
+    expect(card().querySelector('h2').textContent).toContain(town.hh[N - 1].name)
+    card().querySelector('.shead .b').click()
+    expect(came().textContent).toBe(said)
+    expect(X.clock.t).toBe(12)
+    expect(card().scrollTop).toBe(40)
+    expect(document.activeElement).toBe(came().querySelector('button'))
+    // Closing the hall and opening it again starts from its first page, as before.
+    card().querySelector('.shead .x').click()
+    X.kit.dig({ hall: 1, id: 'mine' })
+    expect(came()).toBeNull()
+  })
+  it('opens the staff chart of a larger crew and comes back', async () => {
+    await play(24, { rule: [[10, ON]], people: works(3) })
+    openChange()
+    expect(came().querySelector('strong').textContent).toBe('3 people work there')
+    came().querySelector('button').click()
+    expect(card().querySelector('h2').textContent).toContain(town.firms.find((f) => f.k === 'PublicWorks').n)
+    expect(X.kit.sel.staff).toBe(true)
+    card().querySelector('.shead .b').click()
+    expect(document.activeElement).toBe(came().querySelector('button'))
+  })
+  it('shows nothing before the decision, and only its own weeks after a rewind', async () => {
+    await play(24, { rule: [[10, ON]] })
+    openChange()
+    at(9)
+    expect(came()?.textContent ?? '').toBe('')
+    expect(text()).not.toMatch(/\$200,000|person works there/)
+    at(10)
+    expect(amounts()).toEqual([['$200,000', 'moved to the crew', 'year 1, week 10'], ['$54', 'paid in wages', 'week 10'], ['$199,946', 'still with the crew', 'year 1, week 10']])
+    at(24)
+    expect(amounts()[1][2]).toBe('weeks 10 to 24')
+  })
+  it('says when the hall has not started a crew', async () => {
+    await play(24, { rule: [[10, ON]], frames: (tick) => hired(tick, tick >= 24 ? 24 : 99), people: works(1, 24) })
+    openChange()
+    at(20)
+    expect(came().textContent).toBe('No crew yet. The hall has not moved money for one.')
+  })
+  it('says who and what is left once the rule is off, and does not call anyone hired when it is on again', async () => {
+    await play(28, { rule: [[10, ON], [16, OFF], [22, ON]] })
+    openChange(1)
+    at(20)
+    expect(came().querySelector('strong').textContent).toBe('1 person still works there')
+    expect(amounts()).toEqual([['$199,404', 'still with the crew', 'year 1, week 20']])
+    card().querySelector('[aria-label="Later decision"]').click()
+    at(28)
+    expect(came().querySelector('strong').textContent).toBe('1 person works there')
+    expect(amounts().map(([, what]) => what)).toEqual(['paid in wages', 'still with the crew'])
+    card().querySelector('[aria-label="Earlier decision"]').click()
+    card().querySelector('[aria-label="Earlier decision"]').click()
+    expect(amounts()[1]).toEqual(['$325', 'paid in wages', 'weeks 10 to 15'])
+  })
+  it('leaves out what an older server never sent', async () => {
+    await play(24, { rule: [[10, ON]], frames: (tick) => ({ ...hired(tick), curated: {} }) })
+    openChange()
+    expect(came().querySelector('strong').textContent).toBe('1 person works there')
+    expect(amounts()).toEqual([])
+    expect(came().textContent).not.toContain('$')
+  })
+  it('sits below every change of a decision that made several, and keeps the button that moves the week', async () => {
+    await play(24, { rule: [[10, { wage_tax_rate: 0.3, ...ON }]] })
+    openChange()
+    expect(card().querySelectorAll('.chg > div')).toHaveLength(2)
+    at(12)
+    expect(came().querySelectorAll('.sums p')).toHaveLength(3)
+    card().querySelector('.then [data-jump]').click()
+    expect(X.clock.t).toBe(23)
+    expect(amounts()[1][2]).toBe('weeks 10 to 24')
+  })
+  it('gives the headcount in the list of rules and leads to the same facts', async () => {
+    const rule = [[10, ON], [14, { wage_tax_rate: 0.3 }]]
+    await play(24, { rule })
+    openChange(1)
+    expect(came().hidden).toBe(true)
+    const row = card().querySelector('.rules [data-hiring]')
+    expect(row.parentElement.querySelector('em').textContent).toBe('1 person')
+    row.click()
+    expect(amounts()).toHaveLength(3)
+    expect(document.activeElement).toBe(came().querySelector('button'))
+  })
+  it('leads nowhere from the list of rules until a town that began with the rule has a crew', async () => {
+    Object.assign(town.pt[0][1], ON)
+    await play(28, { rule: [[0, ON], [14, { wage_tax_rate: 0.3 }]], frames: (tick) => hired(tick, 20), people: works(1, 20) })
+    openChange()
+    const row = () => [...card().querySelectorAll('.rules > div')].find((n) => n.textContent.startsWith('Town hall hires people'))
+    at(18)
+    expect(row().textContent).toContain('No one yet')
+    expect(row().querySelector('button')).toBeNull()
+    at(28)
+    expect(row().textContent).toContain('1 person')
+    row().querySelector('button').click()
+    expect(X.kit.sel.staff).toBe(true)
+    card().querySelector('.shead .b').click()
+    expect(document.activeElement).toBe(row().querySelector('button'))
+  })
+  it('writes the name of a person as text', async () => {
+    await play(24, { rule: [[10, ON]] })
+    vi.spyOn(town.hh[N - 1], 'name', 'get').mockReturnValue('<i>Mo</i>')
+    openChange()
+    expect(came().querySelector('u').textContent).toBe('<i>Mo</i>')
+    expect(came().querySelector('u i')).toBeNull()
+  })
+  it('gives a recorded town its people without money it never recorded', async () => {
+    const { fromFile } = await import('../recorded.js')
+    X.towns.add(fromFile(JSON.parse(readFileSync('public/island/halden.json', 'utf8'))))
+    X.clock.live = X.clock.last = 259
+    X.clock.t = 200
+    X.kit.dig({ hall: 1, id: 'halden' })
+    tab('leader')
+    const n = X.decisionsOf('halden').findIndex((d) => d.list.some((c) => c.kind === 'Public jobs'))
+    card().querySelectorAll('button.rul')[n].click()
+    expect(came().textContent).not.toMatch(/\$|hired|moved/)
+    expect(text()).toMatch(/people now work for it/)
+    came().querySelector('button').click()
+    expect(X.kit.sel.staff).toBe(true)
+    card().querySelector('.shead .b').click()
+    expect(document.activeElement).toBe(came().querySelector('button'))
+  })
+
+  describe('and the hall’s weekly money', () => {
+    // 50 comes in a week and the hall falls by 10, so 60 goes out, also in the weeks around the transfer.
+    it('leaves the transfer out of the weekly spending and dates it beside the estimate', async () => {
+      await play(44, { rule: [[20, ON]], frames: (tick) => hired(tick, 20), people: works(1, 20) })
+      const H = X.hall.Hall
+      for (const tick of [19, 20, 21, 27, 28, 44]) {
+        const b = H.budget('mine', tick - 1)
+        expect([b.in, b.out, b.gap], `week ${tick}`).toEqual([50, 60, -10])
+      }
+      const lines = (tick) => H.budget('mine', tick - 1).moved
+      expect(lines(19)).toEqual([])
+      expect(lines(20)).toEqual([{ t: 19, amount: 200000 }])
+      expect(lines(27)).toEqual([{ t: 19, amount: 200000 }])
+      expect(lines(28)).toEqual([])
+      X.kit.dig({ hall: 1, id: 'mine' })
+      tab('money')
+      const once = () => [...card().querySelectorAll('.once p > *')].map((n) => n.textContent)
+      at(22)
+      expect(once()).toEqual(['$200,000', 'moved to the crew, once', 'year 1, week 20'])
+      at(19)
+      expect(once()).toEqual([])
+      at(44)
+      expect(once()).toEqual([])
+    })
+    it('keeps the numbers of a town that never recorded it', async () => {
+      await play(28, { rule: [[20, ON]], frames: (tick) => ({ ...hired(tick, 20), curated: { townHallCash: hired(tick, 20).curated.townHallCash } }), people: works(1, 20) })
+      expect(X.hall.Hall.budget('mine', 18)).toMatchObject({ out: 60, moved: [] })
+      expect(X.hall.Hall.budget('mine', 21)).toMatchObject({ out: 25060, moved: [] })
+    })
   })
 })
 

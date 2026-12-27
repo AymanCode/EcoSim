@@ -1,5 +1,9 @@
 import { PEOPLE_EVERY, tickOfStep } from '../codes.js'
-import { Cap, grow, money, stepOf, when } from './core.js'
+import { $, Cap, clock, esc, fit, grow, money, stepOf, when, yearWeek } from './core.js'
+import { mini } from './folk.js'
+import { hiringAt, staffAt } from './hiring.js'
+import { dollars } from './money.js'
+import { knownFirm } from './resident.js'
 import { T } from './towns.js'
 
 // Repeating the population scales the hall balance. The same shops serve more people.
@@ -98,7 +102,7 @@ function row(town, key, from, to) {
 
 export function outcomes(id, d, t, end) {
   const town = T(id), weeks = t - d.t
-  const jump = t < end ? `<button type="button">See through ${when(end)}</button>` : ''
+  const jump = t < end ? `<button type="button" data-jump>See through ${when(end)}</button>` : ''
   if (weeks < 0) return `<p>This decision is ahead of the slider.</p>${jump}`
   // The decision week already includes the new tax or wage. Once a later
   // week is available, compare with the last observation under the old rule.
@@ -121,3 +125,92 @@ export function outcomes(id, d, t, end) {
   if (rows.includes('No reading')) notes.push('— No reading that week')
   return `<p>${title}</p><time>${dates}</time>${rows}${notes.map(note => `<small>${note}</small>`).join('')}${jump}`
 }
+
+// ---- what came of the town hall hiring people
+
+const TEAM = 5 // people drawn; the number beside them counts everyone
+const people = (n) => (n === 1 ? 'person' : 'people')
+const spell = (from, to) => {
+  const a = yearWeek(from), b = yearWeek(to)
+  if (a.y !== b.y) return `${when(from)} to ${when(to)}`
+  return from === to ? `week ${a.w}` : `weeks ${a.w} to ${b.w}`
+}
+
+// An amount, what became of it and when. Each date belongs to its own amount.
+const sums = (rows) =>
+  rows.length
+    ? `<div class="sums">${rows.map(([amount, what, date]) => `<p><b>${dollars(Math.round(amount))}</b><span>${what}</span><time>${date}</time></p>`).join('')}</div>`
+    : ''
+
+// Who is there in the week read. It is not the number ever hired: people can leave.
+function headline({ on, before, closed }, n) {
+  if (!n) return on && !before && !closed ? 'No one hired yet' : 'No one works there now'
+  return `<b>${n.toLocaleString('en-US')}</b> ${people(n)} ${on ? '' : 'still '}${n === 1 ? 'works' : 'work'} there`
+}
+
+function hiringHtml(id, facts) {
+  const town = T(id), { on, known, any, crew, staff, transfers, paid, left } = facts
+  // A recording already gives the headcount beside the rule itself.
+  const told = town.recorded
+  if (!any) {
+    if (told || !staff) return ''
+    if (!on) return known ? '<p class="none">The town has no crew.</p>' : ''
+    return `<p class="none">${known ? 'No crew yet. The hall has not moved money for one.' : 'No one hired yet'}</p>`
+  }
+  const n = Math.round((staff?.count ?? 0) * grow(id))
+  const one = n === 1 && facts.people.length === 1
+  const link = one ? esc(facts.people[0].name) : crew && knownFirm(town, crew, stepOf(clock.t)) ? 'See the staff' : ''
+  const drawn = Math.min(TEAM, facts.people.length)
+  const inside =
+    (drawn ? `<canvas style="width:${drawn * 30 + 14}px" aria-hidden="true"></canvas>` : '') +
+    `<span>${told || !staff ? '' : `<strong>${headline(facts, n)}</strong>`}${link ? `<u>${link}</u>` : ''}</span>` +
+    (staff ? `<time>${when(staff.t)}</time>` : '')
+  const team = drawn > 1 ? 'team crowd' : 'team'
+  const top = link
+    ? `<button type="button" class="${team}" data-back="hiring" data-open="${one ? 'person' : 'staff'}">${inside}</button>`
+    : staff && !told
+      ? `<div class="${team}">${inside}</div>`
+      : ''
+  // Rounded one by one, wages and cash could add up to a dollar more than what was moved.
+  const moved = transfers.reduce((all, { amount }) => all + Math.round(amount), 0)
+  const whole = moved && paid && left && Math.abs(moved - paid.amount - left.amount) < 1
+  const wages = whole ? moved - Math.round(left.amount) : paid?.amount
+  return top + sums([
+    ...transfers.map(({ t, amount }) => [amount, 'moved to the crew', when(t)]),
+    ...(on && paid ? [[wages, 'paid in wages', spell(paid.from, paid.to)]] : []),
+    ...(left ? [[left.amount, 'still with the crew', when(left.t)]] : []),
+  ])
+}
+
+// Fills `host` for a decision about the town hall hiring people and leaves it empty for any other. `open` shows the
+// card of a person or of the crew, and gets the button that asked for it.
+export function came(host, id, d, t, open) {
+  const facts = hiringAt(T(id), d, t)
+  const html = facts ? hiringHtml(id, facts) : ''
+  if (host.said === html) return
+  host.said = html
+  const held = host.contains(document.activeElement)
+  host.innerHTML = html
+  host.hidden = !html
+  const button = $('[data-open]', host)
+  if (button) {
+    button.onclick = () =>
+      open(button.dataset.open === 'person' ? { h: facts.people[0], id } : { f: facts.crew, id, staff: true }, button)
+    if (held) button.focus({ preventScroll: true })
+  }
+  const canvas = $('canvas', host)
+  if (!canvas) return
+  const g = fit(canvas)
+  facts.people.slice(0, TEAM).forEach((h, i) => mini(g.c, 22 + i * 30, g.h - 2, g.h - 6, h, facts.k, 0.5))
+}
+
+// The headcount for the list of rules, '' when nobody knows it.
+export function headcount(id, t) {
+  const n = staffAt(T(id), Math.min(Math.floor(t), T(id).live)).count
+  if (n == null) return ''
+  const all = Math.round(n * grow(id))
+  return all ? `${all.toLocaleString('en-US')} ${people(all)}` : 'No one yet'
+}
+
+// Money the town hall moved once, beside an estimate that leaves it out.
+export const oneOff = (transfers) => sums(transfers.map(({ t, amount }) => [amount, 'moved to the crew, once', when(t)]))

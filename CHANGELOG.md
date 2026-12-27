@@ -4,6 +4,12 @@ Notable changes and decisions for EcoSim, newest first. The project does not use
 
 ## Unreleased
 
+### 2026-12-26 - What the hiring rule came to
+
+After you switch on **Town hall hires people**, the decision says how many people the crew has and leads to them. The
+money moved to the crew, the wages paid and what is still there are three separate amounts, each with its own weeks. The
+transfer happens once, so it no longer shortens the estimate of how long the town hall's money lasts.
+
 ### 2026-12-26 - A large loss of staff leads the town
 
 When one business loses at least one in twenty of the town's households between two readings, the town now leads with it

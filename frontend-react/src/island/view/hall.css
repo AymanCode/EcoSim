@@ -39,3 +39,8 @@
   outline: 2px solid var(--acc);
   outline-offset: 2px;
 }
+/* Money the hall moved once stands beside its weekly numbers, not in them. */
+.island .once .sums {
+  margin: 0 0 10px;
+  padding: 0;
+}

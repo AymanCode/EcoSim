@@ -2,7 +2,8 @@
 // Each question has its own picture in the card and its own place on the island: the strongroom, the notice board, the gold over the roofs, the red notices on the doors, the whole island.
 import './panels.css'
 import './decisions.css'
-import { outcomes } from './outcomes.js'
+import { hiringOf, staffAt, transfersIn } from './hiring.js'
+import { came, headcount, oneOff, outcomes } from './outcomes.js'
 import {
   $,
   $$,
@@ -135,7 +136,9 @@ const build = (panelOnly) => {
       help = mean(id, 'sup', t, w),
       // What it held before week 1 is not known, so neither is what went out that week, apart from the help it paid.
       unknown = e === 0,
-      out = unknown ? help : Math.max(help, inn - (H[e] - H[a]) / w),
+      // what the hall moved to its own crew was moved once, so it is no weekly cost
+      moved = transfersIn(T(id), a + 1, e),
+      out = unknown ? help : Math.max(help, inn - (H[e] - H[a] + moved.reduce((s, z) => s + z.amount, 0)) / w),
       m = grow(id)
     return {
       have: wk(id, 'hall', t) * m,
@@ -143,6 +146,7 @@ const build = (panelOnly) => {
       help: help * m,
       other: (out - help) * m,
       out: out * m,
+      moved,
       gap: (inn - out) * m,
       debt: T(id).g.debt[e] * m,
       unknown,
@@ -225,8 +229,15 @@ const build = (panelOnly) => {
       hasLeader(id) ? 'Run by an AI leader' : isYours(id) ? 'You set the rules' : 'Rules never change',
     nameOf = (k, n, id) => (k === 'leader' && isYours(id) ? 'Rules' : n)
   function open() {
-    const { id } = sel
-    if (!keep) {
+    const { id, from } = sel
+    delete sel.from
+    if (from) {
+      // back from a person or the crew: the decision they were opened from
+      tab = 'leader'
+      pick = from.pick
+      list = from.list
+      road = from.road
+    } else if (!keep) {
       pick = null
       list = true
       road = false
@@ -358,12 +369,13 @@ const build = (panelOnly) => {
         S = months(id, (w) => H[w] * grow(id))
       let unit = 0,
         was = ''
-      host.innerHTML = `<div class="pair"><p><b></b><span></span></p><p><b></b><span></span></p>${PLAY}</div><div class="purse"><div><p><b></b>in</p><canvas></canvas></div><div><p><b></b>out</p><canvas></canvas></div></div><div class="ck"><span><i class="co"></i>help</span><span><i class="pa"></i>the rest</span><span><i class="ho"></i>missing</span><span></span></div>${plot('Town hall money', 36)}`
+      host.innerHTML = `<div class="pair"><p><b></b><span></span></p><p><b></b><span></span></p>${PLAY}</div><div class="once"></div><div class="purse"><div><p><b></b>in</p><canvas></canvas></div><div><p><b></b>out</p><canvas></canvas></div></div><div class="ck"><span><i class="co"></i>help</span><span><i class="pa"></i>the rest</span><span><i class="ho"></i>missing</span><span></span></div>${plot('Town hall money', 36)}`
       const [B, L] = $$('.pair b', host),
         [X, Y] = $$('.pair span', host),
         R = $$('.purse b', host),
         C = $$('.purse canvas', host).map(fit),
         K = $$('.ck span', host),
+        once = $('.once', host),
         cv_ = $('.his', host),
         g = line_(cv_, 'Money in the town hall, week by week'),
         tick = reel()
@@ -405,6 +417,7 @@ const build = (panelOnly) => {
         put_(X, b.debt > 0 ? `in the hall, owes ${money(b.debt)}` : 'in the town hall')
         put_(L, b.early ? `Week ${Math.floor(t) + 1}` : even ? 'Steady' : less ? lasts(b) : '+' + dollars(b.gap))
         put_(Y, b.early ? 'too soon to tell' : even ? 'in matches out' : less ? 'until it runs out' : 'saved a week')
+        put_(once, oneOff(b.moved))
         L.style.color = even ? INK : !less ? GREEN_ : b.have / -b.gap < 260 ? '#ff9d8a' : INK
         put_(R[0], dollars(b.in))
         put_(R[1], b.unknown ? '–' : dollars(b.out))
@@ -428,6 +441,10 @@ const build = (panelOnly) => {
       const D = decisionsOf(id),
         yours = isYours(id)
       let key = ''
+      host.onclick = (e) => {
+        const b = e.target.closest('[data-hiring]')
+        if (b) toHiring(id, b)
+      }
       if (yours && list) return controls(id, host)
       if (listing(id)) return Record.open(host, id, (i) => to('leader', D[i]))
       const step = (i, L) =>
@@ -456,7 +473,7 @@ const build = (panelOnly) => {
         if (!same_) {
           const led = hasLeader(id)
           host.said = null
-          host.innerHTML = `<div class="st al"></div>${Decide.rows(d, id, t)}${d.mine ? (led ? '<p class="plain">You changed this yourself.</p>' : '') : Bot.says(d, id)}<div class="then readings"></div><h3>Rules now</h3><div class="now_">${rules(id)}</div>${led ? `<p class="note">${Bot.note(id)}${grow(id) > 1 ? ` Rules chosen for ${num(N(id))} people.` : ''}</p>` : ''}`
+          host.innerHTML = `<div class="st al"></div>${Decide.rows(d, id, t)}<div class="came" hidden></div>${d.mine ? (led ? '<p class="plain">You changed this yourself.</p>' : '') : Bot.says(d, id)}<div class="then readings"></div><h3>Rules now</h3><div class="now_">${rules(id)}</div>${led ? `<p class="note">${Bot.note(id)}${grow(id) > 1 ? ` Rules chosen for ${num(N(id))} people.` : ''}</p>` : ''}`
           Decide.slide(host)
           if (!d.mine) Bot.write(host, d)
         }
@@ -480,9 +497,10 @@ const build = (panelOnly) => {
         }
         put_($('.now_', host), rules(id))
         Decide.again(host, d, id, t)
+        came($('.came', host), id, d, t, leave)
         const result = $('.then', host)
         put_(result, outcomes(id, d, t, end))
-        const jump = $('button', result)
+        const jump = $('button[data-jump]', result)
         if (jump) jump.onclick = () => {
           pick = i
           clock.set(end, true)
@@ -724,13 +742,39 @@ const build = (panelOnly) => {
       if (!out) put_(place, `<h3>Rules now</h3>${rules(id, 11)}`)
     }
   }
+  // The decision behind a rule that hires. A town that began with the rule has none, only the crew once there is one.
+  function behindHiring(id) {
+    const d = known(id).findLast((z) => z.t <= clock.t && hiringOf(z))
+    return { d, crew: d ? null : staffAt(T(id), Math.min(Math.floor(clock.t), T(id).live)).crew }
+  }
   const rules = (id, most = 5) =>
     `<div class="rules">${rulesOf(id, most, clock.t)
       .map(
-        (r) =>
-          `<div>${r.n}<span>${Array.from({ length: r.f[1] }, (_, i) => `<i class="${i < r.f[0] ? 'on' : ''}"></i>`).join('')}</span><em>${r.f[2]}</em></div>`,
+        (r) => {
+          const hires = r.k === 'public_works' && r.f[0] > 0,
+            from = hires && behindHiring(id)
+          return `<div>${from.d || from.crew ? `<button type="button" data-hiring data-back="rule">${r.n}</button>` : r.n}<span>${Array.from({ length: r.f[1] }, (_, i) => `<i class="${i < r.f[0] ? 'on' : ''}"></i>`).join('')}</span><em>${(hires && headcount(id, clock.t)) || r.f[2]}</em></div>`
+        },
       )
       .join('')}</div>`
+  // Opens a card from the list of rules or a decision. `sel` waits in the trail, so Back finds what was open.
+  const leave = (z, source) => {
+    sel.from = { pick: list ? null : seen, list, road }
+    dig(z, source)
+  }
+  function toHiring(id, source) {
+    const { d, crew } = behindHiring(id)
+    if (!d) {
+      if (crew) leave({ f: crew, id, staff: true }, source)
+      return
+    }
+    if (list || seen !== d.i) to('leader', d)
+    sheet.scrollTop = 0
+    const at = $('.came', sheet),
+      spot = $('button', at) ?? at
+    if (spot === at) at.tabIndex = -1
+    spot.focus({ preventScroll: true })
+  }
   function bars(C, g, w, from) {
     const c = C.c,
       n = 16,
