@@ -22,21 +22,23 @@ Two paired towns (seeds 42 and 43, 1,000 households, 520 weeks):
 | Unemployment, year 2 | 54% | 49% |
 | Unemployment, years 3-5 | 41% | 29% |
 | Unemployment, years 6-8 | 14% | 18% |
-| Unemployment, years 9-10 | 16% | 19% |
-| Least skilled fifth out of work, years 9-10 | 62% | 68% |
-| People short of food, weeks 11-52, of 1,000 | 35 | 33 |
-| People short of food, years 9-10 | 2.4 | 1.4 |
+| Unemployment, years 9-10 | 16% | 18% |
+| Least skilled fifth out of work, years 9-10 | 62% | 67% |
+| People short of food, weeks 11-520, of 1,000 | 6.1 | 5.5 |
+| People short of food, years 9-10 | 2.4 | 1.6 |
 | Median savings, years 3-5 | $91 | $136 |
-| Median savings, years 9-10 | $62 | $105 |
-| Price of food, years 9-10 | $5.01 | $4.27 |
-| Price of Services, years 9-10 | $16 | $21 |
-| Food sold a week by private shops, years 9-10 | 3,636 | 3,446 |
-| Services sold a week by private shops, years 9-10 | 1,897 | 2,174 |
+| Median savings, years 9-10 | $62 | $107 |
+| Price of food, years 9-10 | $5.01 | $4.25 |
+| Price of Services, years 9-10 | $16 | $20 |
+| Food sold a week by private shops, years 9-10 | 3,636 | 3,429 |
+| Services sold a week by private shops, years 9-10 | 1,897 | 2,180 |
 | Money held by the ten richest, years 9-10 | 74% | 80% |
 
-Shops grow sooner, so far fewer people are out of work in years 2 to 5. After year 5 a few more are. The two towns disagree on years 6 to 10: unemployment rose in one and fell slightly in the other, and so did the share of the least skilled out of work. Food shops sell out more often, because a held price is slow to follow customers, and they sell about 5% less food. Services cost more and more of the money ends up with the ten richest households. Two seeds are few.
+Shops grow sooner, so far fewer people are out of work in years 2 to 5. After year 5 a few more are. The two towns disagree on years 6 to 10: unemployment rose in one and fell slightly in the other, and so did the share of the least skilled out of work. Services cost more and more of the money ends up with the ten richest households. Two seeds are few.
 
-The savings rule was needed. In an earlier version of this change, five of the 17 Services shops opened later closed in their 53rd week, the first in which an owner may, with five staff and customers turned away every week. The bank had said no every time and the owner's own pay took most of what the shop made. Now one of 13 does. Unemployment in years 9 to 10 was 23% in that version, and 21% with only the savings rule added.
+Holding food prices has a cost. Food shops sell out more often and sell about 6% less food. Over the ten years 5.5 of 1,000 people were short of food, against 4.6 with every other rule here and prices that move each week. Compared with before, one town is better and the other worse. I also tried letting a shop that sells out raise its price after 4 weeks. That left 6.6 short, so I kept the 13 weeks.
+
+In an earlier version of this change, five of the 17 Services shops opened later closed in their 53rd week, the first in which an owner may, with five staff and customers turned away every week. The bank had said no every time and the owner's own pay took most of what the shop made. With the savings rule alone, four of 19 did. With held food prices too, one of 14 does. Unemployment in years 9 to 10 went from 23% to 21% to 18%. These are small counts.
 
 A healthy Food shop now changes its price about every 14 weeks. US shops go 8 to 11 months between regular price changes, so prices here still move more than real ones.
 
