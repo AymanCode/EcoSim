@@ -44,6 +44,7 @@ from household_liquidity import accessible_liquidity
 from owned_bank import lending_rate, savings_rate
 from owner_character import OwnerCharacter, short_staffed_weeks, staff_hold_weeks
 from owner_trade_lessons import TradeMemory, highest_price
+from price_tags import holds_price, note_tag, price_in_mind, tag_price
 from starter_shops import PublicGrocer, plan_staff
 from policy_schema import (
     LAND_TAX_DEFAULT, ORDERED_LEVERS as POLICY_ORDERED_LEVERS, SIMPLE_ENUM_LEVERS, TAX_LIMITS, VALID_LEVERS,
@@ -2287,6 +2288,8 @@ class FirmAgent(AgentMixin):
     owner: Optional[OwnerCharacter] = None  # The owner's traits (owners_have_character)
     profit_goal: float = 0.0  # Share of sales the owner wants left after every cost
     owner_margin: float = 0.0  # Share of sales left after every cost lately, as the owner sees it
+    price_in_mind: Optional[float] = None  # What a Food owner would charge if new tags cost no trouble
+    price_held_weeks: int = 0  # Weeks since the price last changed
     people_hired: int = 0  # Hires since warm-up (owners_learn_people)
     experience_worth: float = 1.0  # How much of the usual gain from years in the trade the owner believes in
     owner_lean_weeks: int = 0  # Weeks in a row the shop left its owner less than an ordinary wage (founders_have_reasons)
@@ -4591,20 +4594,21 @@ class FirmAgent(AgentMixin):
             unit_cost = (wages + debt) / capacity
         return (price / unit_cost - 1.0) if unit_cost > 0 else self.markup
 
-    def _price_toward_goal(self) -> float:
+    def _price_toward_goal(self, start: float) -> float:
         """Next price of a Food shop whose sales are steady, from how its profit compares with its owner's goal.
 
         Making more than they want with cash to spare, an owner charges a little
         less to win customers, but never so little that the goal is out of reach.
-        Making clearly less, they try a little more.
+        Making clearly less, they try a little more. ``start`` is the price they
+        have in mind; the profit was made at the price on the shelf.
         """
         slack = self._firm_config().owner_profit_slack
         if self.owner_margin < self.profit_goal - slack:
-            return self.price * (1.0 + 0.25 * self.price_adjustment_rate)
+            return start * (1.0 + 0.25 * self.price_adjustment_rate)
         if self.owner_margin > self.profit_goal + slack and self.spare_cash() > 0.0:
             enough = self.price * (1.0 - self.owner_margin) / (1.0 - self.profit_goal)  # the price that just makes the goal
-            return max(self.min_price, enough, self.price * (1.0 - 0.5 * self.price_adjustment_rate))
-        return self.price
+            return max(self.min_price, enough, start * (1.0 - 0.5 * self.price_adjustment_rate))
+        return start
 
     def plan_pricing(
         self,
@@ -4849,21 +4853,25 @@ class FirmAgent(AgentMixin):
             }
 
         if not self.is_baseline:
-            price_next = self.price
+            holding = holds_price(self, firm_config)
+            start = price_next = price_in_mind(self) if holding else self.price
             target_weeks = max(0.5, self.target_inventory_weeks)
             inventory_weeks = health_snapshot.inventory_weeks
+            clearing = inventory_weeks >= target_weeks * 1.5
 
-            if inventory_weeks >= target_weeks * 1.5:
+            if clearing:
                 excess_ratio = inventory_weeks / max(target_weeks, 1e-6)
                 severity = min(max(0.0, excess_ratio - 1.0), 2.0)
-                price_next = max(self.min_price, self.price * (1.0 - self.price_adjustment_rate * severity))
+                price_next = max(self.min_price, start * (1.0 - self.price_adjustment_rate * severity))
             elif sell_through_rate >= 0.95 and inventory_weeks < target_weeks * 0.5:
                 if not self._would_rather_hire(health_snapshot):
-                    price_next = max(self.min_price, self.price * (1.0 + self.price_adjustment_rate * 0.5))
+                    price_next = max(self.min_price, start * (1.0 + self.price_adjustment_rate * 0.5))
+                elif holding:
+                    price_next = min(start, self.price)  # no longer thinking of charging more
             elif self.last_units_produced > 0 and self.last_units_sold < self.last_units_produced:
-                price_next = max(self.min_price, self.price * (1.0 - min(0.5, self.price_adjustment_rate)))
+                price_next = max(self.min_price, start * (1.0 - min(0.5, self.price_adjustment_rate)))
             elif self.owner is not None:
-                price_next = self._price_toward_goal()
+                price_next = self._price_toward_goal(start)
             price_next = min(price_next, highest_price(self))
 
             # Split cost floor: variable (labor, always) vs full (+ depreciation, demand-gated).
@@ -4943,6 +4951,8 @@ class FirmAgent(AgentMixin):
                 self.decision_diagnostics["pricing_stable_cost_throughput"] = stable_throughput
                 self.decision_diagnostics["pricing_accounting_unit_cost"] = self.unit_cost
 
+            if holding:
+                price_next = tag_price(self, price_next, clearing, firm_config)
             markup_next = self._markup_for_price(price_next)
             return {
                 "price_next": price_next,
@@ -5627,7 +5637,9 @@ class FirmAgent(AgentMixin):
               config floor and the policy minimum
         """
         # Update price and markup
+        old_price = self.price
         self.price = max(price_plan["price_next"], self.min_price)
+        note_tag(self, old_price, price_plan.get("price_meant", self.price))
         self.markup = max(0.0, price_plan["markup_next"])
 
         # Update wage offer

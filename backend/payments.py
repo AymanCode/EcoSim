@@ -134,7 +134,7 @@ class PaymentBook:
             if firm.ceo_household_id is not None and firm.employees and available > MONEY_EPS:
                 import numpy as np
                 median = float(np.median([firm.actual_wages.get(hid, firm.wage_offer) for hid in firm.employees]))
-                funded = min(available, 3.0 * median, manager_pay_limit(economy, firm))
+                funded = min(available, 3.0 * median, manager_pay_limit(economy, firm, median))
                 if funded > MONEY_EPS:
                     firm_payment_totals[fid] += funded
                     funded_ceo[fid] = (firm.ceo_household_id, funded)

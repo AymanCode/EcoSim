@@ -14,6 +14,7 @@ from statistics import median
 from typing import Any, Dict, Optional, Sequence, Set, Tuple
 
 from config import CONFIG
+from household_banking import money_in_reach
 from owner_character import FIRST_SERVICES_PLACES, between, left_last_week
 from payment_payroll import is_private_payroll_firm
 from payments import MONEY_EPS
@@ -144,9 +145,40 @@ def _founder_runs_it(economy: Any, firm: Any) -> bool:
             and is_private_payroll_firm(economy, firm))
 
 
-def manager_pay_limit(economy: Any, firm: Any) -> float:
-    """A founder who runs the shop is paid no more than it made last week. Hired managers have no such limit."""
-    return max(0.0, firm.last_profit) if _founder_runs_it(economy, firm) else float("inf")
+def manager_pay_limit(economy: Any, firm: Any, ordinary_wage: float) -> float:
+    """A founder who runs the shop is paid no more than it made last week. Hired managers have no such limit.
+
+    While saving for more space they live on what one of the staff earns, or on
+    up to twice that when they care less about growing.
+    """
+    if not _founder_runs_it(economy, firm):
+        return float("inf")
+    limit = max(0.0, firm.last_profit)
+    if firm.saving_for_space:
+        limit = min(limit, ordinary_wage * (2.0 - firm.owner.ambition))
+    return limit
+
+
+def founder_spare_savings(economy: Any, firm: Any) -> float:
+    """What the founder who runs this shop could add to it and still have the savings they want for themselves."""
+    founder = economy.household_lookup.get(firm.ceo_household_id) if _founder_runs_it(economy, firm) else None
+    wanted = economy._cushion_wanted.get(firm.ceo_household_id)
+    if founder is None or wanted is None:
+        return 0.0
+    money = money_in_reach(founder)
+    if economy.bank is not None:
+        # A bank short of cash cannot pay out the whole deposit.
+        money = min(money, founder.cash_balance + max(0.0, economy.bank.cash_reserves))
+    return max(0.0, money - wanted)
+
+
+def put_savings_in_shop(economy: Any, firm: Any, amount: float) -> None:
+    """Move ``amount`` of the founder's own money, at most ``founder_spare_savings``, into the shop's till."""
+    founder = economy.household_lookup[firm.ceo_household_id]
+    economy._ensure_cash_for_payment(founder, amount)
+    founder.cash_balance -= amount
+    founder.add_ledger_flow("other", -amount)
+    firm.cash_balance += amount
 
 
 def bank_money(economy: Any, firm: Any) -> float:

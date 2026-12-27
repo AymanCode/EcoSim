@@ -214,10 +214,10 @@ def test_no_founder_no_shop_and_never_one_without_an_owner(factory, town, roll):
 
 # --- who runs it --------------------------------------------------------------
 
-def _manager_pay(factory, *, manager=1, owners=(1,), made=0.0, cash=10_000.0):
+def _manager_pay(factory, *, manager=1, owners=(1,), made=0.0, cash=10_000.0, **more):
     boss, worker = _person(factory, manager, 0.0), _person(factory, 2, 0.0, employer_id=8, wage=40.0)
     shop = factory.firm(firm_id=8, is_baseline=False, employees=[2], actual_wages={2: 40.0}, owners=list(owners),
-                        ceo_household_id=manager, last_profit=made, cash_balance=cash)
+                        ceo_household_id=manager, last_profit=made, cash_balance=cash, **more)
     economy = Economy([boss, worker], [shop], factory.government(), bank=None)
     economy.payment_book = book = PaymentBook(economy, timing="income_first")
     book.settle_income({2: 40.0})
@@ -231,6 +231,16 @@ def test_a_founder_takes_home_no_more_than_the_shop_made(factory, switch):
     assert _manager_pay(factory, made=0.0, owners=[5]) == pytest.approx(120.0)  # a hired manager is paid either way
     switch(False)
     assert _manager_pay(factory, made=0.0) == pytest.approx(120.0)
+
+
+def test_a_founder_saving_for_space_lives_on_an_ordinary_wage(factory, switch):
+    def pay(ambition, saving=True, made=900.0, **more):
+        return _manager_pay(factory, made=made, saving_for_space=saving,
+                            owner=OwnerCharacter(ambition, 0.5, 0.5, 0.5), **more)
+    assert pay(1.0) == pytest.approx(40.0) and pay(0.0) == pytest.approx(80.0)  # the staff earn $40
+    assert pay(1.0, saving=False) == pytest.approx(120.0)
+    assert pay(1.0, made=15.0) == pytest.approx(15.0)  # still no more than the shop made
+    assert pay(1.0, owners=[5]) == pytest.approx(120.0)  # a hired manager is not asked to
 
 
 def test_a_founder_does_not_take_home_the_banks_money(factory, switch):
@@ -250,6 +260,72 @@ def test_a_founder_does_not_take_home_the_banks_money(factory, switch):
     assert takes(18_000.0, manager=None) == takes(0.0)  # owners who do not run the shop follow the usual rule
     switch(False)
     assert takes(18_000.0) == takes(0.0)
+
+
+# --- their own savings --------------------------------------------------------
+
+def _crowded_shop(factory, *, own=0.0, wanted=500.0, till=4_800.0, cashflow=0.0, bank_cash=100_000.0, **more):
+    """A full five-place Services shop with a line outside. Its founder has ``own`` dollars, and wants to keep ``wanted``."""
+    founder = _person(factory, 1, 0.0, bank_deposit=own)
+    shop = factory.firm(**{**dict(
+        firm_id=90, category="Services", is_baseline=False, owners=[1], ceo_household_id=1, cash_balance=till,
+        owner=OwnerCharacter(0.5, 0.5, 0.5, 0.5), production_capacity_units=5.0, inventory_units=0.0,
+        employees=list(range(2, 7)), actual_wages={hid: 40.0 for hid in range(2, 7)}, wage_offer=40.0, price=20.0,
+        units_per_worker=5.0, last_units_produced=25.0, last_units_sold=25.0, last_revenue=500.0, revenue_ema=500.0,
+        service_full_utilization_streak=5, service_unmet_demand_window=[20.0] * 5, service_staffing_target=5), **more})
+    economy = Economy([founder], [shop], factory.government(), bank=BankAgent(cash_reserves=bank_cash))
+    economy.bank.total_deposits = own
+    economy.current_tick, economy.in_warmup, economy.warmup_ticks = 60, False, 10
+    economy.payment_book = PaymentBook(economy, timing="income_first")
+    economy.payment_state["prior_settled_firm_operating_cashflow"] = {90: cashflow}
+    economy._cushion_wanted = {1: wanted}
+    grew = economy._maybe_offer_long_term_capital_loan(shop, SimpleNamespace(sell_through_rate=1.0), 0.5, 100)
+    return grew, economy, shop, founder
+
+
+def _everything(economy, shop, founder):
+    return shop.cash_balance + founder.cash_balance + founder.bank_deposit
+
+
+def test_a_founder_buys_space_with_savings_they_can_spare(factory, switch):
+    grew, economy, shop, founder = _crowded_shop(factory)
+    assert not grew and shop.saving_for_space and shop.cash_balance == 4_800.0  # nothing saved, and the bank says no
+    grew, economy, shop, founder = _crowded_shop(factory, own=8_000.0)
+    assert grew and not shop.saving_for_space and shop.production_capacity_units == 15.0
+    assert not economy.bank.active_loans
+    assert _everything(economy, shop, founder) == pytest.approx(4_800.0 + 8_000.0 - 5_000.0)
+    assert founder.bank_deposit + founder.cash_balance >= 500.0 and shop.cash_balance > 0.0
+
+
+def test_the_bank_lends_what_the_founder_cannot_add(factory, switch):
+    none, few = (_crowded_shop(factory, own=own, cashflow=15.0) for own in (0.0, 4_500.0))
+    assert not none[0] and few[0]  # $15 a week carries a small loan and not a big one
+    _, economy, shop, founder = few
+    loan, = economy.bank.active_loans
+    assert 0.0 < loan["principal"] < 5_000.0
+    assert _everything(economy, shop, founder) == pytest.approx(4_800.0 + 4_500.0 + loan["principal"] - 5_000.0)
+
+
+def test_a_refused_founder_keeps_their_savings(factory, switch):
+    grew, economy, shop, founder = _crowded_shop(factory, own=2_000.0)
+    assert not grew and shop.saving_for_space
+    assert (founder.cash_balance, founder.bank_deposit, shop.cash_balance) == (0.0, 2_000.0, 4_800.0)
+
+
+@pytest.mark.parametrize("change", [
+    {"wanted": 8_000.0},  # it is what they live on
+    {"ceo_household_id": 7},  # a hired manager runs it
+    {"bank_cash": 100.0},  # the bank cannot pay their deposit out
+])
+def test_a_founder_does_not_risk_money_they_cannot_spare(factory, switch, change):
+    grew, _, shop, founder = _crowded_shop(factory, own=8_000.0, **change)
+    assert not grew and founder.bank_deposit == 8_000.0 and shop.cash_balance == 4_800.0
+
+
+def test_without_the_rule_a_founder_adds_nothing(factory, switch):
+    switch(False)
+    grew, _, shop, founder = _crowded_shop(factory, own=8_000.0)
+    assert not grew and founder.bank_deposit == 8_000.0
 
 
 # --- closing by choice --------------------------------------------------------

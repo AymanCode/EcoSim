@@ -68,7 +68,9 @@ from firm_hiring import pick_applicants, weakest_first
 from owner_character import FIRST_SERVICES_PLACES, between, give_character, review_profit, yearly_raise
 from owner_lessons import count_hires, learn_experience_worth
 from owner_trade_lessons import learn_from_last_week
-from founders import TRADES, bank_money, fund_opening, owners_closing, plan_opening
+from founders import (
+    TRADES, bank_money, founder_spare_savings, fund_opening, owners_closing, plan_opening, put_savings_in_shop,
+)
 from household_cushion import comfort_shares, cushion_budgets, cushion_gap, cushion_target, hard_times_worry, own_job_worry, trait_position, worry_level
 from firm_research import PROJECT_MODELS, RESEARCH_CATEGORIES, ResearchState, sample_entry_quality
 from owned_bank import close_bank_week
@@ -499,7 +501,7 @@ class Economy:
             max_allowed = max(max_allowed, cost_recovery_floor)
         limited = min(proposed, max_allowed)
         if limited + 1e-9 < proposed:
-            price_plan["price_next"] = limited
+            price_plan["price_next"], price_plan["price_meant"] = limited, proposed
             price_plan["markup_next"] = max(0.0, (limited / markup_cost_basis) - 1.0) if markup_cost_basis > 0 else 0.0
             self.price_increase_limited_count += 1
             firm.decision_diagnostics["price_stabilization_limited"] = True
@@ -8192,12 +8194,20 @@ class Economy:
         self, firm: FirmAgent, cost: float, annual_rate: float, term_ticks: int,
         subtype: str, slots_added: float,
     ) -> Optional[float]:
-        """Fund a named Services project atomically; return borrowed principal."""
+        """Fund a named Services project atomically; return borrowed principal.
+
+        The shop's own cash goes first. For the big extension, a founder who runs
+        the shop then adds savings they can spare. The bank is asked for the rest.
+        """
         from payment_loans import originate_v2
 
         contribution, borrowed = self._service_expansion_funding_quote(
             firm, cost, annual_rate, term_ticks, slots_added,
         )
+        own_money = 0.0
+        if borrowed > MONEY_EPS and subtype == "long_term_capital":
+            own_money = min(borrowed, founder_spare_savings(self, firm))
+            borrowed -= own_money
         if borrowed > MONEY_EPS:
             loan = originate_v2(
                 self, "firm", firm.firm_id, borrowed, annual_rate, term_ticks, subtype,
@@ -8207,10 +8217,14 @@ class Economy:
         else:
             # Do not leave an unfunded floating-point tail in project spending.
             contribution, borrowed = cost, 0.0
+        if own_money > 0.0:
+            put_savings_in_shop(self, firm, own_money)
+            contribution = cost - borrowed
         firm.cash_balance -= contribution
         firm.decision_diagnostics["service_expansion_project_cost"] = cost
         firm.decision_diagnostics["service_expansion_cash_contribution"] = contribution
         firm.decision_diagnostics["service_expansion_borrowed"] = borrowed
+        firm.decision_diagnostics["service_expansion_own_savings"] = own_money
         return borrowed
 
     def _offer_service_infrastructure_loans(self) -> None:

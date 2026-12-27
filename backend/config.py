@@ -756,6 +756,11 @@ class FirmBehaviorConfig:
     owner_profit_goal_range: Tuple[float, float] = (0.04, 0.14)  # US restaurants keep about 9%, grocers less
     owner_profit_slack: float = 0.03  # how far from the goal profit has to be before the price moves
     owner_profit_memory: float = 0.10  # weight of the newest week in the owner's view of profit
+    owner_price_hold_weeks: int = 13  # weeks a Food price stays on the shelf before the owner may change it
+    owner_clearance_weeks: int = 4  # the same before a cut to clear a pile of unsold food
+    owner_price_worth_changing: float = 0.08  # smallest change worth new tags; the usual one in US shops is 8.5%
+    owner_price_change_most: float = 0.15  # largest change at once
+    owner_new_shop_weeks: int = 26  # a new shop tries prices freely until it knows its customers
     owner_staff_hold_weeks_range: Tuple[int, int] = (4, 12)  # by patience and care together
     owner_hire_wait_weeks_range: Tuple[int, int] = (1, 3)  # by caution
     owner_space_growth_range: Tuple[float, float] = (0.10, 0.20)  # by ambition
