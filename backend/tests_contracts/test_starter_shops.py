@@ -251,7 +251,8 @@ def test_the_fallback_keeps_paid_staff_and_comes_back_when_private_shops_close()
         shop = next(firm for firm in economy.firms if firm.is_baseline and firm.good_category == "Food")
         assert shop.public_grocer.fallback
         places = max(2, math.ceil(150 / CONFIG.firms.public_grocer_households_per_place))
-        assert 0 < len(shop.employees) <= places  # one may have left for another job this week
+        assert len(shop.employees) <= places
+        assert shop.employees or shop.planned_hires_count == places  # in a town with work for all, it may be looking for people
         assert not any(economy.payment_state["unpaid_streaks"].get(hid) for hid in shop.employees)
         economy._maybe_create_new_firms = lambda: None  # nobody steps in
         economy.queued_firms.clear()
