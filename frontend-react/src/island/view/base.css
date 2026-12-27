@@ -89,6 +89,11 @@
   margin-top: 3px;
   color: var(--soft);
 }
+/* Room for words that are not shown yet, so the line wraps as it will once they are. */
+.island h1 small[data-hold]::after {
+  content: attr(data-hold);
+  visibility: hidden;
+}
 .island #labels {
   position: fixed;
   inset: 0;

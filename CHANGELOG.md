@@ -10,6 +10,9 @@ The line under the name of your town said "changed since" from your first rule c
 week before that change. It now matches the week on screen: the starting rules alone before the change starts, and
 "changed since" from the week it starts. The town picker, Places, Compare and Leaders read as before.
 
+On a phone a long rule name takes a second line once "changed since" is added. The header now takes that room as soon as
+you make the change, so nothing below it moves when the week the change starts comes on screen.
+
 ### 2026-12-26 - The town behind New town
 
 The pictures behind **New town** showed a town full of shops. They now show the town as it opens: the public co-ops, the

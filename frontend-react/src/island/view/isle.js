@@ -20,6 +20,7 @@ import {
   money,
   ramp,
   route,
+  ruleHeld,
   ruleOnScreen,
   setSize,
   size,
@@ -2692,7 +2693,7 @@ export function bootIsle(onReady) {
       v === 'places'
         ? ['Whose land is it?', 'More sales, more land']
         : v === 'place'
-          ? [P(a).name, cityNow() ? ruleOnScreen(a).replace('Small town, c', 'C') : ruleOnScreen(a)]
+          ? [P(a).name, cityNow() ? ruleOnScreen(a).replace('Small town, c', 'C') : ruleOnScreen(a), ruleHeld(a)]
           : v === 'leaders'
             ? a
               ? [P(a).name, P(a).rule]

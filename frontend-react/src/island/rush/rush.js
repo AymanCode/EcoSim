@@ -1,4 +1,4 @@
-import { $, clock, count, el, esc, go, ICON, kOf, P, root, route, ruleNow, ruleOnScreen, wk } from '../view/core.js'
+import { $, clock, count, el, esc, go, ICON, kOf, P, root, route, ruleHeld, ruleNow, ruleOnScreen, wk } from '../view/core.js'
 import { cv, dig, dock, drawLoss, hits, leadingLoss, loss, openFrom, say, sel, sheet, shows, shut, start, swap } from '../view/kit.js'
 import { GONE } from '../codes.js'
 import { frame, on, watchSize } from '../view/lease.js'
@@ -165,7 +165,7 @@ export function bootRush(ready) {
       if (v === 'places') return ['Places', 'Choose a town to explore']
       if (v === 'compare') return ['Compare towns', 'Jobs and mood in the same week']
       if (v === 'leaders' && !a) return ['Leaders', 'See the decisions behind each town']
-      return [P(a).name, v === 'place' ? ruleOnScreen(a) : ruleNow(a)]
+      return v === 'place' ? [P(a).name, ruleOnScreen(a), ruleHeld(a)] : [P(a).name, ruleNow(a)]
     },
     view() {
       select()

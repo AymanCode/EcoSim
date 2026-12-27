@@ -39,6 +39,8 @@ const at = (week) => {
   stage.pass(0.1)
 }
 const line = () => document.querySelector('#h1 small').textContent
+// Words the line keeps room for without showing them.
+const held = () => document.querySelector('#h1 small').getAttribute('data-hold')
 
 describe('the line under the name of the town on screen', () => {
   it('says the starting rules alone before the change, and changed since from its week', () => {
@@ -100,5 +102,40 @@ describe('the line under the name of the town on screen', () => {
     expect(line()).toBe(CHANGED)
     kit.words(true)
     expect(line()).toBe(CHANGED)
+  })
+
+  it('keeps room for changed since until the week the change starts', () => {
+    open([[20, 'on']])
+    for (const week of [0, 19]) {
+      at(week)
+      expect([line(), held()]).toEqual([PLAIN, ', changed since'])
+    }
+    for (const week of [20, 30]) {
+      at(week)
+      expect([line(), held()]).toEqual([CHANGED, null])
+    }
+  })
+
+  it('keeps the room from the moment the change is made', () => {
+    const town = open([])
+    at(10)
+    expect(held()).toBe(null)
+    // dated past the newest week, as a change the player has just made can be
+    town.ai.push({ t: 44, s: 44, why: '', short: '', ok: true, mine: true, ch: [['public_works', 'off', 'on']] })
+    stage.towns.grew('elm')
+    expect([line(), held()]).toEqual([PLAIN, ', changed since'])
+  })
+
+  it.each([
+    ['a town with no change', [], true, false],
+    ['a recorded town', [[20, 'on']], true, true],
+    ['a town with an AI leader', [[20, 'on']], false, false],
+  ])('keeps no room in %s', (_, changes, mine, recorded) => {
+    open(changes, mine).recorded = recorded
+    for (const week of [30, 5]) {
+      at(week)
+      kit.words(true)
+      expect(held()).toBe(null)
+    }
   })
 })

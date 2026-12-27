@@ -728,7 +728,8 @@ function view() {
 let head_ = ''
 function heading() {
   const h = app.title(route.v, route.a),
-    s = h ? `${esc(h[0])}${h[1] ? `<small>${esc(h[1])}</small>` : ''}` : ''
+    held = h?.[2] ? ` data-hold="${esc(h[2])}"` : '',
+    s = h ? `${esc(h[0])}${h[1] ? `<small${held}>${esc(h[1])}</small>` : ''}` : ''
   if (s !== head_) $('#h1').innerHTML = head_ = s
   return h
 }

@@ -133,9 +133,14 @@ export const ruleNow = (id) => {
   return ruleBy(id, played)
 }
 // The same words for the town's own page, which shows one week. A town with an AI leader keeps the words above.
-export const ruleOnScreen = (id) => (T(id)?.ai?.some((d) => !d.mine) ? ruleNow(id) : ruleBy(id, clock.t))
+const led = (id) => T(id)?.ai?.some((d) => !d.mine)
+export const ruleOnScreen = (id) => (led(id) ? ruleNow(id) : ruleBy(id, clock.t))
+// What that page keeps room for but does not show: a change is made and its week is not on screen yet.
+export const ruleHeld = (id) =>
+  !led(id) && !T(id)?.recorded && decisionsOf(id).length && !decisionsOf(id).some((d) => d.t <= clock.t) ? CHANGED : ''
+const CHANGED = ', changed since'
 const ruleBy = (id, week) =>
-  P(id).rule + (!T(id)?.recorded && decisionsOf(id).some((d) => d.t <= week) ? ', changed since' : '')
+  P(id).rule + (!T(id)?.recorded && decisionsOf(id).some((d) => d.t <= week) ? CHANGED : '')
 
 // Week clock
 // `live` is the newest week the page has reached. Everything before it is kept, so looking back is instant. Nothing on the page may read past it.
