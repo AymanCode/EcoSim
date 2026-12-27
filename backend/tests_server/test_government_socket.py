@@ -203,7 +203,9 @@ def test_actual_rate_wait_ignores_stale_handoff_and_manual_edits_then_continues(
     install_transport(monkeypatch, limited)
     with socket(client) as ws:
         generation, manager = hello(ws)
-        ws.send_json(setup(generation, config={**SETUP, "initial_policy": {"food_price_ceiling": 9.5}}))
+        # A known account cooldown deliberately survives closing the last socket.
+        start = setup(generation, config={**SETUP, "initial_policy": {"food_price_ceiling": 9.5}})
+        ws.send_json({**start, "credential": KEY + "-limited"})
         recv(ws, generation, "SETUP_COMPLETE")
         ws.send_json({"command": "START", "generation": generation})
         for _ in range(10):
@@ -232,6 +234,30 @@ def test_actual_rate_wait_ignores_stale_handoff_and_manual_edits_then_continues(
         ws.send_json({"command": "START", "generation": generation})
         assert recv(ws, generation)[0]["type"] == "GOVERNMENT_REJECTED"
         assert manager.economy is None
+
+
+def test_switch_while_stopped_is_visible_without_advancing_the_town(client, monkeypatch):
+    async def limited(request):
+        return httpx.Response(429, headers={"retry-after": "45"}, json={})
+
+    install_transport(monkeypatch, limited)
+    with socket(client) as ws:
+        gen, manager = hello(ws)
+        ws.send_json({**setup(gen), "credential": KEY + "-limited-stop"})
+        recv(ws, gen, "SETUP_COMPLETE")
+        ws.send_json({"command": "START", "generation": gen})
+        for expected in ("queued", "waiting", "rate_wait"):
+            assert recv(ws, gen, "GOVERNMENT_STATUS")[-1]["status"] == expected
+        ws.send_json({"command": "STOP", "generation": gen})
+        recv(ws, gen, "STOPPED")
+        ws.send_json({"command": "GOVERNMENT_HANDOFF", "generation": gen, "week": 15})
+        result = recv(ws, gen, "GOVERNMENT_REVIEW")[-1]["review"]
+        assert result["status"] == "handoff" and manager.tick == 15
+        ws.send_json({"command": "FINISH", "generation": gen})
+        assert not any("review" in event for event in recv(ws, gen, "FINISHED"))
+        ws.send_json({"command": "EXTEND", "generation": gen, "ticks": 13})
+        assert not any("review" in event for event in recv(ws, gen, "HORIZON_REACHED"))
+        assert manager.governance.calls == 1 and manager.tick == 28
 
 
 def test_fixed_comparison_produces_the_same_periods_without_a_provider(client):
