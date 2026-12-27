@@ -169,7 +169,7 @@ test('a mock protected run shows the stalled town, sends quota handoff, and open
   await expect(report.getByText('Check what happens next.')).toBeVisible()
   await expect(report.getByText('$412.00')).toBeVisible()
   await expect(report.getByText('$513.00')).toBeVisible()
-  await expect(report.getByText('Weeks 16?28 ? 13 weeks observed')).toBeVisible()
+  await expect(report.getByText('Weeks 16–28 · 13 weeks observed')).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(report).toBeHidden()
   await expect(reviewButton).toBeFocused()

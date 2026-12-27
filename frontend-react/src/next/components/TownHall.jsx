@@ -158,7 +158,7 @@ export default function TownHall({ id, arms, tick, onConfigure, onClose, onInspe
       <div className="nx-hall-body">
         {governmentComparison ? (
           <div className="nx-government nx-gov-hall">
-            {!arm.governmentComparison && <p>Fixed rules ? 0 AI calls</p>}
+            {!arm.governmentComparison && <p>Fixed rules · 0 AI calls</p>}
             <GovernmentSummary arm={arm} history onInspect={week => onInspect(index, week)}
               onHandoff={onHandoff && (week => onHandoff(index, week))} notice={towns?.[index]?.notice} />
             <details open><summary>Rules in force</summary><PolicyReadings rules={current} /></details>

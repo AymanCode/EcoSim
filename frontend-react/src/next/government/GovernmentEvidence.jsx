@@ -43,23 +43,23 @@ export function GovernmentSummary({ arm, onInspect, onHandoff, notice, history =
   const status = arm.governmentStatus
   const last = arm.governmentReviews.at(-1)
   if (!arm.governmentComparison) return null
-  if (!arm.government) return <p>Fixed rules ? 0 AI calls</p>
+  if (!arm.government) return <p>Fixed rules · 0 AI calls</p>
   const provider = PROVIDERS[arm.government.provider]?.name ?? arm.government.provider
   const waiting = pending.has(status?.status)
   const previousAI = arm.governmentReviews.findLast(review => review.status !== 'handoff' && review.decision != null)?.week
   return (
     <div className="nx-government nx-gov-summary">
-      <p>{provider} ? {arm.government.model}</p>
+      <p>{provider} · {arm.government.model}</p>
       <p className="nx-gov-status" role="status">
         {waiting && <i className="nx-gov-pulse" aria-hidden="true" />}
-        {status ? `Week ${status.week} ? ${statusNames[status.status] ?? 'Review updated'}` : 'First review in week 15'}
+        {status ? `Week ${status.week} · ${statusNames[status.status] ?? 'Review updated'}` : 'First review in week 15'}
         {status?.message && <small>{status.message}</small>}
         {arm.governmentHandoff != null && <small>Fixed since week {arm.governmentHandoff}. {previousAI != null ? `Last AI decision in week ${previousAI}.` : 'Opening rules continue.'}</small>}
         {status?.status === 'connection_error' && <small>Start a new run with working provider access to resume AI calls.</small>}
       </p>
       {notice && <p role="status">{notice}</p>}
       {status?.status === 'rate_wait' && <Countdown status={status} onHandoff={onHandoff} />}
-      {status?.calls != null && <p>{status.calls} calls so far ? {status.attempts ?? 0} attempts this review</p>}
+      {status?.calls != null && <p>{status.calls} calls so far · {status.attempts ?? 0} attempts this review</p>}
       {status?.usage && <details><summary>Reported token usage</summary><Readings data={status.usage} /></details>}
       {status?.quota && <details><summary>Reported quota</summary><Readings data={status.quota} /></details>}
       {last && <button type="button" onClick={() => onInspect(last.week)}>Inspect week {last.week} review</button>}
@@ -67,7 +67,7 @@ export function GovernmentSummary({ arm, onInspect, onHandoff, notice, history =
         <details><summary>All reviews ({arm.governmentReviews.length})</summary>
           <ul className="nx-gov-history">
             {arm.governmentReviews.map(review => <li key={review.week}><button type="button" onClick={() => onInspect(review.week)}>
-              Week {review.week} ? {statusNames[review.status] ?? review.status}
+              Week {review.week} · {statusNames[review.status] ?? review.status}
             </button></li>)}
           </ul>
         </details>
@@ -97,7 +97,7 @@ export function PolicyReadings({ rules }) {
 }
 
 function periodLabel(period) {
-  return `Weeks ${period.from_week}?${period.to_week}${period.weeks != null ? ` ? ${period.weeks} weeks observed` : ''}`
+  return `Weeks ${period.from_week}–${period.to_week}${period.weeks != null ? ` · ${period.weeks} weeks observed` : ''}`
 }
 
 function Period({ period }) {
@@ -123,15 +123,15 @@ export function ReviewDetails({ arm, week, onWeek, onClose }) {
     <GovernmentDialog label={`${arm.label} government review`} onClose={onClose}>
       {close => (
         <>
-          <nav className="nx-gov-bar"><button type="button" data-initial-focus onClick={close}>? Back</button><span>{arm.label}</span></nav>
+          <nav className="nx-gov-bar"><button type="button" data-initial-focus onClick={close}>‹ Back</button><span>{arm.label}</span></nav>
           <div className="nx-gov-body nx-gov-evidence">
-            <h2>Government review ? Week {week}</h2>
+            <h2>Government review · Week {week}</h2>
             <label className="nx-gov-field">Review week
               <select value={week} onChange={event => onWeek(Number(event.target.value))}>
-                {arm.governmentReviews.map(item => <option key={item.week} value={item.week}>{item.week} ? {statusNames[item.status] ?? item.status}</option>)}
+                {arm.governmentReviews.map(item => <option key={item.week} value={item.week}>{item.week} · {statusNames[item.status] ?? item.status}</option>)}
               </select>
             </label>
-            <p><strong>{statusNames[review.status] ?? review.status}</strong> ? {review.attempts ?? 0} attempts ? {review.calls ?? 0} total calls</p>
+            <p><strong>{statusNames[review.status] ?? review.status}</strong> · {review.attempts ?? 0} attempts · {review.calls ?? 0} total calls</p>
             {review.message && <p>{review.message}</p>}
             {decision && (
               <section className="nx-gov-decision">
@@ -141,7 +141,7 @@ export function ReviewDetails({ arm, week, onWeek, onClose }) {
                 <h4>Evidence cited</h4>
                 <ul>{decision.evidence?.map(path => {
                   const value = path.split('.').reduce((source, segment) => source && Object.hasOwn(source, segment) ? source[segment] : undefined, report)
-                  return <li key={path}>{path.split('.').map(caption).join(' / ')} ? {format(value, path.split('.').at(-1))}</li>
+                  return <li key={path}>{path.split('.').map(caption).join(' / ')} · {format(value, path.split('.').at(-1))}</li>
                 })}</ul>
               </section>
             )}
@@ -150,7 +150,7 @@ export function ReviewDetails({ arm, week, onWeek, onClose }) {
             <details open><summary>Changes applied{review.effective_week != null ? ` from week ${review.effective_week}` : ''}</summary><PolicyReadings rules={review.applied} /></details>
             {review.rejections?.length > 0 && <details open><summary>Rejected attempts ({review.rejections.length})</summary>
               <ol>{review.rejections.map((rejection, index) => <li key={index}>
-                Attempt {rejection.attempt ?? index + 1} ? {caption(rejection.code ?? 'invalid')}
+                Attempt {rejection.attempt ?? index + 1} · {caption(rejection.code ?? 'invalid')}
                 {rejection.proposed && <PolicyReadings rules={rejection.proposed} />}
               </li>)}</ol>
             </details>}
@@ -190,7 +190,7 @@ export function GovernmentResults({ arms, onInspect }) {
   return (
     <section className="nx-government nx-gov-results" aria-label="Government comparison">
       <h3>Compare governments</h3>
-      {split ? <div className="nx-gov-actions"><strong>First differing policy decision ? Week {split.week}</strong>
+      {split ? <div className="nx-gov-actions"><strong>First differing policy decision · Week {split.week}</strong>
         {split.changed.map(index => <button type="button" key={index} onClick={() => onInspect(index, split.week)}>Inspect {arms[index].label} decision</button>)}
       </div> : <p>The review record shows no differing enacted decision yet.</p>}
       {alignment && (
@@ -223,7 +223,7 @@ export function GovernmentResults({ arms, onInspect }) {
                 <details><summary>Actual treasury flows and balances</summary><Readings data={period.treasury} /></details>
                 <details><summary>Actual food spending and delivery</summary><Readings data={period.food} /></details>
               </>}
-              {last && <button type="button" onClick={() => onInspect(index, last.week)}>Week {last.week} ? {statusNames[last.status] ?? last.status}</button>}
+              {last && <button type="button" onClick={() => onInspect(index, last.week)}>Week {last.week} · {statusNames[last.status] ?? last.status}</button>}
               {missed > 0 && <p>{missed} missed {missed === 1 ? 'review' : 'reviews'}</p>}
               {arm.governmentHandoff != null && <p>Fixed since week {arm.governmentHandoff}</p>}
             </article>

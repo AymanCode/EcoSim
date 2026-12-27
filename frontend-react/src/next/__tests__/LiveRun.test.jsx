@@ -145,7 +145,7 @@ describe('NextApp live', { timeout: WHOLE_SCREEN_MS }, () => {
     fireEvent.click(screen.getByRole('button', { name: 'Town hall' }))
     const hall = screen.getByRole('complementary', { name: 'Town hall' })
     fireEvent.click(within(hall).getByRole('button', { name: 'Town B' }))
-    expect(within(hall).getByText('Fixed rules ? 0 AI calls')).toBeInTheDocument()
+    expect(within(hall).getByText('Fixed rules · 0 AI calls')).toBeInTheDocument()
     expect(within(hall).queryByRole('button', { name: 'Change from next week' })).toBeNull()
     expect(sockets.every(socket => !socket.commands().includes('CONFIG'))).toBe(true)
   })

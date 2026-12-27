@@ -432,7 +432,7 @@ export default function SetupScreen({ setup, onStart, onWatchExample, problem = 
           </p>
         </div>
         {broken.length > 0 && <div className="nx-fix" role="status"><p>{COPY.setup.fixFirst(broken)}</p>
-          <ul>{towns.flatMap((town, index) => issues[index].map((issue, n) => <li key={`${town.label}-${n}`}>{town.label} ? {issue}</li>))}</ul>
+          <ul>{towns.flatMap((town, index) => issues[index].map((issue, n) => <li key={`${town.label}-${n}`}>{town.label} · {issue}</li>))}</ul>
         </div>}
       </div>
       {governmentEditor != null && compare && towns[governmentEditor]?.government && (

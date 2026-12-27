@@ -212,7 +212,7 @@ export default function GovernmentEditor({ town, index, towns, years, onChange, 
       {close => (
         <>
           <nav className="nx-gov-bar" aria-label="Government editor">
-            <button type="button" data-initial-focus onClick={close}>? Setup</button>
+            <button type="button" data-initial-focus onClick={close}>‹ Setup</button>
             <span style={{ '--town-color': town.color }}>{town.label}</span>
             <button type="button" aria-pressed={pane === 'goal'} onClick={() => setPane('goal')}>Goal</button>
             <button type="button" aria-pressed={pane === 'library'} onClick={() => setPane('library')}>Saved</button>
@@ -261,7 +261,7 @@ export default function GovernmentEditor({ town, index, towns, years, onChange, 
                   }}>Copy type</button>
                 </div>
                 {government.provider && <label><input type="checkbox" checked={copyConnection} onChange={event => setCopyConnection(event.target.checked)} /> Use the same model and shared provider account in the other town</label>}
-                <button type="button" className="nx-gov-primary" disabled={!profile.objective.trim()} onClick={close}>Use for {town.label} ?</button>
+                <button type="button" className="nx-gov-primary" disabled={!profile.objective.trim()} onClick={close}>Use for {town.label} ›</button>
               </div>
             </>
           )}

@@ -197,7 +197,7 @@ export default function NextApp({ search = window.location.search, WebSocketImpl
     <div className={`nx nx-app${live && hallOpen ? ' has-hall' : ''}`}>
       <header className="nx-appbar">
         <div className="nx-brand">{COPY.app.brand}</div>
-        {screen === 'setup' && <a className="nx-abtn is-link nx-island-return" href="?start=town">? Island setup</a>}
+        {screen === 'setup' && <a className="nx-abtn is-link nx-island-return" href="?start=town">‹ Island setup</a>}
         {question && <h1 className="nx-question">{question}</h1>}
         <div className="nx-sp" />
         {screen === 'live' && !leaving && (

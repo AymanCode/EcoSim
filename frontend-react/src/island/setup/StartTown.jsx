@@ -396,7 +396,7 @@ export default function StartTown({ onStart, onClose, onCancel, onDone, status =
             <button type="button" className="st-go" disabled={!validSize} onClick={start}>
               {!validSize && pane !== 'Households' ? 'Choose a valid household count' : invalid && validSize ? 'Check seed' : `Start ${names}`}
             </button>
-            <a className="st-gov-link" href="?view=next&governments">Compare governments, including AI ?</a>
+            <a className="st-gov-link" href="?view=next&governments">Compare governments, including AI ›</a>
           </>
         )}
       </div>
