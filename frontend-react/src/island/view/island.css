@@ -118,6 +118,12 @@
 .island [data-loss] strong {
   color: var(--acc);
   font-weight: 650;
+  white-space: nowrap;
+}
+.island [data-loss] strong svg {
+  width: 0.85em;
+  height: 0.85em;
+  vertical-align: -0.06em;
 }
 .island [data-loss] span span {
   white-space: nowrap;
