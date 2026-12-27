@@ -153,6 +153,7 @@ class HouseholdAgent(AgentMixin):
     last_transfer_income: float = 0.0
     last_dividend_income: float = 0.0
     last_other_income: float = 0.0
+    last_week_payout: float = 0.0  # What its business, bank or clinic paid it last week; counts as pay at this week's shop
     last_consumption_spending: float = 0.0
     last_tick_cash_start: float = 0.0  # Cash at start of tick for change calculation
     last_tick_deposit_start: float = 0.0  # Bank deposit at the same moment, so wellbeing measures liquid wealth
@@ -374,6 +375,7 @@ class HouseholdAgent(AgentMixin):
         Side Effects:
             - Resets ``ledger_cash_start`` to current ``cash_balance``
             - Zeros all ``last_tick_ledger`` categories
+            - Keeps last week's dividends in ``last_week_payout`` for this week's shop
             - Clears wage/transfer/dividend income tracking fields
             - Resets ``education_active_this_tick`` flag
 
@@ -399,6 +401,7 @@ class HouseholdAgent(AgentMixin):
         }
         self.last_wage_income = 0.0
         self.last_transfer_income = 0.0
+        self.last_week_payout = self.last_dividend_income
         self.last_dividend_income = 0.0
         self.last_other_income = 0.0
         self.last_business_money = 0.0
@@ -1446,6 +1449,7 @@ class HouseholdAgent(AgentMixin):
             "quality_lavishness": self.quality_lavishness,
             "frugality": self.frugality,
             "usual_spending": self.usual_spending,
+            "last_week_payout": self.last_week_payout,
             "shop_employer_id": self.shop_employer_id,
             "weeks_in_job": self.weeks_in_job,
             "hard_times": self.hard_times,

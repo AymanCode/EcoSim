@@ -8,6 +8,9 @@ its configured range:
 - patience (``frugality``): how slowly it spends money it does not need.
 - comfort (``quality_lavishness``): services against food (``comfort_shares``).
 
+A payout from a business, a bank or a clinic counts as pay a week later: the
+household puts part of it away, more if it is patient, and shops with the rest.
+
 Worry raises the cushion people want while many are out of work, and more while
 that is getting worse. Half of each household's worry is about its own job
 instead: out of work or just hired is the most worried, a year in the job the
@@ -82,6 +85,20 @@ def cushion_gap(weeks: np.ndarray, target: np.ndarray) -> np.ndarray:
     return np.clip((target - weeks) / target, 0.0, 1.0)
 
 
+def held_back_share(weeks: np.ndarray, target: np.ndarray, caution: np.ndarray, cfg: Any) -> np.ndarray:
+    """Share of its pay a household holds back: nothing with a full cushion, most with an empty one."""
+    return _between(cfg.cushion_fill_range, caution) * cushion_gap(weeks, target)
+
+
+def payout_as_pay(payout: np.ndarray, savings: np.ndarray, patience: np.ndarray, cfg: Any) -> np.ndarray:
+    """The part of last week's payout that counts as pay. The rest is put away and stays in ``savings``.
+
+    ``savings`` already holds the whole payout. Bills may have used some of it,
+    so no more than ``savings`` counts.
+    """
+    return np.minimum(payout, savings) * (1.0 - _between(cfg.payout_saved_range, patience))
+
+
 def cushion_budgets(
     *,
     income: np.ndarray,
@@ -110,7 +127,7 @@ def cushion_budgets(
     target = cushion_target(caution, worry, cfg)
     weeks = savings / np.maximum(essentials, 1e-6)
 
-    hold_back = _between(cfg.cushion_fill_range, caution) * cushion_gap(weeks, target)
+    hold_back = held_back_share(weeks, target, caution, cfg)
     slow, fast = cfg.cushion_excess_spend_range
     excess = np.maximum(0.0, weeks - target) * essentials
     excess_spend = excess * (fast - (fast - slow) * patience) * (1.0 - cfg.worry_excess_hold * worry)
