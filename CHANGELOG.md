@@ -4,6 +4,11 @@ Notable changes and decisions for EcoSim, newest first. The project does not use
 
 ## Unreleased
 
+### 2026-12-26 - The town behind New town
+
+The pictures behind **New town** showed a town full of shops. They now show the town as it opens: the public co-ops, the
+clinic, the town hall, homes and open land. They come from the app's own 3D view and one command makes them again.
+
 ### 2026-12-26 - A rule chosen at the end of a year
 
 The simulator is a few weeks ahead of the screen, so a year can be finished while you still see week 49. A rule chosen
