@@ -1,7 +1,9 @@
 """Read-only weekly measurements and bounded public government reports."""
 
+import json
 from math import fsum, isfinite
 from numbers import Real
+from operator import itemgetter
 from statistics import median
 
 from governance.policy import _LEVERS, _PROFILE_FIELDS, _lever_value, _public_text, _work_counts, legal_options
@@ -153,8 +155,10 @@ _GROUPS = ("renters", "unemployed", "workers", "landlords", "private_grocers")
 
 
 def _number(value):
+    if type(value) is int or type(value) is float:
+        return value if isfinite(value) else None
     if isinstance(value, Real) and not isinstance(value, bool) and isfinite(value):
-        return value if type(value) in (int, float) else float(value)
+        return float(value)
     return None
 
 
@@ -178,39 +182,40 @@ def _median(values):
     return median(known) if known else None
 
 
-def _food_row(household, food_households):
-    row = food_households.get(getattr(household, "household_id", None), {})
+def _household_row(h, food_households, population_basis):
+    # Normalize each measurement once. One household may be both working and
+    # renting, so the same row can enter several independently reduced groups.
+    food = food_households.get(h.household_id, {})
+    minimum = _number(food.get("minimum_units", getattr(h, "min_food_per_tick", None)))
+    consumed = _number(food.get("consumed_units", getattr(h, "food_consumed_this_tick", None)))
+    arrears = _number(getattr(h, "rent_arrears", None))
+    working = h.has_work
     return {
-        "minimum_units": _number(row.get("minimum_units", getattr(household, "min_food_per_tick", None))),
-        "consumed_units": _number(row.get("consumed_units", getattr(household, "food_consumed_this_tick", None))),
-        **{key: _number(row.get(key)) for key in (
-            "checkout_cash", "checkout_credit", "requested_units", "filled_units",
-            "unfilled_affordable_orders_units",
-        )},
+        "short_of_food": int(consumed < minimum) if consumed is not None and minimum is not None else None,
+        "minimum_units": minimum,
+        "consumed_units": consumed,
+        "checkout_cash": _number(food.get("checkout_cash")),
+        "checkout_credit": _number(food.get("checkout_credit")),
+        "requested_units": _number(food.get("requested_units")),
+        "filled_units": _number(food.get("filled_units")),
+        "unfilled_affordable_orders_units": _number(food.get("unfilled_affordable_orders_units")),
+        "rent_in_arrears": int(arrears > 0) if arrears is not None else None,
+        "rent_arrears": arrears,
+        "working": int(working),
+        "unemployed": int((population_basis or h.can_work) and not working),
+        "homeless": int(h.renting_from_firm_id is None) if hasattr(h, "renting_from_firm_id") else None,
     }
 
 
-def _household_group(members, food_rows, population_basis):
-    rows = [food_rows[id(h)] for h in members]
-    arrears = [_number(getattr(h, "rent_arrears", None)) for h in members]
-    return {
-        "members": len(members),
-        "short_of_food": _sum_known(
-            int(row["consumed_units"] < row["minimum_units"])
-            if row["consumed_units"] is not None and row["minimum_units"] is not None else None
-            for row in rows
-        ),
-        **{key: _sum_known(row[key] for row in rows)
-           for key in ("minimum_units", "consumed_units", "checkout_cash", "checkout_credit",
-                       "requested_units", "filled_units", "unfilled_affordable_orders_units")},
-        "rent_in_arrears": _sum_known(int(amount > 0) if amount is not None else None for amount in arrears),
-        "rent_arrears": _sum_known(arrears),
-        "working": sum(h.has_work for h in members),
-        "unemployed": sum((population_basis or h.can_work) and not h.has_work for h in members),
-        "homeless": _sum_known(
-            int(h.renting_from_firm_id is None) if hasattr(h, "renting_from_firm_id") else None for h in members
-        ),
-    }
+def _household_group(members, measurements):
+    rows = [measurements[id(h)] for h in members]
+    group = {"members": len(members)}
+    for key in _GROUP:
+        if key == "members":
+            continue
+        values = list(map(itemgetter(key), rows))
+        group[key] = None if None in values else fsum(values)
+    return group
 
 
 def observe_week(economy, week: int) -> dict:
@@ -224,8 +229,8 @@ def observe_week(economy, week: int) -> dict:
     if type(reason) is str:
         food["public_shortfall_reason"] = _SHORTFALL.get(reason)
     food_households = getattr(economy, "government_food_households", None) or {}
-    food_rows = {id(h): _food_row(h, food_households) for h in residents}
-    household_totals = _household_group(residents, food_rows, basis_all)
+    measurements = {id(h): _household_row(h, food_households, basis_all) for h in residents}
+    household_totals = _household_group(residents, measurements)
     for key in ("short_of_food", "minimum_units", "consumed_units"):
         if food[key] is None:
             food[key] = household_totals[key]
@@ -248,7 +253,7 @@ def observe_week(economy, week: int) -> dict:
         "workers": [h for h in residents if h.has_work],
         "landlords": [h for h in residents if getattr(h, "household_id", None) in landlords] if known_owners else None,
     }
-    groups = {key: _household_group(group, food_rows, basis_all) if group is not None else None
+    groups = {key: _household_group(group, measurements) if group is not None else None
               for key, group in group_members.items()}
     if groups["landlords"] is not None:
         groups["landlords"].update(
@@ -480,7 +485,7 @@ def build_report(economy, week: int, profile: dict, policy: dict, observations: 
     options = legal_options(economy, public_policy, profile)
     period["treasury"]["additional_weekly_room_estimate"] = options["budget"]["additional_weekly_room_estimate"]
     period["read_as"]["treasury"]["additional_weekly_room_estimate"] = "forecast dollars of next-week room"
-    return {
+    result = {
         **period,
         "week": week,
         "government": {key: list(value) if isinstance(value, list) else value
@@ -489,3 +494,10 @@ def build_report(economy, week: int, profile: dict, policy: dict, observations: 
         **options,
         "previous_reviews": _recent_reviews(previous, week),
     }
+    # Leave 8 KiB of the 64 KiB provider envelope for the system instruction,
+    # request wrapper and a retry correction. Preserve complete reports in
+    # Town Hall, trimming only the oldest summaries sent to the next review.
+    history = result["previous_reviews"]
+    while history and len(json.dumps(result, ensure_ascii=False, separators=(",", ":")).encode()) > 56 * 1024:
+        history.pop(0)
+    return result

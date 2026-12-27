@@ -223,7 +223,10 @@ def _budget(economy, staged, gdp):
     people = len(economy.households)
     stimulus_ticks = getattr(economy, "post_warmup_stimulus_ticks", 0)
     duration = max(1, getattr(economy, "post_warmup_stimulus_duration", 0))
-    stimulus = min(free, 40.0 * people * stimulus_ticks / duration)
+    # The reset phase starts the six payments only on the first trading
+    # week. At the preceding boundary the countdown is still zero.
+    opening = getattr(economy, "in_warmup", False) and economy.current_tick >= economy.warmup_ticks
+    stimulus = min(free, 40.0 * people * (1.0 if opening else stimulus_ticks / duration))
     remaining = free - stimulus
     subsidy = max(0.0, min(0.05 * max(gdp, 1.0), 0.02 * remaining, remaining) - holds.get("G", 0.0))
 

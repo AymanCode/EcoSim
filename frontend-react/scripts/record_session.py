@@ -30,6 +30,7 @@ sys.path.insert(0, str(ROOT))
 from starlette.testclient import TestClient  # noqa: E402
 
 from backend import server  # noqa: E402
+from governance.protocol import contains_private_fields  # noqa: E402
 
 
 class _Stalled(Exception):
@@ -38,6 +39,8 @@ class _Stalled(Exception):
 
 def record(*, setup: Dict[str, Any], ticks_to_run: Optional[int], actions: List[Dict[str, Any]], out_path: Path,
            deadline_seconds: float = 120.0, quiet_seconds: float = 30.0) -> Dict[str, Any]:
+    if contains_private_fields([setup, actions]):
+        raise ValueError("A recording cannot contain a hosted government or credentials.")
     pending = sorted(actions, key=lambda a: int(a["atTick"]))
     client = TestClient(server.app)
     stats = {"frames": 0, "bytesTotal": 0, "bytesMax": 0, "lastTick": 0, "errors": 0}
@@ -177,7 +180,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         "num_households": args.households, "num_firms": args.firms, "seed": args.seed,
         "horizon_ticks": args.ticks, "tracked_households": args.tracked,
         "initial_policy": json.loads(args.initial_policy), "enable_llm_government": False,
-        "frame_profile": args.frame_profile,
+        "frame_profile": args.frame_profile, "payment_sequence": "income_first",
     }
     if args.experiment:
         setup.update({"experiment_id": args.experiment, "arm_label": args.arm or "Town A", "arm_count": args.arms,

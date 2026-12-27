@@ -188,3 +188,22 @@ def test_observation_reads_real_completed_income_first_week():
     assert observed["treasury"]["available_now"] == economy._payment_free_treasury_cash()
     assert observed["treasury"]["revenue"] == economy.government.last_tick_revenue
     assert json.dumps(observed, allow_nan=False)
+
+def test_maximum_multibyte_profile_and_reviews_fit_a_request_without_losing_the_goal(town):
+    symbol = chr(0x1F345)
+    policy = opening(town)
+    profile = validate_profile({
+        "objective": symbol * 1200, "beliefs": symbol * 800, "priorities": [symbol * 80] * 6,
+    }, policy)
+    observed = observe_week(town, 93)
+    period = summarize_period([observed])
+    history = [{
+        "week": week, "status": "held", "applied": {},
+        "decision": {"reason": symbol * 600, "expected": symbol * 400, "risk": symbol * 400},
+        "report": {**period, "to_week": week},
+        "followup": {**period, "from_week": week + 1, "to_week": week + 13},
+    } for week in range(15, 93, 13)]
+    result = build_report(town, 93, profile, policy, [observed], history)
+    assert result["government"] == profile
+    assert result["previous_reviews"][-1]["week"] == 80
+    assert len(json.dumps(result, ensure_ascii=False, separators=(",", ":")).encode()) <= 56 * 1024

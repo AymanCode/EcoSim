@@ -1,6 +1,6 @@
-﻿"""Hosted decisions against actual government setters and an isolated Food boundary."""
+"""Hosted decisions against the government setters and phase-ordered budgets."""
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict
 import json
 import random
 from types import SimpleNamespace
@@ -15,23 +15,11 @@ from policy_schema import PROMPT_POLICY_LEVERS
 import starter_shops
 
 
-@dataclass(slots=True)
-class FoodBoundaryGovernment(GovernmentAgent):
-    food_price_ceiling: float | None = None
-    public_grocer: dict | None = None
-
-    def set_lever(self, key, value):
-        if key in {"food_price_ceiling", "public_grocer"}:
-            setattr(self, key, value.copy() if isinstance(value, dict) else value)
-        else:
-            GovernmentAgent.set_lever(self, key, value)
-
-
 @pytest.fixture
 def town(monkeypatch):
     config = clone_config()
     config.payment_sequence = "income_first"
-    government = FoodBoundaryGovernment(cash_balance=100_000, social_spending="none")
+    government = GovernmentAgent(cash_balance=100_000, social_spending="none")
     government.supports_food_credit = government.supports_land_tax = True
     economy = SimpleNamespace(
         config=config, payment_sequence="income_first", government=government,
@@ -44,7 +32,7 @@ def town(monkeypatch):
     def forecast(world, program):
         return getattr(world, "covered_payroll", 0.0)
 
-    monkeypatch.setattr(starter_shops, "forecast_ordinary_public_payroll", forecast, raising=False)
+    monkeypatch.setattr(starter_shops, "forecast_ordinary_public_payroll", forecast)
     with use_config(config):
         yield economy
 
@@ -343,7 +331,7 @@ def test_commit_failure_restores_wages_and_all_bailout_fields(town, monkeypatch)
 def test_staged_setter_failure_cannot_leak_mutated_supported_fields(town, monkeypatch):
     government = town.government
     before = asdict(government)
-    normal_setter = FoodBoundaryGovernment.set_lever
+    normal_setter = GovernmentAgent.set_lever
 
     def fail_staged_budget(staged, key, value):
         normal_setter(staged, key, value)
@@ -351,8 +339,15 @@ def test_staged_setter_failure_cannot_leak_mutated_supported_fields(town, monkey
             staged.bailout_cycle_sector_spend["Food"] = 1
             raise RuntimeError("PRIVATE_ERROR")
 
-    monkeypatch.setattr(FoodBoundaryGovernment, "set_lever", fail_staged_budget)
+    monkeypatch.setattr(GovernmentAgent, "set_lever", fail_staged_budget)
     with pytest.raises(ValueError, match="^bailout_budget$"):
         parse(town, {"minimum_wage_policy": "high", "bailout_policy": "sector",
                      "bailout_target": "food", "bailout_budget": 5000})
     assert asdict(government) == before
+
+def test_forecast_on_the_last_custom_warmup_week_includes_the_pending_opening_transfer(town):
+    town.in_warmup = True
+    town.warmup_ticks = town.current_tick = 15
+    assert town.post_warmup_stimulus_ticks == 0
+    budget = legal_options(town, opening_policy(town), profile(town))["budget"]
+    assert budget["components"]["stimulus"] == 40 * len(town.households)
