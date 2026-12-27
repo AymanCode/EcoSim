@@ -2,10 +2,10 @@ import { expect, test } from '@playwright/test'
 import { RUN_SCREEN_FONTS, runScreenFonts } from './fonts.js'
 
 // The layout checks measure the Run screen with its own fonts, so a slow
-// Google Fonts download must not let them start early: with every font
-// request held back, every face of both families is loaded on return.
-test('runScreenFonts waits for slow Google Fonts', async ({ page }) => {
-  await page.route(/fonts\.(googleapis|gstatic)\.com/, async route => {
+// font download must not let them start early: with every font request held
+// back, every face of both families is loaded on return.
+test('runScreenFonts waits for slow fonts', async ({ page }) => {
+  await page.route(/\.woff2(\?|$)/, async route => {
     await new Promise(resolve => setTimeout(resolve, 1500))
     await route.continue()
   })
