@@ -183,10 +183,20 @@ for (const mode of ['3d', '2d']) for (const [width, height] of [[1366, 768], [12
           await expect.poll(now).not.toBe(was)
         }
       }
-      const words = 'Setup is over. Town Food Co-op went from 227 to 106 staff.'
+      const words = 'Setup is over. Town Food Co-op: 227 to 106 staff, weeks 8 to 12'
       await at(12)
       await expect(loss).toHaveAccessibleName(words)
       if (SHOTS) await page.screenshot({ path: `${SHOTS}/headline-${size}-setup-over.png` })
+      // The longest name and four digits fit too, and stay clear of the town's name.
+      expect(await loss.evaluate((n) => {
+        const said = n.innerHTML
+        n.innerHTML = said.replace('Food', 'Healthcare').replace('227', '1,000')
+        const box = n.getBoundingClientRect(), name = document.querySelector('#h1').getBoundingClientRect()
+        const wrong = [n.scrollWidth > n.clientWidth + 1 && 'cut', n.scrollHeight > n.clientHeight + 1 && 'too tall',
+          box.top < name.bottom && box.left < name.right && 'over the name'].filter(Boolean)
+        n.innerHTML = said
+        return wrong
+      })).toEqual([])
       await loss.click()
       await expect(card.locator('[data-v="staff"]')).toHaveAttribute('aria-selected', 'true')
       await expect(card.locator('.cut b')).toHaveText('106')

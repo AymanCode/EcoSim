@@ -101,15 +101,43 @@
   display: block;
   height: 54px;
 }
+/* The count has the whole width beside the person. The link and the week share the line under it. */
 .island .came .team span {
-  grid-column: 2;
+  display: contents;
 }
-.island .came .team:not(:has(canvas)) span {
-  grid-column: 1 / 3;
+.island .came .team canvas {
+  grid-row: 1 / 3;
 }
 .island .came strong {
-  display: block;
+  grid-column: 2 / -1;
   font: 600 17px/1.1 var(--f);
+}
+.island .came .team:not(:has(canvas)) strong {
+  grid-column: 1 / -1;
+}
+.island .came .team:not(:has(canvas)) u {
+  grid-column: 1 / 3;
+}
+/* A recording counts its people elsewhere, so only the link stands beside them. */
+.island .came .team:not(:has(strong)) :is(u, time) {
+  grid-row: 1 / 3;
+}
+/* A crew needs the width for itself: its week beside it, the count and the link below. */
+.island .came .crowd {
+  padding-bottom: 9px;
+}
+.island .came .crowd canvas {
+  grid-area: 1 / 1 / 2 / 3;
+}
+.island .came .crowd strong {
+  grid-area: 2 / 1 / 3 / 3;
+}
+.island .came .crowd:has(strong) u {
+  grid-area: 2 / 3;
+  text-align: right;
+}
+.island .came .crowd:not(:has(strong)) u {
+  grid-area: 2 / 1 / 3 / 3;
 }
 .island .came strong b {
   margin-right: 1px;
@@ -118,12 +146,12 @@
   font-variant-numeric: tabular-nums;
 }
 .island .came u {
-  display: block;
+  grid-column: 2;
   margin-top: 3px;
   font-weight: 650;
   color: var(--acc);
   text-underline-offset: 3px;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 .island .came time,
 .island .sums time {
@@ -133,6 +161,10 @@
   font-variant-numeric: tabular-nums;
 }
 .island .came .team time {
+  grid-column: 3;
+}
+.island .came .crowd time {
+  grid-row: 1;
   align-self: end;
   padding-bottom: 5px;
 }

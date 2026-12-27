@@ -224,7 +224,7 @@ it('puts a large loss of staff beside the people who want a job, and gives the f
   expect(loss()).toHaveAttribute('hidden')
   expect(report()).toHaveFocus()
   at(13)
-  expect(loss()).toHaveTextContent('Setup is over. Town Food Co-op went from 925 to 438 staff.')
+  expect(loss()).toHaveAccessibleName('Setup is over. Town Food Co-op: 925 to 438 staff, weeks 8 to 12')
   // A town that does not say how long setup took gets the usual words.
   const { setupWeeks } = towns.get('halden')
   for (const [weeks, words] of [[null, /^925 to 438 staff/], [setupWeeks, /^Setup is over/]]) {

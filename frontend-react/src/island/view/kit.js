@@ -264,10 +264,11 @@ export const leadingLoss = (id) =>
   grow(id) === 1 && folkOf(id).length === T(id).hh.length ? headlineLoss(T(id), clock.t) : null
 const lossWords = ({ firm, before, after, from, to, setup }) => {
   const [was, is] = [before, after].map((n) => n.toLocaleString('en-US')),
-    digits = (was + is).length
+    digits = (was + is).length,
+    weeks = `<span>weeks ${from} to ${to}</span>`
   return setup
-    ? `<span>Setup is over. ${esc(firm.n)} went from <strong>${was}</strong> to <strong>${is}</strong> staff.</span>`
-    : `<b class="${digits > 7 ? 'longest' : digits > 4 ? 'long' : ''}">${was} ${TO} ${is}</b> <span>staff at ${esc(firm.n)}, <span>weeks ${from} to ${to}</span></span>`
+    ? `<span>Setup is over. ${esc(firm.n)}: <strong>${was} ${TO} ${is}</strong> staff, ${weeks}</span>`
+    : `<b class="${digits > 7 ? 'longest' : digits > 4 ? 'long' : ''}">${was} ${TO} ${is}</b> <span>staff at ${esc(firm.n)}, ${weeks}</span>`
 }
 // The page says which loss leads, if any. The button itself stays, so focus stays with it.
 const beside = () => $('.town-summary') ?? $('#more')

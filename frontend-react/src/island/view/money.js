@@ -17,7 +17,8 @@ const KINDS = {
   bank: ['Loans and interest', 'Loan repayments', 'loans and interest', 'loan repayments'],
   other: ['Everything else', 'Everything else', 'something else', 'something else'],
 }
-// Ten columns and two savings readings, each rounded to a dollar, can be this far apart and still agree.
+// Ten columns and two savings readings, each rounded to a dollar, can be this far apart and still agree. The largest
+// line takes those few dollars, so the lines on the card add up to the change on the card.
 const ROUNDING = 6
 
 // The weeks between reading k and the one before it.
@@ -43,11 +44,15 @@ export function moneyAt(town, h, k) {
   const lines = []
   let sum = 0
   for (const kind of Object.keys(KINDS)) {
-    const amount = kind === 'other' ? change - sum : flows[kind][h.i]
-    if (kind === 'other' ? Math.abs(amount) <= ROUNDING : !amount) continue
+    const amount = kind === 'other' ? 0 : flows[kind][h.i]
+    if (!amount) continue
     sum += amount
     lines.push({ kind, amount })
   }
+  const rest = change - sum
+  const largest = lines.reduce((most, line) => (Math.abs(line.amount) > Math.abs(most?.amount ?? 0) ? line : most), null)
+  if (Math.abs(rest) > ROUNDING) lines.push({ kind: 'other', amount: rest })
+  else if (Math.abs(largest?.amount ?? 0) > Math.abs(rest)) largest.amount += rest
   const paidBy = flows.firm[h.i]
   const share = paidBy ? lines.find((line) => line.kind === 'share') : null
   const firm = share && town.firms.find((f) => f.id === paidBy)

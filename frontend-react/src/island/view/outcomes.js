@@ -142,10 +142,10 @@ const sums = (rows) =>
     ? `<div class="sums">${rows.map(([amount, what, date]) => `<p><b>${dollars(Math.round(amount))}</b><span>${what}</span><time>${date}</time></p>`).join('')}</div>`
     : ''
 
+// Who is there in the week read. It is not the number ever hired: people can leave.
 function headline({ on, before, closed }, n) {
   if (!n) return on && !before && !closed ? 'No one hired yet' : 'No one works there now'
-  const verb = n === 1 ? 'works' : 'work'
-  return `<b>${n.toLocaleString('en-US')}</b> ${people(n)} ${on && !before ? 'hired' : `${on ? '' : 'still '}${verb} there`}`
+  return `<b>${n.toLocaleString('en-US')}</b> ${people(n)} ${on ? '' : 'still '}${n === 1 ? 'works' : 'work'} there`
 }
 
 function hiringHtml(id, facts) {
@@ -159,16 +159,17 @@ function hiringHtml(id, facts) {
   }
   const n = Math.round((staff?.count ?? 0) * grow(id))
   const one = n === 1 && facts.people.length === 1
-  const link = one ? esc(facts.people[0].name) : crew && knownFirm(town, crew, stepOf(clock.t)) ? 'See the crew’s staff' : ''
+  const link = one ? esc(facts.people[0].name) : crew && knownFirm(town, crew, stepOf(clock.t)) ? 'See the staff' : ''
   const drawn = Math.min(TEAM, facts.people.length)
   const inside =
     (drawn ? `<canvas style="width:${drawn * 30 + 14}px" aria-hidden="true"></canvas>` : '') +
     `<span>${told || !staff ? '' : `<strong>${headline(facts, n)}</strong>`}${link ? `<u>${link}</u>` : ''}</span>` +
     (staff ? `<time>${when(staff.t)}</time>` : '')
+  const team = drawn > 1 ? 'team crowd' : 'team'
   const top = link
-    ? `<button type="button" class="team" data-back="hiring" data-open="${one ? 'person' : 'staff'}">${inside}</button>`
+    ? `<button type="button" class="${team}" data-back="hiring" data-open="${one ? 'person' : 'staff'}">${inside}</button>`
     : staff && !told
-      ? `<div class="team">${inside}</div>`
+      ? `<div class="${team}">${inside}</div>`
       : ''
   return top + sums([
     ...transfers.map(({ t, amount }) => [amount, 'moved to the crew', when(t)]),
