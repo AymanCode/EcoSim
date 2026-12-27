@@ -36,7 +36,7 @@ Two paired towns (seeds 42 and 43, 1,000 households, 520 weeks):
 
 Shops grow sooner, so far fewer people are out of work in years 2 to 5. After year 5 a few more are. The two towns disagree on years 6 to 10: unemployment rose in one and fell slightly in the other, and so did the share of the least skilled out of work. Services cost more and more of the money ends up with the ten richest households. Two seeds are few.
 
-Holding food prices has a cost. Food shops sell out more often and sell about 6% less food. Over the ten years 5.5 of 1,000 people were short of food, against 4.6 with every other rule here and prices that move each week. Compared with before, one town is better and the other worse. I also tried letting a shop that sells out raise its price after 4 weeks. That left 6.6 short, so I kept the 13 weeks.
+Holding food prices has a cost. With every other rule here and prices that move each week, private shops sold 3,779 units of food a week in years 9 to 10 and 4.6 of 1,000 people were short over the ten years. With held prices they sell out more often, sell 3,429, and 5.5 are short. Compared with before, one town is better on hunger and the other worse. I also tried letting a shop that sells out raise its price after 4 weeks. That left 6.6 short, so I kept the 13 weeks.
 
 In an earlier version of this change, five of the 17 Services shops opened later closed in their 53rd week, the first in which an owner may, with five staff and customers turned away every week. The bank had said no every time and the owner's own pay took most of what the shop made. With the savings rule alone, four of 19 did. With held food prices too, one of 14 does. Unemployment in years 9 to 10 went from 23% to 21% to 18%. These are small counts.
 
