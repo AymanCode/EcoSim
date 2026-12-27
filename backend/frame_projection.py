@@ -37,7 +37,7 @@ def build_firm_list(economy: Any) -> List[Dict[str, Any]]:
             "staff": len(getattr(firm, "employees", []) or []),
             "price": float(getattr(firm, "price", 0.0) or 0.0),
             "lastRevenue": float(getattr(firm, "last_revenue", 0.0) or 0.0),
-            "lastProfit": float(getattr(firm, "last_profit", 0.0) or 0.0),
+            "lastProfit": float(getattr(firm, "net_profit", 0.0) or 0.0),
             "state": firm_state(firm),
             "isBaseline": bool(getattr(firm, "is_baseline", False)),
         })

@@ -74,6 +74,7 @@ class PaymentBook:
     def settle_income(self, frozen_wages):
         """Reserve employer-funded gross in two passes, then post one population tax."""
         from founders import manager_pay_limit
+        from owner_character import MANAGER_WAGES
         economy = self.economy
         state = economy.payment_state
         due_by_firm = defaultdict(dict)
@@ -131,13 +132,16 @@ class PaymentBook:
                 arrears_by_worker[hid] += old[hid] - paid
             firm_payment_totals[fid] = current_total + old_total
             self.funded_wages_by_firm[fid] = current_total + old_total
+            firm.hired_manager_pay = 0.0
             if firm.ceo_household_id is not None and firm.employees and available > MONEY_EPS:
                 import numpy as np
                 median = float(np.median([firm.actual_wages.get(hid, firm.wage_offer) for hid in firm.employees]))
-                funded = min(available, 3.0 * median, manager_pay_limit(economy, firm, median))
+                funded = min(available, MANAGER_WAGES * median, manager_pay_limit(economy, firm, median))
                 if funded > MONEY_EPS:
                     firm_payment_totals[fid] += funded
                     funded_ceo[fid] = (firm.ceo_household_id, funded)
+                    if firm.has_hired_manager:
+                        firm.hired_manager_pay = funded
         # A firm's exit transferred gross to a protected hold in the previous tick.
         for hid, gross in state["recovery_holds"].items():
             payments[hid] += gross

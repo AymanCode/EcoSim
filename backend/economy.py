@@ -71,6 +71,7 @@ from owner_trade_lessons import learn_from_last_week
 from founders import (
     TRADES, bank_money, fund_opening, keep_savings, owners_closing, plan_opening, put_savings_in_shop, take_out_savings,
 )
+from second_shops import bring_experience, pick_manager, plan_second_shop
 from household_cushion import comfort_shares, cushion_budgets, cushion_gap, cushion_target, hard_times_worry, own_job_worry, trait_position, worry_level
 from firm_research import PROJECT_MODELS, RESEARCH_CATEGORIES, ResearchState, sample_entry_quality
 from owned_bank import close_bank_week
@@ -3890,6 +3891,7 @@ class Economy:
 
         # Phase 13: Potentially create new firms
         self._maybe_create_new_firms()
+        self._maybe_open_second_shop()
 
         # Phase 14: Legacy automatic government policy chooser.
         # When the LLM government is enabled, policy choices must come only
@@ -6266,6 +6268,10 @@ class Economy:
         competition_floor = baseline_count + queued_count + min_private * 2
         self.target_total_firms = max(demand_target, competition_floor)
 
+    def _usual_firm_count(self) -> int:
+        """Firms held against ``target_total_firms``. A second shop comes on top, so it takes no newcomer's place."""
+        return sum(not firm.second_shop for firm in self.firms)
+
     def _activate_queued_firms(self) -> None:
         """
         Activate queued firms gradually after warm-up (staggered entry).
@@ -6276,19 +6282,20 @@ class Economy:
         if not self.queued_firms:
             return
 
-        if len(self.firms) >= self.target_total_firms * 1.2:
+        if self._usual_firm_count() >= self.target_total_firms * 1.2:
             return
 
         max_new_firms = CONFIG.firms.max_new_firms_per_tick
         firms_to_activate = min(max_new_firms, len(self.queued_firms))
 
-        allowed = max(0, int(self.target_total_firms * 1.2) - len(self.firms))
+        allowed = max(0, int(self.target_total_firms * 1.2) - self._usual_firm_count())
         firms_to_activate = min(firms_to_activate, allowed)
 
         for _ in range(firms_to_activate):
             firm = self.queued_firms.pop(0)
             firm.stabilization_disabled = not self.enable_firm_stabilizers
             self.firms.append(firm)
+            self._note_shop_change(firm)
             self.firm_lookup[firm.firm_id] = firm
             self.last_tick_sales_units[firm.firm_id] = 0.0
             self.last_tick_revenue[firm.firm_id] = 0.0
@@ -6958,6 +6965,7 @@ class Economy:
                         household.wage = 0.0
 
                 firms_to_remove.append(firm)
+                self._note_shop_change(firm)
                 if not broke:
                     closed_by_owner += 1
                     self._append_regime_event(
@@ -7098,6 +7106,94 @@ class Economy:
             if existing is None:
                 del self.firm_lookup[firm.firm_id]
 
+    def _money_to_spare(self, household: HouseholdAgent, wanted: float = 0.0) -> float:
+        """Money a household can get at this week beyond next week's known needs, or beyond ``wanted`` if that is more."""
+        due = getattr(self.payment_book, "household_due_index", {}).get(household.household_id, 0.0)
+        if isinstance(due, list):
+            due = sum(float(row[2]) for row in due)
+        food = self.payment_state.get("prior_essential_food_cost", {}).get(household.household_id, 0.0)
+        reserve = max(0.0, food) + max(0.0, household.monthly_rent) + max(0.0, due)
+        money = money_in_reach(household)
+        if everyday_banking() and self.bank is not None:
+            # A bank short of cash cannot pay out the whole deposit.
+            money = min(money, household.cash_balance + max(0.0, self.bank.cash_reserves))
+        return money - max(reserve, wanted)
+
+    def _note_shop_change(self, firm: FirmAgent) -> None:
+        """Remember the week each owner opened or lost a shop (``second_shops``)."""
+        for owner_id in firm.owners:
+            owner = self.household_lookup.get(owner_id)
+            if owner is not None:
+                owner.shop_changed_tick = self.current_tick
+
+    def _next_private_shop_id(self) -> int:
+        """A number for a new private shop that no firm has. With bank startup loans, one that no firm ever had."""
+        numbers = [firm.firm_id for firm in (*self.firms, *self.queued_firms)]
+        firm_id = max(numbers, default=0) + 1
+        return max(firm_id, self._next_private_firm_id) if self._bank_startup_enabled() else firm_id
+
+    def _maybe_open_second_shop(self) -> None:
+        """Let one person who already has a business open another shop, on top of ``target_total_firms``."""
+        if self.in_warmup or not self._founders_have_reasons():
+            return
+        opening = plan_second_shop(self)
+        if opening is None:
+            return
+        firm_id, owner_id = self._next_private_shop_id(), opening.founder.household_id
+        manager_id = pick_manager(self, owner_id, opening.trade)
+        if manager_id is None:
+            return
+        median_quality = np.median([f.quality_level for f in self.firms if f.good_category == opening.trade] or [5.0])
+        shop = self._build_new_firm(firm_id, opening.trade, float(median_quality), manager_id, cash_balance=0.0)
+        if not fund_opening(self, shop, opening, term=0):
+            return
+        shop.owners, shop.second_shop = [owner_id], True
+        bring_experience(self, shop, owner_id)
+        if CONFIG.firms.quality_research_model in PROJECT_MODELS and opening.trade.lower() in RESEARCH_CATEGORIES:
+            shop.research_state = ResearchState(CONFIG.random_seed, f"entry:{firm_id}:{self.current_tick}")
+        self._next_private_firm_id = firm_id + 1
+        self._add_new_firm(shop)
+
+    def _build_new_firm(
+        self, firm_id: int, category: str, quality: float, manager_id: Optional[int], **funding: float,
+    ) -> FirmAgent:
+        """A Food or Services shop on its first day, before anyone works there. ``funding`` is its cash and loans."""
+        services = category == "Services"
+        personality = ("aggressive", "conservative", "moderate")[firm_id % 3]
+        firm = FirmAgent(
+            firm_id=firm_id,
+            good_name=f"{category}Product{firm_id}",
+            inventory_units=0.0 if services else 100.0,
+            good_category=category,
+            quality_level=quality,
+            wage_offer=35.0,
+            price=8.0,
+            expected_sales_units=50.0,
+            production_capacity_units=float(FIRST_SERVICES_PLACES) if services else 500.0,
+            productivity_per_worker=10.0,
+            units_per_worker=CONFIG.firms.services_units_per_worker_range[1] if services else 18.0,
+            personality=personality,
+            ceo_household_id=manager_id,
+            # Fix 21: seed new firms with initial capital stock
+            capital_stock=float(CONFIG.firms.initial_firm_capital),
+            capital_depreciation_rate=CONFIG.firms.capital_depreciation_rate,
+            capital_cost_per_unit=CONFIG.firms.capital_cost_per_unit,
+            **funding,
+        )
+        firm.set_personality(personality)
+        return firm
+
+    def _add_new_firm(self, firm: FirmAgent) -> None:
+        """Let a funded shop open its doors."""
+        self.firms.append(firm)
+        self._note_shop_change(firm)
+        self.last_tick_sales_units[firm.firm_id] = 0.0
+        self.last_tick_revenue[firm.firm_id] = 0.0
+        self.last_tick_sell_through_rate[firm.firm_id] = 0.5
+        self.last_tick_unmet_demand_by_firm[firm.firm_id] = 0.0
+        self.last_tick_prices[firm.good_name] = firm.price
+        self.firm_lookup[firm.firm_id] = firm
+
     def _maybe_create_new_firms(self) -> None:
         """Create new firms when the economy has room, using a 3-tier funding model.
 
@@ -7131,7 +7227,7 @@ class Economy:
         if self.in_warmup:
             return
 
-        if len(self.firms) + len(self.queued_firms) >= self.target_total_firms:
+        if self._usual_firm_count() + len(self.queued_firms) >= self.target_total_firms:
             return
 
         # Only the legacy tiers read total household cash (gate and seed sizes).
@@ -7142,11 +7238,7 @@ class Economy:
 
         # ── choose sector ────────────────────────────────────────────
 
-        existing_ids = [f.firm_id for f in self.firms]
-        existing_ids.extend(f.firm_id for f in self.queued_firms)
-        new_firm_id = max(existing_ids, default=0) + 1
-        if self._bank_startup_enabled():
-            new_firm_id = max(new_firm_id, self._next_private_firm_id)
+        new_firm_id = self._next_private_shop_id()
 
         # Deterministic RNG for all stochastic choices in firm creation
         tier_rng = random.Random(CONFIG.random_seed + new_firm_id * 7919)
@@ -7188,10 +7280,7 @@ class Economy:
                 food_prob = food_score / total_score
                 chosen_category = "Food" if tier_rng.random() < food_prob else "Services"
 
-        # ── personality & quality ────────────────────────────────────
-
-        personality_index = new_firm_id % 3
-        personality = ("aggressive", "conservative", "moderate")[personality_index]
+        # ── quality ──────────────────────────────────────────────────
 
         category_qualities = [f.quality_level for f in self.firms if f.good_category == chosen_category]
         median_quality = np.median(category_qualities) if category_qualities else 5.0
@@ -7199,9 +7288,6 @@ class Economy:
         ceo_id = None
         if self.current_tick > self.warmup_ticks and self.households:
             ceo_id = tier_rng.choice([h.household_id for h in self.households])
-
-        max_rental_units = 0
-        property_tax_rate = 0.0
 
         # ── select funding tier ──────────────────────────────────────
 
@@ -7240,21 +7326,7 @@ class Economy:
             # an authorized Treasury seed remains an actual funded liability.
             requested = (30_000.0 if tier_roll < govt_threshold else
                          20_000.0 if tier_roll < bank_threshold else 5_000.0)
-            prior_food = self.payment_state.get("prior_essential_food_cost", {})
-            due_index = getattr(self.payment_book, "household_due_index", {})
-            eligible = []
-            for household in self.households:
-                debt_due = due_index.get(household.household_id, 0.0)
-                if isinstance(debt_due, list):
-                    debt_due = sum(float(row[2]) for row in debt_due)
-                reserve = (max(0.0, prior_food.get(household.household_id, 0.0))
-                           + max(0.0, household.monthly_rent)
-                           + max(0.0, debt_due))
-                money = money_in_reach(household)
-                if everyday_banking() and self.bank is not None:
-                    # A bank short of cash cannot pay out the whole deposit.
-                    money = min(money, household.cash_balance + max(0.0, self.bank.cash_reserves))
-                eligible.append((household, money - reserve))
+            eligible = [(household, self._money_to_spare(household)) for household in self.households]
             if self._founders_have_reasons():
                 sizes = {}
                 for trade in TRADES:
@@ -7356,46 +7428,16 @@ class Economy:
 
         # ── create the firm ──────────────────────────────────────────
 
-        if chosen_category == "Services":
-            initial_inventory_units = 0.0
-            initial_production_capacity_units = float(FIRST_SERVICES_PLACES)
-            initial_units_per_worker = CONFIG.firms.services_units_per_worker_range[1]
-        else:
-            initial_inventory_units = 0.0 if chosen_category in {"Housing", "Healthcare"} else 100.0
-            initial_production_capacity_units = (
-                float(max_rental_units) if chosen_category == "Housing" else 500.0
-            )
-            initial_units_per_worker = 18.0
-
-        new_firm = FirmAgent(
-            firm_id=new_firm_id,
-            good_name=f"{chosen_category}Product{new_firm_id}",
+        new_firm = self._build_new_firm(
+            new_firm_id, chosen_category, min(10.0, max(1.0, median_quality + tier_rng.uniform(-1.0, 1.0))), ceo_id,
             cash_balance=seed_cash,
-            inventory_units=initial_inventory_units,
-            good_category=chosen_category,
-            quality_level=min(10.0, max(1.0, median_quality + tier_rng.uniform(-1.0, 1.0))),
-            wage_offer=35.0,
-            price=150.0 if chosen_category == "Housing" else 8.0,
-            expected_sales_units=50.0 if chosen_category != "Housing" else float(max_rental_units),
-            production_capacity_units=initial_production_capacity_units,
-            productivity_per_worker=10.0,
-            units_per_worker=initial_units_per_worker,
-            personality=personality,
             government_loan_principal=govt_loan_principal,
             government_loan_remaining=govt_loan_remaining,
             loan_payment_per_tick=govt_loan_payment,
             bank_loan_principal=bank_loan_principal,
             bank_loan_remaining=bank_loan_remaining,
             bank_loan_payment_per_tick=bank_loan_payment,
-            ceo_household_id=ceo_id,
-            max_rental_units=max_rental_units,
-            property_tax_rate=property_tax_rate,
-            # Fix 21: seed new firms with initial capital stock
-            capital_stock=float(CONFIG.firms.initial_firm_capital),
-            capital_depreciation_rate=CONFIG.firms.capital_depreciation_rate,
-            capital_cost_per_unit=CONFIG.firms.capital_cost_per_unit,
         )
-        new_firm.set_personality(personality)
         if opening is not None:
             if not fund_opening(self, new_firm, opening, seed_term_ticks):
                 return
@@ -7431,15 +7473,7 @@ class Economy:
             if CONFIG.firms.quality_research_model in PROJECT_MODELS:
                 new_firm.research_state = ResearchState(CONFIG.random_seed, identity)
 
-        self.firms.append(new_firm)
-
-        self.last_tick_sales_units[new_firm_id] = 0.0
-        self.last_tick_revenue[new_firm_id] = 0.0
-        self.last_tick_sell_through_rate[new_firm_id] = 0.5
-        self.last_tick_unmet_demand_by_firm[new_firm_id] = 0.0
-        self.last_tick_prices[new_firm.good_name] = new_firm.price
-
-        self.firm_lookup[new_firm_id] = new_firm
+        self._add_new_firm(new_firm)
 
     # -------------------------------------------------------------------------
     # Section: Loan programs and capital financing

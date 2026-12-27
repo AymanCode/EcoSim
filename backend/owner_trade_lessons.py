@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from statistics import median
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from owner_character import between, caution_now, price_for_goal
 
@@ -51,17 +51,24 @@ def learn_from_last_week(economy: Any, cfg: Any) -> None:
         return
     trades: Dict[str, Trade] = {}
     owned = [firm for firm in economy.firms if firm.owner is not None]
+    owners = {firm.firm_id: set(firm.owners) for firm in owned}
     for firm in owned:
         trades.setdefault(firm.good_category, {})[firm.firm_id] = (firm.price, firm.quality_level, len(firm.employees))
     for firm in owned:
         feel_setback(firm, cfg)
         if firm.trade_memory is None:
             firm.trade_memory = TradeMemory(settled_price=firm.price)
-        memory, trade = firm.trade_memory, trades[firm.good_category]
+        memory, trade = firm.trade_memory, _without_own(firm.firm_id, trades[firm.good_category], owners)
         week = (weekly_takings(firm), float(firm.last_units_sold), float(sold_out(firm)))
         memory.weeks = (memory.weeks + [week])[-USUAL_WEEKS:]
         judge_price(firm, memory, trade, week, cfg)
         look_around(firm, memory, trade, cfg)
+
+
+def _without_own(firm_id: int, trade: Trade, owners: Dict[int, Set[int]]) -> Trade:
+    """The trade without the other shops of this shop's owners: they are no rivals."""
+    return {shop: seen for shop, seen in trade.items()
+            if shop == firm_id or owners[shop].isdisjoint(owners[firm_id])}
 
 
 def feel_setback(firm: Any, cfg: Any) -> None:

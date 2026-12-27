@@ -4,6 +4,46 @@ Notable changes and decisions for EcoSim, newest first. The project does not use
 
 ## Unreleased
 
+### 2026-12-27: Owners open another shop
+
+Before, anyone who owned a business could never open a second one, however much money they had and however long the queues were. The town also stayed at its limit of 30 businesses, so a shop opened only when another closed: 6 and 8 openings after year 5 in two test towns. Now an owner with $10,000 they do not need opens another shop with their own money when at least half the shops of a trade are full, none of their own there can grow, and the new one should leave them an ordinary wage. Someone who already runs a shop hires a manager, and the new shop has to earn that pay as well. Nobody opens another shop in a trade where theirs already sell a quarter of everything (`another_shop_share_limit`). It comes on top of the usual number of businesses. This holds on `income_first` and has no on/off switch.
+
+Two paired towns (seeds 42 and 43, 1,000 households, 520 weeks), average of both:
+
+| | Before | After |
+|---|---|---|
+| Unemployment, years 3-5 | 29% | 21% |
+| Unemployment, years 6-8 | 18% | 17% |
+| Unemployment, years 9-10 | 18% | 23% |
+| Least skilled fifth out of work, years 3-5 | 82% | 65% |
+| Least skilled fifth out of work, years 9-10 | 67% | 72% |
+| People short of food, years 3-5, of 1,000 | 5.1 | 2.3 |
+| People short of food, years 9-10 | 1.6 | 3.1 |
+| Median savings, years 3-5 | $136 | $142 |
+| Median savings, years 9-10 | $107 | $101 |
+| Average weekly wage, years 3-5 | $55 | $52 |
+| Average weekly wage, years 9-10 | $52 | $50 |
+| Price of food, years 3-5 | $4.31 | $4.03 |
+| Price of food, years 9-10 | $4.25 | $4.13 |
+| Price of Services, years 3-5 | $19.80 | $16.90 |
+| Food sold a week by private shops, years 3-5 | 3,342 | 3,550 |
+| Food sold a week by private shops, years 9-10 | 3,429 | 3,393 |
+| Services sold a week by private shops, years 3-5 | 1,708 | 2,016 |
+| Private Food shops, years 9-10 | 13 | 23 |
+| Money held by the ten richest, years 9-10 | 80% | 77% |
+
+The gain comes early. In years 3 to 5 both towns have fewer people out of work and short of food, mostly because of Services shops opened in the second and third year. It does not last. In years 9 to 10 both towns have more people out of work than before, 17% to 21% in one and 20% to 25% in the other.
+
+Who loses: wages are 3% to 6% lower throughout, and late in the run more of the least skilled are out of work. In 15 of 20 cases I could follow, the owner's first shop in the trade sold less in the half year after the new one had been open for six months, so part of the new trade is only moved. Of 49 extra shops with a year behind them, 17 closed around their first birthday, the first time an owner may, and four in ten were gone within two years.
+
+I tried other versions. When the owner could run every shop alone and for free, Food shops went from 13 to 29 and unemployment in years 9 to 10 to 24%, so now the new shop has to pay for a manager. When a hired manager's pay also counted against taking on staff, shops stayed at one worker and unemployment in years 9 to 10 went to 26%, so now it only counts for the owner. Small corrections after that moved years 9 to 10 between 20% and 23%, so I would not read much into the last two years.
+
+The late slump comes from the treasury, which holds over $3 million by then. With the existing `surplus_distribution` setting on, unemployment in years 9 to 10 is 0.4% before this change and 1.7% after. Fewer people are then short of food in both towns, 4.2 of 1,000 before and 1.6 after, and food costs $4.57 instead of $5.20.
+
+It makes no monopoly within ten years. The biggest food owner sells 21% of the food in year 10 in one town and 12% in the other, against 14% and 13% before, and more people own a food shop than before. The limit of a quarter never applied in these two runs. It is there for longer ones.
+
+This does not reach the largest piles of money. The two or three owners of the apartment building hold most of what households own, and a $10,000 shop now and then changes little about that. Two seeds are few. See [Firms](docs/SIMULATION.md#firms).
+
 ### 2026-12-26 - The line under a town's name follows the week
 
 The line under the name of your town said "changed since" from your first rule change on, also after you went back to a

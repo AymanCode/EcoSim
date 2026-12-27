@@ -2917,7 +2917,7 @@ class SimulationManager:
                         continue
 
                     revenue = getattr(firm, "last_revenue", 0.0)
-                    profit = getattr(firm, "last_profit", 0.0)
+                    profit = getattr(firm, "net_profit", 0.0)
                     # Firm histories and the selection are kept in both profiles; lean frames skip only the rows.
                     if sample_history and fid in self.firm_histories:
                         history = self.firm_histories[fid]
