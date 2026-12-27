@@ -47,11 +47,13 @@ import {
   giant,
   grab,
   headline,
+  leadingLoss,
   householdValue,
   hp,
   labels,
   openFrom,
   lensSay,
+  noShops,
   low,
   mHi,
   mLo,
@@ -2924,7 +2926,7 @@ export function bootIsle(onReady) {
       const shop = giant(id, k)
       const sector = shop?.k === 'Food' ? 'food' : 'services'
       const percent = shop ? Math.round(shop.sh[k] * 100) + '%' : ''
-      const label = shop ? `Top in ${sector}` : 'No shops yet'
+      const label = shop ? `Top in ${sector}` : noShops(id, k)
       node.firstElementChild.textContent = percent
       node.lastElementChild.textContent = label
       const detail = shop ? `Top shop takes ${percent} of ${sector} sales` : label
@@ -2958,6 +2960,7 @@ export function bootIsle(onReady) {
                       ? per(id, count(id, t, 'w'))
                       : '$' + topS(id, t)
     },
+    loss: () => (route.v === 'place' && q === 'all' ? leadingLoss(route.a) : null),
     say(t) {
       const v = route.v,
         k = stepOf(t)
@@ -2982,7 +2985,7 @@ export function bootIsle(onReady) {
                 id,
                 t,
                 ((g) =>
-                  g ? `<b>$${Math.round(g.sh[k] * 100)}</b>of every $100 ${spent(g)} goes to ${g.n}` : 'No shops yet')(
+                  g ? `<b>$${Math.round(g.sh[k] * 100)}</b>of every $100 ${spent(g)} goes to ${esc(g.n)}` : noShops(id, k))(
                   giant(id, k),
                 ),
               )
