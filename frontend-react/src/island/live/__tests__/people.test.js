@@ -1,7 +1,7 @@
 import { Buffer } from 'node:buffer'
 import { describe, expect, it } from 'vitest'
 import { decodePeople } from '../people.js'
-import { pack, peopleOf } from './madeUp.js'
+import { flowsOf, pack, peopleOf } from './madeUp.js'
 
 describe('decodePeople', () => {
   it('reads every column in little-endian order', () => {
@@ -32,5 +32,31 @@ describe('decodePeople', () => {
     const message = peopleOf(8, 3)
     spoil(message)
     expect(() => decodePeople(message, 3)).toThrow(error)
+  })
+
+  it('reads where the money came from, with its sign and size', () => {
+    const message = { ...peopleOf(8, 2), flows: flowsOf(5, 2, i => (i ? { bank: -2147483648 } : { share: 2147483647, shop: -1, firm: 4000000000 })) }
+    const { flows } = decodePeople(message, 2)
+    expect(flows).toMatchObject({ from: 5, to: 8 })
+    expect([...flows.share]).toEqual([2147483647, 0])
+    expect([...flows.shop]).toEqual([-1, 0])
+    expect([...flows.bank]).toEqual([0, -2147483648])
+    expect([...flows.firm]).toEqual([4000000000, 0])
+  })
+
+  it('knows a server that sends no flows from one that sends zeros', () => {
+    expect(decodePeople(peopleOf(8, 2), 2).flows).toBeNull()
+    expect([...decodePeople({ ...peopleOf(8, 2), flows: flowsOf(5, 2) }, 2).flows.paid]).toEqual([0, 0])
+  })
+
+  it.each([
+    ['a missing kind of money', f => { delete f.columns.pool }, /column "flows.pool" is missing/],
+    ['a short one', f => { f.columns.rent = pack(new Int32Array(1)) }, /column "flows.rent" has 4 bytes, expected 8/],
+    ['no first week', f => { delete f.from }, /flows start in no usable week/],
+    ['a first week after the last', f => { f.from = 9 }, /flows start in no usable week: 9/],
+  ])('refuses flows with %s', (_, spoil, error) => {
+    const message = { ...peopleOf(8, 2), flows: flowsOf(5, 2) }
+    spoil(message.flows)
+    expect(() => decodePeople(message, 2)).toThrow(error)
   })
 })

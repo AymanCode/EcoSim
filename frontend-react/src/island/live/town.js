@@ -24,6 +24,8 @@ const HALL = ['inc', 'sup', 'hired', 'laid', 'out', 'no', 'seen', 'bad', 'debt']
 const STATE = { struggling: 's', growing: 'g' }
 const FIRM_ROWS = ['st', 'cash', 'rv', 'pr', 'pf']
 const SHORT = 90
+// Room for where everyone's money came from: 57 readings of 10,000 households, more than ten years of 1,000.
+const FLOWS_ROOM = 24 * 2 ** 20
 
 const round = (value, places = 0) => {
   if (typeof value !== 'number' || !Number.isFinite(value)) return null
@@ -47,7 +49,7 @@ function shorten(text) {
 
 // `people` is SETUP_COMPLETE's, and may come later through ingest(). `createLandPlan` and `form` (the outline of
 // the island) are optional: without them the town has no sites.
-export function createLiveTown({ id, name, rule = '', setup, people, form = 'home', createLandPlan }) {
+export function createLiveTown({ id, name, rule = '', setup, people, form = 'home', createLandPlan, flowsRoom = FLOWS_ROOM }) {
   const horizon = setup.horizon_ticks
   const town = {
     id, name, rule, form,
@@ -66,6 +68,8 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
     firms: [], ev: [], loan: [], shock: [], ai: [],
     hh: [],
     folk: { ids: [], ages: [] },
+    // Reading -> what people.js read of everyone's money. `dropped` is the newest reading let go to save room.
+    flows: { by: new Map(), dropped: -1 },
     sites: {},
   }
   town.pt.push([1, { ...town.pol }])
@@ -83,6 +87,7 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
   let written = -1 // the newest reading in the arrays; town.k follows once its land is ready
   let last = null // the people figures of the newest reading, not rounded
   let lastDecision = null
+  let flowBytes = 0
 
   // Shops far apart in the server's numbering can get the same name; the later one is told apart by a number.
   function firmName(firm) {
@@ -306,6 +311,21 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
     }
   }
 
+  // The oldest go first when the room is full, so a long run cannot fill the browser.
+  function keepFlows(k, flows) {
+    if (!flows) return
+    const { by } = town.flows
+    const sizeOf = one => Object.values(one).reduce((sum, column) => sum + (column.byteLength ?? 0), 0)
+    by.set(k, flows)
+    flowBytes += sizeOf(flows)
+    for (const [old, one] of by) {
+      if (flowBytes <= flowsRoom || old === k) break
+      flowBytes -= sizeOf(one)
+      by.delete(old)
+      town.flows.dropped = old
+    }
+  }
+
   function addReading({ tick, rows, jobless }, people) {
     const k = stepOfTick(tick)
     if (k !== written + 1) throw new Error(`Week ${tick} is reading ${k}, expected ${written + 1}`)
@@ -320,6 +340,7 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
       }
     }
     addShops(k, rows)
+    keepFlows(k, people.flows)
     const now = addPeople(k, people, jobless)
     const before = last ?? now
     const from = k === 0 ? 1 : tickOfStep(k - 1)

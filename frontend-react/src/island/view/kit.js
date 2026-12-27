@@ -304,7 +304,9 @@ function returnTo(z, source) {
   return () => {
     const crew = $('.crew', sheet)
     if (crew && crewLeft != null) crew.scrollLeft = crewLeft
-    const target = z.h ? crew?.men?.get(z.h)
+    const mark = source?.dataset.back
+    const target = mark ? $(`[data-back="${mark}"]`, sheet)
+      : z.h ? crew?.men?.get(z.h)
       : z.staff ? buttons()[row] : $('.shead .employer', sheet)
     let node = target
     for (const y of scroll) {
