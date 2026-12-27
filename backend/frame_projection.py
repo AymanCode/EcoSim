@@ -89,7 +89,7 @@ def build_curated_metrics(*, economy: Any, econ_metrics: Dict[str, Any], tick: i
     households = list(getattr(economy, "households", []) or [])
     firms = list(getattr(economy, "firms", []) or [])
     can_work = [h for h in households if getattr(h, "can_work", True)]
-    unemployed = [h for h in can_work if getattr(h, "employer_id", None) is None]
+    unemployed = [h for h in can_work if getattr(h, "employer_id", None) is None and getattr(h, "runs_firm_id", None) is None]
     wages = [float(h.wage) for h in households if getattr(h, "employer_id", None) is not None]
     food_spend = [float(getattr(h, "last_food_spend", 0.0) or 0.0) for h in households]
     states = [firm_state(f) for f in firms]

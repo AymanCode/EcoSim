@@ -282,6 +282,7 @@ export function eventSentence(event, names = {}) {
       return firm ? `${who} started work at ${firm}.` : `${who} found a job.`
     case 'laid_off':
       if (event.text === 'unpaid') return `${who} left ${firm ?? 'their job'} after weeks without full pay.`
+      if (event.text === 'runs_own_shop') return `${who} left ${firm ?? 'their job'} to run their own shop.`
       return firm ? `${who} lost their job at ${firm}.` : `${who} lost their job.`
     case 'care_denied':
       return `${who} could not afford a doctor.`
@@ -345,11 +346,16 @@ function distinctCount(events) {
   return new Set(events.map(who)).size
 }
 
-// Families out of a job: some lost it, some walked out because they were not paid.
+const LEFT_BECAUSE = {
+  unpaid: 'left their jobs after weeks without full pay',
+  runs_own_shop: 'left their jobs to run their own shop',
+}
+
+// Families out of a job: some lost it, some walked out because they were not paid, some run a shop of their own now.
 function leftOrLost(events) {
-  const quit = events.filter(event => event.text === 'unpaid').length
-  if (!quit) return FAMILIES.laid_off
-  return quit === events.length ? 'left their jobs after weeks without full pay' : 'left or lost their jobs'
+  const reasons = new Set(events.map(event => LEFT_BECAUSE[event.text]))
+  if (reasons.size === 1) return LEFT_BECAUSE[events[0].text] ?? FAMILIES.laid_off
+  return reasons.has(undefined) ? 'left or lost their jobs' : 'left their jobs'
 }
 
 export function eventGroupSentence(events, names = {}) {

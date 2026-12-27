@@ -2522,7 +2522,7 @@ class SimulationManager:
             - health_pressure,
         )
 
-        if h.is_employed:
+        if h.has_work:
             expectation_mode = "EMPLOYED_ANCHOR"
         elif state == "MED_SCHOOL":
             expectation_mode = "TRAINING_TRACK"
@@ -2530,7 +2530,7 @@ class SimulationManager:
             expectation_mode = "UNEMPLOYED_DECAY"
 
         expectation_tags: List[str] = []
-        if h.is_employed:
+        if h.has_work:
             expectation_tags.append("current_wage_anchor")
         if h.unemployment_duration > 0:
             expectation_tags.append("unemployment_duration_pressure")
@@ -2546,7 +2546,7 @@ class SimulationManager:
         # Force JSON-safe primitives for frontend transport.
         return {
             "mode": str(expectation_mode),
-            "gapToCurrentWage": float(h.expected_wage - h.wage),
+            "gapToCurrentWage": float(h.expected_wage - h.weekly_earnings(0.0)),
             "wageExpectationAlpha": float(h.wage_expectation_alpha),
             "durationPressure": float(duration_pressure),
             "cashPressure": float(cash_pressure),
@@ -2817,7 +2817,7 @@ class SimulationManager:
                         # Infer State (explicitly separate unemployed vs medical training).
                         if medical_status == "student":
                             state = "MED_SCHOOL"
-                        elif h.employer_id:
+                        elif h.has_work:
                             state = "WORKING"
                         else:
                             state = "UNEMPLOYED"
@@ -2825,8 +2825,8 @@ class SimulationManager:
                         # Get Employer Name & Category
                         employer_name = "Unemployed"
                         employer_category = None
-                        if h.employer_id:
-                            employer = self.economy.firm_lookup.get(h.employer_id)
+                        if h.has_work:
+                            employer = self.economy.firm_lookup.get(h.workplace_id)
                             if employer:
                                 employer_name = employer.good_name
                                 employer_category = employer.good_category
@@ -2845,7 +2845,7 @@ class SimulationManager:
                         if sample_history:
                             if hid in self.subject_histories:
                                 self.subject_histories[hid]["cash"].append({"tick": self.tick, "value": h.cash_balance})
-                                self.subject_histories[hid]["wage"].append({"tick": self.tick, "value": h.wage})
+                                self.subject_histories[hid]["wage"].append({"tick": self.tick, "value": h.weekly_earnings(0.0)})
                                 self.subject_histories[hid]["happiness"].append({"tick": self.tick, "value": h.happiness * 100})
                                 self.subject_histories[hid]["health"].append({"tick": self.tick, "value": h.health * 100})
                                 self.subject_histories[hid]["netWorth"].append({"tick": self.tick, "value": personal_net_worth})
@@ -2861,10 +2861,10 @@ class SimulationManager:
                             "medicalStatus": medical_status,
                             "employer": employer_name,
                             "employerCategory": employer_category,
-                            "wage": h.wage,
+                            "wage": h.weekly_earnings(0.0),
                             "expectedWage": h.expected_wage,
                             "reservationWage": h.reservation_wage,
-                            "isEmployed": h.is_employed,
+                            "isEmployed": h.has_work,
                             "cash": h.cash_balance,
                             "savings": savings_held(h),
                             "netWorth": personal_net_worth,

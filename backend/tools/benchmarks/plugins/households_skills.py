@@ -13,7 +13,7 @@ def extra_metrics(economy):
     hh = economy.households
     key = id(economy)
     skills = np.fromiter((h.skills_level for h in hh), dtype=np.float64, count=len(hh))
-    emp = np.fromiter((h.employer_id is not None for h in hh), dtype=bool, count=len(hh))
+    emp = np.fromiter((getattr(h, "workplace_id", h.employer_id) is not None for h in hh), dtype=bool, count=len(hh))
     st = _state.get(key)
     if st is None or len(st["start"]) != len(hh):
         start = skills.copy()
@@ -32,6 +32,6 @@ def extra_metrics(economy):
         "below_floor": float(np.nansum(skills < floors - 1e-12)),
         "low_skill_employed_share": float(emp[low].mean()) if low.any() else 0.0,
         "low_skill_hires": float(hired[low].sum()),
-        "jobless_over_52w_share": float(np.mean([(h.employer_id is None) and h.unemployment_duration > 52 for h in hh])),
+        "jobless_over_52w_share": float(np.mean([(getattr(h, "workplace_id", h.employer_id) is None) and h.unemployment_duration > 52 for h in hh])),
     }
     return out

@@ -45,7 +45,7 @@ def main(spec_path, out_path):
     benefit = {}
     old_benefit = PaymentBook.settle_benefits
     def benefits(book):
-        eligible = [h.household_id for h in book.economy.households if h.employer_id is None]
+        eligible = [h.household_id for h in book.economy.households if getattr(h, "workplace_id", h.employer_id) is None]
         requested = len(eligible) * book.economy.government.get_unemployment_benefit_level()
         old_benefit(book)
         benefit.clear()
@@ -89,7 +89,7 @@ def main(spec_path, out_path):
         py_rng = random.getstate()
         np_rng = np.random.get_state()
         initial_rng = {"python": py_rng, "numpy": [np_rng[0], np_rng[1].tolist(), *np_rng[2:]]}
-        nonworking = {h.household_id for h in economy.households if h.employer_id is None}
+        nonworking = {h.household_id for h in economy.households if getattr(h, "workplace_id", h.employer_id) is None}
         ranked_cash = sorted((h.cash_balance + max(0.0, h.bank_deposit), h.household_id)
                              for h in economy.households)
         lowcash = {hid for _, hid in ranked_cash[:len(ranked_cash) // 4]}
@@ -189,7 +189,7 @@ def main(spec_path, out_path):
                         "household_cash": sum(h.cash_balance for h in economy.households),
                         "household_deposits": sum(h.bank_deposit for h in economy.households),
                         "work_capable": sum(bool(h.can_work) for h in economy.households),
-                        "employed": sum(h.employer_id is not None for h in economy.households),
+                        "employed": sum(getattr(h, "workplace_id", h.employer_id) is not None for h in economy.households),
                         "wage_total": sum(h.wage for h in economy.households if h.employer_id is not None),
                         "housing_met": sum(bool(h.met_housing_need) for h in economy.households),
                         "food_consumed": sum(h.food_consumed_this_tick for h in economy.households),
@@ -225,7 +225,7 @@ def main(spec_path, out_path):
                                 f"{name}_morale": float(np.mean([h.morale for h in subset])),
                                 f"{name}_liquid": float(np.mean([h.cash_balance + max(0, h.bank_deposit) for h in subset])),
                                 f"{name}_housing_met": sum(bool(h.met_housing_need) for h in subset) / len(subset),
-                                f"{name}_employed": sum(h.employer_id is not None for h in subset) / len(subset),
+                                f"{name}_employed": sum(getattr(h, "workplace_id", h.employer_id) is not None for h in subset) / len(subset),
                                 f"{name}_food": float(np.mean([h.food_consumed_this_tick for h in subset])),
                                 f"{name}_services": float(np.mean([h.services_consumed_this_tick for h in subset]))})
             rows.append(row)

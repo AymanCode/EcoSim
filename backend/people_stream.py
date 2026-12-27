@@ -29,8 +29,8 @@ NO_HOME, OWNS_HOME, BEHIND_ON_RENT = 1, 2, 4
 
 
 # Read together, one household at a time: a pass per field costs several times more in a big town.
-_FIELDS = ("employer_id", "can_work", "cash_balance", "bank_deposit", "wage", "rent_arrears", "monthly_rent",
-           "happiness", "health", "owns_housing", "renting_from_firm_id", "met_housing_need")
+_FIELDS = ("workplace_id", "can_work", "cash_balance", "bank_deposit", "wage", "manager_pay", "rent_arrears",
+           "monthly_rent", "happiness", "health", "owns_housing", "renting_from_firm_id", "met_housing_need")
 _read = attrgetter(*_FIELDS)
 
 
@@ -49,12 +49,12 @@ def people_columns(ids: Sequence[int], lookup: Mapping[int, Any]) -> Dict[str, n
     present = np.array([h is not None for h in found], dtype=bool)
     people = found if present.all() else [h for h in found if h is not None]
 
-    # numpy reads None as NaN, which marks no employer and no landlord.
+    # numpy reads None as NaN, which marks nowhere to work and no landlord.
     table = np.fromiter(chain.from_iterable(map(_read, people)), np.float64, len(people) * len(_FIELDS))
-    employer, can_work, cash, deposit, wage, arrears, rent, happiness, health, owns, landlord, housed = (
+    workplace, can_work, cash, deposit, wage, manager_pay, arrears, rent, happiness, health, owns, landlord, housed = (
         table.reshape(len(people), len(_FIELDS)).T
     )
-    employed = ~np.isnan(employer)
+    employed = ~np.isnan(workplace)
     # The same sum as household_banking.savings_held, for everyone at once.
     savings = liquid_wealth_array(cash, deposit) if everyday_banking() else cash
     owes = _whole(np.ceil(arrears - 0.01), "<u2")
@@ -65,9 +65,9 @@ def people_columns(ids: Sequence[int], lookup: Mapping[int, Any]) -> Dict[str, n
 
     columns = {
         "work": np.where(employed, WORKS, np.where(can_work != 0, LOOKING, UNABLE)).astype("u1"),
-        "firm": np.where(employed, employer, 0).astype("<u4"),
+        "firm": np.where(employed, workplace, 0).astype("<u4"),
         "savings": _whole(savings, "<u4"),
-        "pay": _whole(np.where(employed, wage, 0.0), "<u2"),
+        "pay": _whole(np.where(employed, wage + manager_pay, 0.0), "<u2"),
         "owes": owes,
         "rent": _whole(rent, "<u2"),
         "mood": _whole(happiness * 100.0, "u1", 100),

@@ -76,6 +76,7 @@ from household_cushion import comfort_shares, cushion_budgets, cushion_gap, cush
 from firm_research import PROJECT_MODELS, RESEARCH_CATEGORIES, ResearchState, sample_entry_quality
 from owned_bank import close_bank_week
 from payment_payroll import is_private_payroll_firm, leave_unpaid_jobs, nobody_applies
+from shopkeepers import leave_day_jobs, note_manager_pay, note_who_runs_a_shop, plan_own_work
 from payments import PaymentBook, MONEY_EPS, proportional
 from starter_shops import charge_at_least_cost, cover_pay, hire_within_means, note_food_sales, pay_the_going_wage, review_public_grocer
 from service_space_investment import SERVICE_INFRASTRUCTURE_TERM_TICKS, evaluate_recurring_overflow
@@ -618,7 +619,7 @@ class Economy:
         for name in restricted:
             restricted[name] = 0.0
         self._payment_sync_restrictions()
-        count = sum(h.employer_id is None for h in self.households)
+        count = sum(not h.has_work for h in self.households)
         restricted["B"] = min(self._payment_free_treasury_cash(), max(0.0, self.government.get_unemployment_benefit_level()) * count)
         self._payment_sync_restrictions()
         assistance = min(self._payment_free_treasury_cash(), max(0.0, tax_base) * 0.10)
@@ -725,7 +726,9 @@ class Economy:
                 "household_id": int(household.household_id),
                 "is_employed": bool(household.is_employed),
                 "employer_id": int(household.employer_id) if household.employer_id is not None else None,
+                "runs_firm_id": household.runs_firm_id,
                 "wage": float(household.wage),
+                "manager_pay": float(household.manager_pay),
                 "cash_balance": float(household.cash_balance),
                 "bank_deposit": float(household.bank_deposit),
                 "reservation_wage": float(household.reservation_wage),
@@ -1099,7 +1102,7 @@ class Economy:
                 household.skill_floor = float(household.skills_level)
         skills = np.fromiter((h.skills_level for h in households), dtype=np.float64, count=n)
         floors = np.fromiter((h.skill_floor for h in households), dtype=np.float64, count=n)
-        employed = np.fromiter((h.employer_id is not None for h in households), dtype=bool, count=n)
+        employed = np.fromiter((h.has_work for h in households), dtype=bool, count=n)
         if weekly_learning:
             learn = self._household_static_traits()["skill_growth_rates"]
             employed_next = skills + learn * (1.0 - skills)
@@ -1150,7 +1153,7 @@ class Economy:
         # flow to high-MPC households (poor); dividend income to low-MPC
         # (rich). This produces realistic aggregate saving rates and prevents
         # the panic-spiral the old confidence/panic_factor code created.
-        employment_status = np.array([h.is_employed for h in self.households], dtype=bool)
+        employment_status = np.array([h.has_work for h in self.households], dtype=bool)
         if not settled_income:
             wages = np.array([h.wage for h in self.households], dtype=np.float64)
         if self.payment_sequence != "legacy":
@@ -1320,7 +1323,9 @@ class Economy:
         entries = [pressure[h.household_id] for h in households]
         received = np.array([e["received_pre_shopping_income"] for e in entries], dtype=np.float64)
         reachable = np.array([e["estimated_discretionary_liquidity"] for e in entries], dtype=np.float64)
-        income = np.minimum(received, reachable)
+        # What running a shop paid last week came after that week's shop, so it is pay for this one.
+        manager_pay = np.array([h.manager_take_home for h in households], dtype=np.float64)
+        income = np.minimum(received + manager_pay, reachable)
 
         market_rent = self._median_posted_price("housing")
         rent = np.array([
@@ -1386,7 +1391,7 @@ class Economy:
         a cushion to go by (before the first shop, or with ``personal_cushion``
         off) it takes over $300 of them.
         """
-        if household.is_employed or household.skills_level >= 0.5 or not household.training_pays_off():
+        if household.has_work or household.skills_level >= 0.5 or not household.training_pays_off():
             return 0.0
         cost = CONFIG.households.training_cost
         savings = household_accessible_liquidity(household.cash_balance, household.bank_deposit)
@@ -1395,13 +1400,18 @@ class Economy:
             return 0.0
         return household.buy_lesson() if self._ensure_cash_for_payment(household, cost) else 0.0
 
+    def _trade_of(self, household: HouseholdAgent) -> Optional[str]:
+        """The trade someone works in, for an employer or in the shop they run. ``None`` out of work."""
+        workplace = self.firm_lookup.get(household.workplace_id)
+        return workplace.good_category if workplace is not None else None
+
     def _worry(self, town: float) -> Union[float, np.ndarray]:
         """The town's worry, or each household's own mix of it and the risk to its job (``own_job_worry``)."""
         cfg = CONFIG.households
         if not cfg.own_job_worry:
             return town
         weeks_in_job, layoff_weeks = self._job_news()
-        let_go = np.array([h.employer_id in layoff_weeks for h in self.households], dtype=bool)
+        let_go = np.array([h.workplace_id in layoff_weeks for h in self.households], dtype=bool)
         share = cfg.own_job_worry_share
         own = own_job_worry(weeks_in_job, let_go, cfg)
         if cfg.owners_count_as_working:
@@ -1424,7 +1434,7 @@ class Economy:
         workers: Dict[int, int] = defaultdict(int)
         lost: Dict[int, int] = defaultdict(int)
         for index, household in enumerate(self.households):
-            before, now = household.shop_employer_id, household.employer_id
+            before, now = household.shop_employer_id, household.workplace_id
             if before is not None:
                 workers[before] += 1
                 if now is None:
@@ -1459,10 +1469,10 @@ class Economy:
         if cfg.own_job_worry:
             weeks_in_job, self._layoff_weeks = self._job_news()
             for household, weeks in zip(self.households, weeks_in_job.tolist()):
-                household.shop_employer_id, household.weeks_in_job = household.employer_id, weeks
+                household.shop_employer_id, household.weeks_in_job = household.workplace_id, weeks
             if cfg.hard_times_memory and self._short_of_cushion is not None:
                 for household, short in zip(self.households, self._short_of_cushion.tolist()):
-                    hard = household.employer_id is None and short
+                    hard = not household.has_work and short
                     household.hard_times += (hard - household.hard_times) / cfg.hard_times_memory_weeks
         weight = cfg.usual_spending_weight
         for household in self.households:
@@ -2692,6 +2702,7 @@ class Economy:
         self._reset_household_tick_visibility()
         if not self.in_warmup:
             self._activate_queued_firms()
+        note_who_runs_a_shop(self)
         if self.government.supports_land_tax:
             # Firms learn this week's land tax before they plan. One that enters at the week's end pays from the next.
             for firm in self.firms:
@@ -2823,7 +2834,7 @@ class Economy:
             tick.category_expected_prices = self._median_category_prices(tick.category_market_snapshot)
         tick.total_households = len(self.households)
         tick.housing_inventory_overhang = tick.housing_private_inventory + housing_baseline_inventory
-        unemployed_count = sum(1 for h in self.households if not h.is_employed)
+        unemployed_count = sum(1 for h in self.households if not h.has_work)
         tick.unemployment_rate = (unemployed_count / tick.total_households) if tick.total_households > 0 else 0.0
         self._unemployment_history.append(tick.unemployment_rate)
         self.unemployment_short_ma = sum(self._unemployment_history) / len(self._unemployment_history)
@@ -3130,6 +3141,7 @@ class Economy:
             firm_wage_plans,
             market_anchor_wage=mean_posted_wage,
         )
+        plan_own_work(self, tick.household_labor_plans)
         self.last_household_labor_plans = {
             int(household_id): dict(plan)
             for household_id, plan in tick.household_labor_plans.items()
@@ -3169,9 +3181,10 @@ class Economy:
                 # The basket is reused, but who is short of savings and the cushion they want must be this week's answer.
                 budgets = self._household_consumption_budgets(tick.unemployment_rate, tick.gov_benefit, settled_income=True)
                 # A payout is for one week's shop, so whoever got one, or shopped with one last time, chooses again.
+                # So does whoever runs a shop: what it pays them changes every week.
                 plans = tick.household_consumption_plans
                 paid = [idx for idx, household in enumerate(self.households) if self._payout_budgets[idx] > 0.0
-                        or plans.get(household.household_id, {}).get("payout_budget", 0.0) > 0.0]
+                        or household.runs_firm_id is not None or plans.get(household.household_id, {}).get("payout_budget", 0.0) > 0.0]
                 if paid:
                     plans.update(self._batch_plan_consumption(*args, settled_income=True, budgets=budgets, indices=paid))
         if self._cushion_shopping(settled_income):
@@ -3210,6 +3223,7 @@ class Economy:
             household_labor_plans=household_labor_plans,
         )
         leave_unpaid_jobs(self, tick.firm_labor_outcomes, tick.household_labor_outcomes)
+        leave_day_jobs(self, household_labor_plans, tick.firm_labor_outcomes, tick.household_labor_outcomes)
         if payment_arm:
             from payment_behavior import diagnose_observed_offer
             for fid, outcome in tick.firm_labor_outcomes.items():
@@ -3283,6 +3297,8 @@ class Economy:
                 household.wage = hh_outcome["wage"]
                 deferred_private_history.append((household, anchor))
             else:
+                if new_employer_id is None and household.runs_firm_id is not None:
+                    hh_outcome = {**hh_outcome, "employer_category": self.firm_lookup[household.runs_firm_id].good_category}
                 household.apply_labor_outcome(
                     hh_outcome, market_wage_anchor=anchor, current_tick=self.current_tick,
                 )
@@ -3300,10 +3316,8 @@ class Economy:
                 count_hires(self.firms)
             self._record_failed_hiring_events(tick.firm_production_plans, firm_labor_outcomes)
         for household, anchor in deferred_private_history:
-            employer = self.firm_lookup.get(household.employer_id)
             household._apply_labor_history(
-                employer.good_category if employer is not None else None,
-                market_wage_anchor=anchor, current_tick=self.current_tick,
+                self._trade_of(household), market_wage_anchor=anchor, current_tick=self.current_tick,
             )
         if CONFIG.households.skills_dynamics:
             # After roster sync, so employment status is final for the week.
@@ -3724,6 +3738,7 @@ class Economy:
                 )
         if payment_arm:
             self.payment_book.release_late_income()
+            note_manager_pay(self)
 
         # Phase 11: Apply government fiscal results
         tick.total_wage_taxes = sum(tax_plan["wage_taxes"].values())
@@ -3908,6 +3923,7 @@ class Economy:
         note_food_sales(self, per_firm_sales)
         # Phase 12: Handle firm bankruptcies and exits
         tick.bankruptcies_this_tick = self._handle_firm_exits()
+        note_who_runs_a_shop(self)
         if self.last_tick_gov_exit_deficit_cover > 0.0:
             # Phase 11.7 ran before exits; count the treasury's exit-deficit
             # payments in this tick's spending and budget pressure.
@@ -3916,6 +3932,7 @@ class Economy:
         # Phase 13: Potentially create new firms
         self._maybe_create_new_firms()
         self._maybe_open_second_shop()
+        note_who_runs_a_shop(self)
 
         # Phase 14: Legacy automatic government policy chooser.
         # When the LLM government is enabled, policy choices must come only
@@ -3962,7 +3979,8 @@ class Economy:
 
         if payment_arm:
             self.payment_state["prior_settled_household_net"] = {
-                hid: float(row["net"]) for hid, row in self.payment_book.paid_income.items()
+                hid: float(row["net"]) + self.household_lookup[hid].manager_take_home
+                for hid, row in self.payment_book.paid_income.items()
             }
             food_names = {firm.good_name for firm in self.firms if firm.good_category == "Food"}
             self.payment_state["prior_essential_food_cost"] = {
@@ -4637,14 +4655,14 @@ class Economy:
                 plan["searching_for_job"] = False
                 continue
 
-            if self.force_unemployed_search and (not household.is_employed):
+            if self.force_unemployed_search and (not household.has_work):
                 if not bool(plan.get("searching_for_job", False)):
                     plan["searching_for_job"] = True
                     forced_search += 1
 
             if (
                 self.clamp_unemployed_reservation
-                and (not household.is_employed)
+                and (not household.has_work)
                 and household.unemployment_duration >= self.unemployed_reservation_clamp_ticks
                 and reservation_cap > 0.0
             ):
@@ -4868,7 +4886,7 @@ class Economy:
             reservation = float(plan.get("reservation_wage", household.reservation_wage))
             medical_only = bool(plan.get("medical_only", False))
 
-            if not household.is_employed:
+            if not household.has_work:
                 unemployed_total += 1
             if not household.can_work:
                 cannot_work += 1
@@ -4878,7 +4896,7 @@ class Economy:
                     medical_only_seekers += 1
                 if reservation > max_wage_offer + 1e-9:
                     wage_ineligible_seekers += 1
-            elif (not household.is_employed) and household.can_work:
+            elif (not household.has_work) and household.can_work:
                 unemployed_not_searching += 1
 
         return {
@@ -6366,8 +6384,8 @@ class Economy:
         households = self.households
         n = len(households)
 
-        employed = np.fromiter((h.employer_id is not None for h in households), dtype=np.bool_, count=n)
-        wages = np.fromiter((h.wage for h in households), dtype=np.float64, count=n)
+        employed = np.fromiter((h.has_work for h in households), dtype=np.bool_, count=n)
+        wages = np.fromiter((h.wage + h.manager_pay for h in households), dtype=np.float64, count=n)
         expected_wages = np.fromiter((h.expected_wage for h in households), dtype=np.float64, count=n)
 
         happiness = np.fromiter((h.happiness for h in households), dtype=np.float64, count=n)
@@ -7316,7 +7334,7 @@ class Economy:
         # ── select funding tier ──────────────────────────────────────
 
         demand_signal = self._sector_demand_signal(chosen_category)
-        unemployed_count = sum(1 for h in self.households if not h.is_employed)
+        unemployed_count = sum(1 for h in self.households if not h.has_work)
         unemployment_rate = unemployed_count / max(1, len(self.households))
         tier_roll = tier_rng.random()  # [0, 1)
 
@@ -9931,12 +9949,12 @@ class Economy:
             hid = hh.household_id
             # Employment stability bonus (unemployment_duration == 0 for 8+ ticks
             # is approximated by checking employed + low duration)
-            if hh.is_employed and hh.unemployment_duration == 0:
+            if hh.has_work and hh.unemployment_duration == 0:
                 # Only award every 8th tick to approximate "8+ consecutive ticks"
                 if self.current_tick % 8 == 0:
                     bank.update_household_credit_score(hid, +0.01)
             # Unemployment penalty
-            if not hh.is_employed and hh.unemployment_duration >= 4:
+            if not hh.has_work and hh.unemployment_duration >= 4:
                 bank.update_household_credit_score(hid, -0.01)
 
     def _issue_medical_loan(self, household: "HouseholdAgent", amount: float) -> bool:
@@ -10007,7 +10025,7 @@ class Economy:
         if not self.households:
             return
 
-        unemployed = sum(1 for h in self.households if not h.is_employed)
+        unemployed = sum(1 for h in self.households if not h.has_work)
         self.government.adjust_policies(num_unemployed=unemployed)
 
     def _update_statistics(self, per_firm_sales: Dict[int, Dict[str, float]]) -> None:
@@ -10160,22 +10178,26 @@ class Economy:
         if self.households:
             # One pass for the employment and work-ability counts.
             employed_households = []
+            only_run_a_shop = 0
             can_work_count = 0
             labor_force_unemployed_count = 0
             for h in self.households:
                 is_employed = h.is_employed
                 if is_employed:
                     employed_households.append(h)
+                elif h.has_work:
+                    only_run_a_shop += 1
                 if h.can_work:
                     can_work_count += 1
-                    if not is_employed:
+                    if not h.has_work:
                         labor_force_unemployed_count += 1
             household_count = len(self.households)
-            unemployed_count = household_count - len(employed_households)
+            employed_count = len(employed_households) + only_run_a_shop
+            unemployed_count = household_count - employed_count
             cannot_work_count = household_count - can_work_count
 
             metrics["total_households"] = household_count
-            metrics["employed_count"] = len(employed_households)
+            metrics["employed_count"] = employed_count
             metrics["unemployed_count"] = unemployed_count
             metrics["labor_force_size"] = float(can_work_count)
             metrics["cannot_work_count"] = float(cannot_work_count)

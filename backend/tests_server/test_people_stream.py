@@ -95,7 +95,7 @@ def _expected(ticks, every, horizon=None):
 
 
 def _person(**changes):
-    values = {"employer_id": None, "can_work": True, "cash_balance": 0.0, "bank_deposit": 0.0, "wage": 0.0,
+    values = {"workplace_id": None, "can_work": True, "cash_balance": 0.0, "bank_deposit": 0.0, "wage": 0.0, "manager_pay": 0.0,
               "rent_arrears": 0.0, "monthly_rent": 0.0, "happiness": 0.5, "health": 0.5, "owns_housing": False,
               "renting_from_firm_id": None, "met_housing_need": False}
     return SimpleNamespace(**{**values, **changes})
@@ -124,8 +124,8 @@ def test_columns_decode_to_the_households(town, sequence):
             assert row["savings"] == round(max(0.0, savings_held(h)))
         assert row["savings"] == round(max(0.0, subject["savings"]))
         assert row["work"] == (0 if subject["isEmployed"] else 1 if subject["canWork"] else 2)
-        assert row["firm"] == (h.employer_id or 0)
-        assert row["pay"] == (round(h.wage) if h.employer_id is not None else 0)
+        assert row["firm"] == (h.workplace_id or 0)
+        assert row["pay"] == round(h.weekly_earnings(0.0))
         assert row["owes"] == owes and row["rent"] == round(h.monthly_rent)
         assert row["mood"] == round(h.happiness * 100) and row["health"] == round(h.health * 100)
         assert row["home"] == (
@@ -142,7 +142,7 @@ def test_packing_edge_cases():
     people = {
         1: _person(rent_arrears=0.01, cash_balance=-5.0, wage=80.0),
         2: _person(rent_arrears=0.02, renting_from_firm_id=9, cash_balance=10.0, bank_deposit=20.4),
-        3: _person(employer_id=70_000, can_work=False, wage=70_000.0, monthly_rent=70_000.0, rent_arrears=70_000.0,
+        3: _person(workplace_id=70_000, can_work=False, wage=70_000.0, monthly_rent=70_000.0, rent_arrears=70_000.0,
                    cash_balance=1e12, happiness=1.2, health=-0.1, owns_housing=True),
         4: _person(can_work=False, met_housing_need=True, bank_deposit=-50.0, cash_balance=7.0),
         # A tenant: the simulator sets owns_housing for them too.

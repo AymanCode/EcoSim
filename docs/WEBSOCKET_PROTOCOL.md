@@ -131,7 +131,8 @@ All keys of the previous frame are unchanged (the `lean` profile omits the ones 
   - `shock`: magnitude (cash per household for `shock_demand`, productivity factor for `shock_supply`,
     health change for `shock_health`; `text` is the shock type).
   - `regime`: the event's metric, or its severity when it has none (`text` is the regime event type).
-  - `hired`, `laid_off`: wage; `care_denied`, `care_completed`: visit price.
+  - `hired`, `laid_off`: wage; `care_denied`, `care_completed`: visit price. The `text` of `laid_off` is `unpaid`
+    or `runs_own_shop` when the person chose to leave, else `null`.
 - `eventCounts`: this tick's totals over the whole economy (`hired`, `laidOff`, `careDenied`,
   `careCompleted`, `firmsOpened`, `firmsClosed`, `loanDefaults`, `policyChanges`, `shocks`, `regime`),
   plus `detailed` (events sent) and `dropped` (events over the cap).

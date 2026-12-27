@@ -15,11 +15,11 @@ from payment_behavior import (
 
 def scenario():
     households = [
-        SimpleNamespace(household_id=1, wage=100.0, is_employed=True,
+        SimpleNamespace(household_id=1, wage=100.0, is_employed=True, has_work=True,
                         cash_balance=80.0, bank_deposit=20.0,
                         renting_from_firm_id=2, monthly_rent=40.0,
                         last_wage_income=999.0),
-        SimpleNamespace(household_id=2, wage=100.0, is_employed=True,
+        SimpleNamespace(household_id=2, wage=100.0, is_employed=True, has_work=True,
                         cash_balance=80.0, bank_deposit=20.0,
                         renting_from_firm_id=None, monthly_rent=0.0,
                         last_wage_income=999.0),

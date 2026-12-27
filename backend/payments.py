@@ -46,7 +46,7 @@ class PaymentBook:
         self.clearing_cash = 0.0
         self.rent_receipts = defaultdict(float)
         self.rent_detail = defaultdict(lambda: {"current": 0.0, "arrears": 0.0, "relief": 0.0})
-        self.paid_income = defaultdict(lambda: {"gross": 0.0, "net": 0.0, "tax": 0.0, "benefit": 0.0, "ceo": 0.0})
+        self.paid_income = defaultdict(lambda: {"gross": 0.0, "net": 0.0, "tax": 0.0, "benefit": 0.0, "ceo": 0.0, "ceo_tax": 0.0})
         self.late_income = defaultdict(float)
         self.wage_taxes = {}
         self.benefits = {}
@@ -75,6 +75,7 @@ class PaymentBook:
         """Reserve employer-funded gross in two passes, then post one population tax."""
         from founders import manager_pay_limit
         from owner_character import MANAGER_WAGES
+        from shopkeepers import running_a_shop_is_work
         economy = self.economy
         state = economy.payment_state
         due_by_firm = defaultdict(dict)
@@ -145,12 +146,19 @@ class PaymentBook:
         # A firm's exit transferred gross to a protected hold in the previous tick.
         for hid, gross in state["recovery_holds"].items():
             payments[hid] += gross
-        snapshots = [{"household_id": hh.household_id, "wage_income": payments[hh.household_id]} for hh in economy.households]
+        # What a shop pays the person who runs it is taxed together with their wage.
+        manager_gross = defaultdict(float)
+        if running_a_shop_is_work(economy):
+            for hid, funded in funded_ceo.values():
+                manager_gross[hid] += funded
+        snapshots = [{"household_id": hh.household_id,
+                      "wage_income": payments[hh.household_id] + manager_gross.get(hh.household_id, 0.0)}
+                     for hh in economy.households]
         tax_plan = economy.government.plan_taxes(snapshots, [])
         taxes = tax_plan["wage_taxes"]
         for hh in economy.households:
             gross, tax = payments[hh.household_id], _amount(taxes.get(hh.household_id, 0.0))
-            if tax > gross + MONEY_EPS:
+            if tax > gross + manager_gross.get(hh.household_id, 0.0) + MONEY_EPS:
                 raise ValueError("wage withholding exceeds actual funded gross")
         # No payer or claim mutates until every household's withholding is valid.
         for firm in economy.firms:
@@ -173,6 +181,12 @@ class PaymentBook:
         for hh in economy.households:
             hid = hh.household_id
             gross, tax = payments[hid], _amount(taxes.get(hid, 0.0))
+            self.wage_taxes[hid] = tax
+            if hid in manager_gross:
+                on_wage = tax * gross / (gross + manager_gross[hid])
+                self.paid_income[hid]["ceo_tax"] = tax - on_wage
+                state["ceo_holds"][hid] -= tax - on_wage
+                tax = on_wage
             net = max(0.0, gross - tax)
             self.paid_income[hid]["gross"] = gross
             self.paid_income[hid]["net"] = net
@@ -185,7 +199,6 @@ class PaymentBook:
             hh.add_ledger_flow("taxes", -tax)
             hh.last_wage_income = gross
             hh.last_other_income = -tax
-            self.wage_taxes[hid] = tax
             shortfall = max(0.0, current_due_by_worker[hid] - current_payments[hid])
             if hh.employer_id is not None and shortfall > MONEY_EPS:
                 streak = state["unpaid_streaks"].get(hid, 0) + 1
@@ -202,7 +215,7 @@ class PaymentBook:
         if self.benefits_settled:
             return
         economy = self.economy
-        eligible = {h.household_id: economy.government.get_unemployment_benefit_level() for h in economy.households if h.employer_id is None}
+        eligible = {h.household_id: economy.government.get_unemployment_benefit_level() for h in economy.households if not h.has_work}
         allocation = proportional(eligible, economy.payment_state["restrictions"]["B"])
         for hid, paid in allocation.items():
             if paid <= 0:
@@ -232,9 +245,13 @@ class PaymentBook:
             hh = self.economy.household_lookup.get(hid)
             if hh is not None:
                 hh.cash_balance += amount
-                hh.last_wage_income += amount
-                hh.add_ledger_flow("wage", amount)
-                self.paid_income[hid]["ceo"] += amount
+                tax = self.paid_income[hid]["ceo_tax"]
+                hh.last_wage_income += amount + tax
+                hh.add_ledger_flow("wage", amount + tax)
+                if tax:
+                    hh.last_other_income -= tax
+                    hh.add_ledger_flow("taxes", -tax)
+                self.paid_income[hid]["ceo"] += amount + tax
             del self.economy.payment_state["ceo_holds"][hid]
 
     def commit_sale(self, household, firm, qty, price, *, public_amount=0.0, bank_amount=0.0, kind="goods"):
