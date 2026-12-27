@@ -239,7 +239,7 @@ Each column is base64 of a little-endian array in the order of `ids`:
 
 `flows` says where each household's money came from and went in the weeks `from` to `tick`. The columns are in
 [WEBSOCKET_PROTOCOL.md](WEBSOCKET_PROTOCOL.md#everyone). An older server leaves it out, and so does a recording.
-`setupWeeks` is how many weeks the town spends setting up, while its co-ops hire nearly everyone.
+`setupWeeks` is how many weeks the town spends setting up, while every job is at one of its co-ops.
 
 It never touches the economy or its random numbers: the same seed gives the same town with it on or off.
 
@@ -284,6 +284,9 @@ next year and offers **Add a year and apply**. `session.addYearWith(i, changes)`
 takes the choice along. Nothing is extended without a press, and the date shown is the one on the receipt.
 A change still without an answer when the run ends is kept as `rules[i].later` and offered for the next year; if its
 receipt comes after all, it has started and is no longer offered. If the run is lost first, the choice moves to `failed`.
+A choice that was only picked is kept there too, through `session.keepLater(i, changes)`, from the moment the year is
+worked out. It is there again after the panel was closed or the map was changed, until Undo or until it is sent. An
+unsent choice from earlier in the year still ends with the panel.
 At the end of a finished year the rules can still be changed for as long as a year can be added or is being added.
 
 Diamonds on the week slider mark town hall decisions, including decisions to leave the rules

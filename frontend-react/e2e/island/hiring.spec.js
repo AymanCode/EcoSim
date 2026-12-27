@@ -71,7 +71,7 @@ for (const [mode, width, height, people] of [
       const link = came.locator('[data-back="hiring"]')
       const amounts = came.locator('.sums b')
       const dates = came.locator('.sums time')
-      await expect(came.locator('strong')).toHaveText(people === 1 ? '1 person hired' : /^\d people hired$/)
+      await expect(came.locator('strong')).toHaveText(people === 1 ? '1 person works there' : /^\d people work there$/)
       await expect(came.locator('.sums span')).toHaveText(['moved to the crew', 'paid in wages', 'still with the crew'])
       const start = Number((await dates.first().innerText()).match(/^year 1, week (\d+)$/)[1])
       await expect(dates).toHaveText([`year 1, week ${start}`, `weeks ${start} to ${week}`, `year 1, week ${week}`])
@@ -83,6 +83,32 @@ for (const [mode, width, height, people] of [
       expect(await card.evaluate((node) => node.scrollTop)).toBe(0)
       await expect.poll(() => card.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0) // once it has slid in
       expect((await link.boundingBox()).height).toBeGreaterThanOrEqual(44)
+      // The count, the link and the week each keep to one line, however many people are drawn beside them.
+      for (const [part, most] of [['strong', 40], ['u', 28], ['time', 28]]) {
+        expect((await came.locator(`.team ${part}`).boundingBox()).height, part).toBeLessThanOrEqual(most)
+      }
+      // No word is broken in two, with this crew or with the largest one a town can have.
+      const broken = () => came.evaluate((node) => {
+        const texts = document.createTreeWalker(node, NodeFilter.SHOW_TEXT), found = []
+        for (let text; (text = texts.nextNode());) for (const word of text.data.matchAll(/\S+/g)) {
+          const range = document.createRange()
+          range.setStart(text, word.index)
+          range.setEnd(text, word.index + word[0].length)
+          if (new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size > 1) found.push(word[0])
+        }
+        if (node.scrollWidth > node.clientWidth) found.push('wider than the card')
+        return found
+      })
+      expect(await broken()).toEqual([])
+      if (people > 1) {
+        const count = came.locator('.team strong b')
+        const few = await count.innerText()
+        await count.evaluate((node) => { node.textContent = '1,000' })
+        expect(await broken()).toEqual([])
+        expect((await came.locator('.team strong').boundingBox()).height).toBeLessThanOrEqual(40)
+        await shot('2-largest')
+        await count.evaluate((node, was) => { node.textContent = was }, few)
+      }
       const rights = await amounts.evaluateAll((all) => all.map((n) => Math.round(n.getBoundingClientRect().right)))
       expect(new Set(rights).size).toBe(1)
       await page.waitForTimeout(500)

@@ -108,7 +108,7 @@ describe('on the page', () => {
     const name = made.firms[0].n
     open(made)
     at(13)
-    expect(box().textContent).toBe(`Setup is over. ${name} went from 20 to 9 staff.`)
+    expect(box()).toHaveAccessibleName(`Setup is over. ${name}: 20 to 9 staff, weeks 8 to 12`)
     delete made.setupWeeks
     kit.words(true)
     expect(box()).toHaveAccessibleName(/^20 to 9 staff at .+, weeks 8 to 12$/)

@@ -355,11 +355,13 @@ function earlyWeeks() {
     }
   }
   if (!n) return null
-  const who = clock.ids.length === 1 ? 'town is' : 'towns are'
+  // Private shops open once setup is over, so this holds in every one of these weeks, also while people still look for work.
+  const who = clock.ids.length === 1 ? 'town is' : 'towns are',
+    jobs = 'Every job is at a town co-op.'
   return {
     gone: false,
-    told: `Weeks 1 to ${n}: the ${who} setting up. The co-ops hire almost everyone.`,
-    say: [`The ${who} setting up. The co-ops hire almost everyone.`, 'The co-ops hire almost everyone.'],
+    told: `Weeks 1 to ${n}: the ${who} setting up. ${jobs}`,
+    say: [`The ${who} setting up. ${jobs}`, jobs],
   }
 }
 

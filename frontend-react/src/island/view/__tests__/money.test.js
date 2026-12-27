@@ -60,9 +60,21 @@ describe('why savings changed', () => {
 
   it('has a line for the rest only when rounding cannot explain it', () => {
     const near = townWith([0, 56], [{}, { paid: 50 }])
-    expect(moneyAt(near, near.hh[0], 1).lines.map(line => line.kind)).toEqual(['paid'])
+    expect(moneyAt(near, near.hh[0], 1).lines).toEqual([{ kind: 'paid', amount: 56 }])
     const far = townWith([0, 57], [{}, { paid: 50 }])
     expect(moneyAt(far, far.hh[0], 1).lines.at(-1)).toEqual({ kind: 'other', amount: 7 })
+  })
+
+  it('adds up to the dollar on the card, whatever was rounded', () => {
+    // Every column and both savings are rounded one by one, so these make $174 of a change of $175.
+    const town = townWith([100, 275], [{}, { share: 213, hall: 177, paid: 7, once: 4, shop: -147, rent: -80 }])
+    const { change, lines } = moneyAt(town, town.hh[0], 1)
+    expect(lines.reduce((sum, line) => sum + line.amount, 0)).toBe(change)
+    expect(lines[0]).toEqual({ kind: 'share', amount: 214 })
+    expect(lines).toHaveLength(6)
+    // The largest is a cost here, and stays one.
+    const down = townWith([500, 399], [{}, { paid: 20, shop: -122 }])
+    expect(moneyAt(down, down.hh[0], 1).lines).toEqual([{ kind: 'paid', amount: 20 }, { kind: 'shop', amount: -121 }])
   })
 
   it('keeps apart: first reading, not recorded, let go, and nothing happened', () => {
@@ -114,7 +126,9 @@ it('adds up for everyone in a whole made-up town, with nothing left over', () =>
       const { state, lines, change } = moneyAt(town, h, k)
       expect(state).toBe('ok')
       expect(lines.some(line => line.kind === 'other')).toBe(false)
-      expect(Math.abs(lines.reduce((sum, line) => sum + line.amount, 0) - change)).toBeLessThanOrEqual(6)
+      const sum = lines.reduce((all, line) => all + line.amount, 0)
+      if (lines.some(line => Math.abs(line.amount) > 6)) expect(sum).toBe(change)
+      else expect(Math.abs(sum - change)).toBeLessThanOrEqual(6)
       paidByShop += lines.some(line => line.firm)
     }
   }

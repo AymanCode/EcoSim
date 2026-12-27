@@ -14,7 +14,7 @@
 //   towns,        // the live towns, [] until the run exists
 //   week, weeks,  // last week reached (null while it moves) and the last week of the run
 //   rules,        // for each town { pending, failed }: null or the changes. `later` is there only with changes
-//                 // that crossed the end of the year: the player decides whether they start next year
+//                 // that have to wait for another year: sent too late, or picked and not pressed yet
 //   over,         // for each town: 'year' when its last week is worked out and only another year can take a
 //                 // change, 'last' when it can have no more years, null otherwise
 //   canAddYear, addingYear, finishing,
@@ -200,12 +200,14 @@ export function createSession({ startRun, towns, clock = globalThis, storage }) 
     g.year = { target: horizonOf(g) + YEAR, sent: false, then: g.ids.map(() => null) }
   }
 
-  // The year will not come: the choices that were to start in it go back to the player.
+  // The year will not come: the choices that were to start in it go back to the player. One that was never pressed
+  // was not refused either, so it stays what it is.
   function dropYear(g) {
     const then = g.year?.then ?? NONE
     g.year = null
     g.rules.forEach(({ failed, later }, i) => {
-      if (later || then[i]) setRulesOf(g, i, g.waiting[i], { ...failed, ...later, ...then[i] })
+      const picked = g.picked[i] ? later : undefined, sent = picked ? null : later
+      if (sent || then[i]) setRulesOf(g, i, g.waiting[i], { ...failed, ...sent, ...then[i] }, picked)
     })
   }
 
@@ -223,6 +225,7 @@ export function createSession({ startRun, towns, clock = globalThis, storage }) 
       waiting.forEach(change => clock.clearTimeout(change.timer))
       const crossed = Object.assign({}, ...waiting.map(change => change.changes))
       if (g.year) g.year.then[i] = { ...crossed, ...g.year.then[i] }
+      g.picked[i] = false
       setRulesOf(g, i, [], g.rules[i].failed, g.year ? undefined : { ...g.rules[i].later, ...crossed })
     })
   }
@@ -344,6 +347,7 @@ export function createSession({ startRun, towns, clock = globalThis, storage }) 
     const g = {
       plan, ids, run: null, week: 0, seenEnd: false, finishing: false, year: null, left: false, closed: false,
       steering: false, marks: new Map(), heard: ids.map(() => 0), waiting: ids.map(() => []), rules: ids.map(() => NO_RULES),
+      picked: ids.map(() => false), // whether `later` was only picked, never sent
       over: NONE,
     }
     game = g
@@ -540,7 +544,20 @@ export function createSession({ startRun, towns, clock = globalThis, storage }) 
       heard(g)
       return true
     },
-    // The player took back a change that crossed the end of the year.
+    // What the player picked and has not pressed yet, once only another year can take it. It outlives the panel.
+    keepLater(i, changes) {
+      const g = game
+      const town = g?.run?.towns[i]
+      if (!town || g.closed || g.rules[i].pending) return
+      const { failed, later } = g.rules[i]
+      if (!later && overOf(g, i) !== 'year') return
+      const wanted = newOnly(town.pol, changes) ?? undefined
+      if (samePlan(wanted, later)) return
+      g.picked[i] ||= !later
+      setRulesOf(g, i, g.waiting[i], wanted ? null : failed, wanted)
+      publish()
+    },
+    // The player took back a change that waits for another year.
     forgetLater(i) {
       if (!game?.rules[i]?.later) return
       setRulesOf(game, i, game.waiting[i], game.rules[i].failed)

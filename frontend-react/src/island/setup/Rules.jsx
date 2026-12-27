@@ -233,7 +233,7 @@ const YEAR_SAYS = {
 // `pending` is { changes, error, later }: on its way, refused with `error`, or with `later` a draft again, because the
 // year ended first. `next` is 'year' when the change needs another year and 'last' when there can be none.
 // `notes` says for a lever that was changed since when that holds.
-export default function Rules({ town, rules, pending, notes = {}, next = null, onApply, onUndo }) {
+export default function Rules({ town, rules, pending, notes = {}, next = null, onApply, onDraft, onUndo }) {
   const [mine, setMine] = useState(() => pending?.changes ?? {})
   const [sent, setSent] = useState(() => pending?.changes ?? null)
   const [heard, setHeard] = useState(() => JSON.stringify(pending ?? null))
@@ -276,15 +276,24 @@ export default function Rules({ town, rules, pending, notes = {}, next = null, o
     .flatMap(rule => rule.levers.filter(lever => lever in mine).map(lever => [lever, mine[lever]])))
   if (Object.keys(rest).length !== Object.keys(mine).length) setMine(rest)
 
+  // Once only another year can take it, a choice is kept outside the panel, so closing the panel does not lose it.
+  const picked = JSON.stringify(rest), keep = over === 'year' || Boolean(pending?.later)
+  useEffect(() => {
+    if (keep) onDraft?.(JSON.parse(picked))
+  }, [picked, keep, onDraft])
+
   const draft = { ...rules, ...rest }
   const list = ruleChanges(rules, draft, town?.n)
   const open = list.length > 0
   // The footer keeps its words while it slides away.
   if (open && JSON.stringify(list) !== JSON.stringify(kept)) setKept(list)
 
-  // The sentence keeps its words while it folds away.
+  // The sentence keeps its words while it folds away, and the footer its button.
   const [told, setTold] = useState(null)
   if (open && over && told !== over) setTold(over)
+  const [last, setLast] = useState({ waiting, over, refused })
+  const face = open ? { waiting, over, refused } : last
+  if (open && (last.waiting !== waiting || last.over !== over || last.refused !== refused)) setLast(face)
 
   // The rule being changed stays in view when the footer comes up over the board.
   useLayoutEffect(() => {
@@ -334,7 +343,7 @@ export default function Rules({ town, rules, pending, notes = {}, next = null, o
         <p className={`ru-said${open && over ? ' ru-on' : ''}`} aria-live="polite"><span>{YEAR_SAYS[told]}</span></p>
         <div className="ru-do">
           <Changes list={open ? list : kept} />
-          {waiting ? (
+          {face.waiting ? (
             <p className="ru-wait" role="status">
               <b>Starts soon</b>
               <span aria-hidden="true">{[0, 1, 2, 3, 4, 5, 6].map(day => <i key={day} style={{ animationDelay: `${day * 0.18}s` }} />)}</span>
@@ -343,8 +352,8 @@ export default function Rules({ town, rules, pending, notes = {}, next = null, o
             <>
               <button type="button" className="ru-undo" aria-label="Undo" onClick={undo}><Undo /></button>
               {/* Each its own button: a press that began on one must not end on the other. */}
-              {over === 'year' && <button key="year" type="button" className="ru-start" onClick={start}>Add a year and apply</button>}
-              {!over && <button key="now" type="button" className="ru-start" onClick={start}>{refused ? 'Try again' : 'Start this rule'}</button>}
+              {face.over === 'year' && <button key="year" type="button" className="ru-start" onClick={start}>Add a year and apply</button>}
+              {!face.over && <button key="now" type="button" className="ru-start" onClick={start}>{face.refused ? 'Try again' : 'Start this rule'}</button>}
             </>
           )}
         </div>
