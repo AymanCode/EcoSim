@@ -108,9 +108,17 @@ def weekly_evidence(economy, initial_money, previous):
     public_claims = math.fsum(amount for (fid, _), amount in economy.payment_state["wage_claims"].items()
                               if fid == grocer.firm_id)
     opening_claims = previous["public_claims"] if previous else 0
-    funded = book.funded_wages_by_firm[grocer.firm_id]
+    # Gross deposits include current and old wages, last week's exit recoveries,
+    # and the fallback grocer's direct back-pay transfer before clearing. Only
+    # the first two pass through the firm's funded payroll. Manager pay is separate.
+    gross = math.fsum(income["gross"] for income in book.paid_income.values())
+    exit_recoveries = previous["closing_recovery_holds"] if previous else 0
+    direct_recovery = gross - math.fsum(book.funded_wages_by_firm.values()) - exit_recoveries
+    if direct_recovery < -1e-6 or direct_recovery > food["recovered_wages"] + 1e-6:
+        raise AssertionError("Wage deposits differ from funded payroll and recoveries")
+    funded = book.funded_wages_by_firm[grocer.firm_id] + direct_recovery
     if abs(opening_claims + food["public_payroll"] - funded - public_claims) > 1e-6:
-        raise AssertionError("Public wages and back pay do not reconcile")
+        raise AssertionError(f"Week {economy.current_tick}: public wages and back pay do not reconcile")
     # Include the ordinary regression series and a census of employment and
     # household outcomes. Keep only its digest in the result.
     digest = hashlib.sha256(json.dumps([
@@ -129,6 +137,7 @@ def weekly_evidence(economy, initial_money, previous):
         "median_offer": statistics.median(f.wage_offer for f in economy.firms),
         "public_claims": public_claims, "public_hires": grocer.last_tick_actual_hires,
         "public_cash": grocer.cash_balance, "public_paid_including_arrears": funded,
+        "closing_recovery_holds": math.fsum(economy.payment_state["recovery_holds"].values()),
         "service_jobs": sum(len(f.employees) for f in economy.firms if f.good_category == "Services"),
         "payroll": due, "payroll_paid": paid, "claims": math.fsum(economy.payment_state["wage_claims"].values()),
         "treasury": govt.cash_balance, "debt": govt.public_debt, "revenue": govt.last_tick_revenue,
