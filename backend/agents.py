@@ -163,6 +163,7 @@ class HouseholdAgent(AgentMixin):
     last_business_money: float = 0.0
     last_dividend_firm_ids: List[int] = field(default_factory=list)
     owned_firm_ids: List[int] = field(default_factory=list)
+    shop_changed_tick: int = 0  # Week this person last opened or lost a shop (second_shops.py)
     is_misc_beneficiary: bool = False
     education_active_this_tick: bool = False
 
@@ -2297,6 +2298,8 @@ class FirmAgent(AgentMixin):
     people_hired: int = 0  # Hires since warm-up (owner_lessons.py)
     experience_worth: float = 1.0  # How much of the usual gain from years in the trade the owner believes in
     owner_lean_weeks: int = 0  # Weeks in a row the shop left its owner less than an ordinary wage (founders.py)
+    second_shop: bool = False  # Opened by someone who already had a business (second_shops.py)
+    hired_manager_pay: float = 0.0  # What the manager its owner hired was paid last week
     public_grocer: Optional[PublicGrocer] = None  # What the public grocer knows of the food trade (starter_shops.py)
     quality_spending_seen: float = 0.0  # accumulated_rd_investment at the owner's last look
     # What the owner learned about the trade (owner_trade_lessons.py)
@@ -5504,10 +5507,11 @@ class FirmAgent(AgentMixin):
 
         self.last_units_sold = units_sold
         self.last_revenue = revenue
+        # Before a manager's pay: whether one more worker is worth it does not depend on it.
         profit = revenue - profit_taxes_paid - self.last_tick_total_costs
         self.last_profit = profit
-        # Track net profit for dividend policy
-        self.net_profit = profit
+        # Track net profit for dividend policy. A hired manager is paid before the owner.
+        self.net_profit = profit - self.hired_manager_pay
 
         if self.cash_balance <= 0.0:
             self.zero_cash_streak += 1
@@ -5988,6 +5992,11 @@ class FirmAgent(AgentMixin):
 
         return rd_spending
 
+    @property
+    def has_hired_manager(self) -> bool:
+        """Whether someone else runs this second shop, because its owner already runs one."""
+        return self.second_shop and self.ceo_household_id not in self.owners
+
     def _share_taken_home(self) -> float:
         """Part of a payout owners really take. The keenest leave all of it in while saving for more space."""
         return 1.0 - self.owner.ambition if self.saving_for_space else 1.0
@@ -6023,7 +6032,7 @@ class FirmAgent(AgentMixin):
         target_dividend = self.net_profit * self.payout_ratio
 
         # Keep six weeks of operating costs as reserve
-        safety_buffer = self.last_tick_total_costs * 6.0
+        safety_buffer = (self.last_tick_total_costs + self.hired_manager_pay) * 6.0
         available_cash = self.cash_balance - safety_buffer - bank_money
         actual_dividend = min(target_dividend, max(0.0, available_cash)) * self._share_taken_home()
 

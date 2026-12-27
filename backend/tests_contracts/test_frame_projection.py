@@ -11,7 +11,7 @@ def _firm(firm_id, name, *, cash=100.0, employees=2, hires=0, burn=False, surviv
     return SimpleNamespace(firm_id=firm_id, good_name=name, good_category=sector, cash_balance=cash,
                            employees=list(range(employees)), planned_hires_count=hires, burn_mode=burn,
                            survival_mode=survival, is_baseline=baseline, price=price, last_revenue=10.0,
-                           last_profit=1.0, zero_cash_streak=0)
+                           net_profit=1.0, zero_cash_streak=0)
 
 
 def _household(hid, *, employer=None, wage=0.0, can_work=True, food_spend=0.0, happiness=0.5):

@@ -807,6 +807,14 @@ class FirmBehaviorConfig:
     founder_stake_share: float = 0.10  # the founder's own part of a shop opened with a bank loan
     owner_lean_weeks_range: Tuple[int, int] = (13, 52)  # weeks in a row under an ordinary wage before closing, by patience
     owner_closes_after_weeks: int = 52  # nobody gives up in the shop's first year
+    # Another shop (income_first only). Someone who already has a business and owner_cushion_min
+    # to spare can open one more, on top of target_firms_per_1000_households. In the US 37% of
+    # owners with staff still own the business they had before this one (Census, Annual Business
+    # Survey 2023). The wait is chosen, not measured.
+    second_shop_wait_weeks_range: Tuple[int, int] = (52, 156)  # weeks since they last opened or lost a shop, by ambition
+    # Nobody opens another shop in a trade where theirs already sell this share of all units. Chosen,
+    # a little under the 30% at which the US merger guidelines (2023) start to object.
+    another_shop_share_limit: float = 0.25
 
     # Feature 1: Emergency Restructuring (Anti-Zombie Firm)
     survival_mode_runway_weeks: float = 2.0  # Trigger survival mode when cash < run_rate * this
