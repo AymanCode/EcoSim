@@ -4,6 +4,37 @@ Notable changes and decisions for EcoSim, newest first. The project does not use
 
 ## Unreleased
 
+### 2026-12-27: The shop pays for its owner's food and rent in a bad week
+
+Before, an owner who ran their own shop was paid no more than the shop had made the week before. After a losing week they got nothing, whatever was in the till, and since shopkeepers get no benefit nothing else came in. In years 3 to 10 of two towns of 1,000 people, shopkeepers went short of food in 41 weeks and ate nothing at all in 6 of them. One of them ran a shop with 57 staff and $12,700 in the till.
+
+Now, on `income_first` and with no on/off switch, the shop pays at least enough for the owner's food and rent after tax (`founders.living_pay`), about $21 a week:
+
+- Staff wages and back wages come first. The owner gets what the till still holds, up to that amount.
+- It is only for an owner without another job whose savings would drop below what they want after a week of food and rent. Anyone with enough saved leaves the money in the shop.
+- It also holds for an owner who lives lean to save for more space.
+- An owner who hired someone else to run the shop gets no pay for it, as before.
+
+Two paired towns (seeds 42 and 43, 1,000 households, 520 weeks). The first four rows add up years 3 to 10 of both towns, the rest are averages of years 6 to 10, because the rule first paid anything around week 240. Two towns drift apart by chance once anything differs, so the last column is the old code with $2 moved between one shop and its owner in the week the rule first paid:
+
+| | Before | After | Before, with $2 moved |
+|---|---|---|---|
+| Weeks a shopkeeper ate nothing | 6 | 0 | 5 |
+| Weeks a shopkeeper ate less than half of what they need | 8 | 1 | 6 |
+| Weeks a shopkeeper was short of food at all | 41 | 30 | 34 |
+| Weeks an owner short of money got less than food and rent while the till had cash | 92 | 3 | 47 |
+| Out of work, shopkeepers counted as working | 18.0% | 18.1% | 18.7% |
+| People short of food in a week, of 1,000 | 1.7 | 2.2 | 1.8 |
+| Layoffs at private shops, both towns | 3,275 | 3,091 | 3,134 |
+| Loan money lost on firms, both towns | $30,200 | $30,700 | $31,200 |
+| Shops closed, both towns | 23 | 24 | 26 |
+
+- The rule paid $1,450 in all, to 11 owners in 77 weeks. That is the whole cost to the shops.
+- The till was empty in 29 of the weeks an owner still got too little (19 before). The rule does nothing there.
+- The rise in people short of food is nearly all in one town, among people with a paid job. The rule paid one owner $111 in that stretch, so I doubt it is the cause, but two towns cannot rule it out.
+
+The amount is my choice: food and rent rather than an ordinary wage, because the wage is what the shop has to earn first.
+
 ### 2026-12-27: Running a shop is work
 
 Before, running a shop changed nothing about the rest of a person's week. In two towns of 1,000 people about 27 ran a private shop in years 9 and 10. Of those, 20 also held a full-time job somewhere else and 7 drew unemployment benefit. The shops paid them about $100 a week each and none of it was taxed. Without another job they counted as out of work everywhere. Now, on `income_first` after warm-up and with no on/off switch:

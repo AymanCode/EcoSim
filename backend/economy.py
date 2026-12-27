@@ -316,6 +316,8 @@ class Economy:
         self._short_of_cushion: Optional[np.ndarray] = None
         # train_when_worth_it: the cushion each household wanted at the last shop, in dollars, by household ID.
         self._cushion_wanted: Dict[int, float] = {}
+        # What a week of food and rent cost each household at the last shop, by household ID, for whoever runs a shop.
+        self._week_essentials: Dict[int, float] = {}
         # know_your_worth: old employer, old pay and new pay of everyone who took a better job this week, by household ID.
         self._left_for_better_job: Dict[int, Tuple[int, float, float]] = {}
         # own_job_worry: the last week each firm lost a noticeable share of its workers, by firm ID.
@@ -1264,7 +1266,7 @@ class Economy:
                         )
 
         self._cushion_gaps = self._short_of_cushion = self._payout_budgets = None
-        self._cushion_wanted = {}
+        self._cushion_wanted, self._week_essentials = {}, {}
         if self._cushion_shopping(settled_income):
             return self._cushion_budgets(pressure, unemployment_rate)
 
@@ -1310,7 +1312,8 @@ class Economy:
         for the seller choice that follows, ``_short_of_cushion`` keeps who has
         less saved than they want for ``_remember_shop``, and ``_cushion_wanted``
         keeps the money they want saved for ``_short_of_savings`` and next week's
-        ``_train_if_worth_it``.
+        ``_train_if_worth_it``. ``_week_essentials`` keeps what a week of food and
+        rent costs them, for ``founders.living_pay``.
 
         Part of last week's payout counts as pay (``payout_as_pay``). It comes
         on top of the budget the rest of the money gives, and never makes a
@@ -1342,7 +1345,9 @@ class Economy:
         gaps = cushion_gap(savings / np.maximum(essentials, 1e-6), target)
         self._short_of_cushion = gaps > 0.0
         if cfg.train_when_worth_it or self._owners_take_spare_cash():
-            self._cushion_wanted = dict(zip((h.household_id for h in households), (target * essentials).tolist()))
+            ids = [h.household_id for h in households]
+            self._cushion_wanted = dict(zip(ids, (target * essentials).tolist()))
+            self._week_essentials = dict(zip(ids, essentials.tolist()))
         if cfg.trade_down:
             self._cushion_gaps = gaps
         payout = np.array([h.last_week_payout for h in households], dtype=np.float64)
