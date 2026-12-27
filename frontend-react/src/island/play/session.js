@@ -13,7 +13,10 @@
 //   name, many,   // the town, or 'Halden and Quill' with many: true
 //   towns,        // the live towns, [] until the run exists
 //   week, weeks,  // last week reached (null while it moves) and the last week of the run
-//   rules,        // for each town { pending, failed }: null or the changes
+//   rules,        // for each town { pending, failed }: null or the changes. `later` is there only with changes
+//                 // that have to wait for another year: sent too late, or picked and not pressed yet
+//   over,         // for each town: 'year' when its last week is worked out and only another year can take a
+//                 // change, 'last' when it can have no more years, null otherwise
 //   canAddYear, addingYear, finishing,
 //   here,         // one of its towns is on screen
 //   quiet,        // the player closed the message about this state
@@ -32,6 +35,7 @@ const KEY = 'ecosim-island-run'
 const NONE = Object.freeze([])
 const NO_RULES = Object.freeze({ pending: null, failed: null })
 const isMoving = state => state === 'running' || state === 'paused'
+const isLost = state => state === 'lost' || state === 'failed'
 const isAlive = state => state === 'connecting' || isMoving(state)
 const same = (a, b) => a === b || (typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) < 1e-9)
 const samePlan = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b)
@@ -103,9 +107,23 @@ export function createSession({ startRun, towns, clock = globalThis, storage }) 
       && horizonOf(g) - (lastLive(g) + 1) <= NEAR_END && horizonOf(g) + YEAR <= MOST_WEEKS
   }
 
+  // The server runs ahead of the screen, so a town can have its last week while the player is still weeks before it.
+  // From then on the server takes no change of rules until the run is made longer.
+  const isEnded = (g, i) => g.run.state === 'done' || (isMoving(g.run.state) && g.run.towns[i].done)
+  function overOf(g, i) {
+    if (g.closed || g.finishing || g.year || !g.run?.towns[i] || !isEnded(g, i)) return null
+    if (canAddYear(g)) return 'year'
+    return horizonOf(g) - (lastLive(g) + 1) <= NEAR_END && horizonOf(g) + YEAR > MOST_WEEKS ? 'last' : null
+  }
+  function readOver(g) {
+    const over = g.ids.map((_, i) => overOf(g, i))
+    if (over.some((value, i) => value !== g.over[i])) g.over = Object.freeze(over)
+    return g.over
+  }
+
   function read() {
     const blank = {
-      state: 'none', crashed: false, name: '', many: false, towns: NONE, week: null, weeks: 0, rules: NONE,
+      state: 'none', crashed: false, name: '', many: false, towns: NONE, week: null, weeks: 0, rules: NONE, over: NONE,
       canAddYear: false, addingYear: false, finishing: false, here: isHere(), quiet, ask: asked?.ask ?? null,
     }
     const of = plan => ({ name: nameOf(plan.towns), many: plan.towns.length > 1, weeks: lengthOf(plan) })
@@ -122,6 +140,7 @@ export function createSession({ startRun, towns, clock = globalThis, storage }) 
       week: state === 'finished' || state === 'lost' || state === 'left' ? lastLive(game) + 1 : null,
       weeks: horizonOf(game),
       rules: game.rules,
+      over: readOver(game),
       canAddYear: canAddYear(game),
       addingYear: Boolean(game.year),
       finishing: game.finishing,
@@ -153,10 +172,18 @@ export function createSession({ startRun, towns, clock = globalThis, storage }) 
     }
   }
 
-  function setRulesOf(g, i, waiting, failed) {
+  // What waits is what was sent and has no receipt yet, and what goes out once the year is added.
+  function setRulesOf(g, i, waiting, failed, later) {
     g.waiting[i] = waiting
-    const pending = waiting.length ? Object.assign({}, ...waiting.map(change => change.changes)) : null
-    g.rules = g.rules.map((rules, j) => (j === i ? Object.freeze({ pending, failed }) : rules))
+    const all = [...waiting.map(change => change.changes), g.year?.then[i]].filter(Boolean)
+    const pending = all.length ? Object.assign({}, ...all) : null
+    const next = Object.freeze({ pending, failed, ...(later && { later }) })
+    g.rules = g.rules.map((rules, j) => (j === i ? next : rules))
+  }
+
+  const newOnly = (now, changes) => {
+    const wanted = Object.entries(changes ?? {}).filter(([lever, value]) => !same(now[lever], value))
+    return wanted.length ? Object.fromEntries(wanted) : null
   }
 
   function settle(g, i, change, landed) {
@@ -167,6 +194,72 @@ export function createSession({ startRun, towns, clock = globalThis, storage }) 
 
   function failWaiting(g) {
     g.waiting.forEach((waiting, i) => [...waiting].forEach(change => settle(g, i, change, false)))
+  }
+
+  function newYear(g) {
+    g.year = { target: horizonOf(g) + YEAR, sent: false, then: g.ids.map(() => null) }
+  }
+
+  // The year will not come: the choices that were to start in it go back to the player. One that was never pressed
+  // was not refused either, so it stays what it is.
+  function dropYear(g) {
+    const then = g.year?.then ?? NONE
+    g.year = null
+    g.rules.forEach(({ failed, later }, i) => {
+      const picked = g.picked[i] ? later : undefined, sent = picked ? null : later
+      if (sent || then[i]) setRulesOf(g, i, g.waiting[i], { ...failed, ...sent, ...then[i] }, picked)
+    })
+  }
+
+  // A choice that starts once the year is added. One that is already waiting stays as it is.
+  function join(g, i, changes) {
+    const wanted = newOnly({ ...g.run.towns[i].pol, ...g.rules[i].pending }, changes)
+    if (wanted) g.year.then[i] = { ...g.year.then[i], ...wanted }
+    setRulesOf(g, i, g.waiting[i], null)
+  }
+
+  // The year ended before the server answered. The change was not refused, so it goes with the next year.
+  function keepCrossed(g) {
+    g.waiting.forEach((waiting, i) => {
+      if (!waiting.length) return
+      waiting.forEach(change => clock.clearTimeout(change.timer))
+      const crossed = Object.assign({}, ...waiting.map(change => change.changes))
+      if (g.year) g.year.then[i] = { ...crossed, ...g.year.then[i] }
+      g.picked[i] = false
+      setRulesOf(g, i, [], g.rules[i].failed, g.year ? undefined : { ...g.rules[i].later, ...crossed })
+    })
+  }
+
+  // The server can still take a change between its last week and the end of the run. That one has started.
+  function forgetLanded(g) {
+    g.run.towns.forEach(({ pol }, i) => {
+      const { failed, later } = g.rules[i], then = g.year?.then[i]
+      if (!later && !then) return
+      const nextLater = newOnly(pol, later), nextThen = newOnly(pol, then)
+      const size = changes => Object.keys(changes ?? {}).length
+      if (size(nextLater) === size(later) && size(nextThen) === size(then)) return
+      if (g.year) g.year.then[i] = nextThen
+      setRulesOf(g, i, g.waiting[i], failed, nextLater)
+    })
+  }
+
+  function send(g, i, changes) {
+    const change = { changes, timer: null }
+    const fail = () => {
+      settle(g, i, change, false)
+      publish()
+    }
+    change.timer = clock.setTimeout(fail, RECEIPT_MS)
+    setRulesOf(g, i, [...g.waiting[i], change], null)
+    let answer
+    try {
+      answer = g.run.setRules(i, changes)
+    } catch {
+      answer = false
+    }
+    if (answer === false) fail()
+    else if (typeof answer?.then === 'function') answer.then(result => (result === false || result?.ok === false) && fail(), fail)
+    return answer !== false
   }
 
   // A receipt names the rules it changed. The oldest change waiting with one of them is the one it answers.
@@ -180,7 +273,7 @@ export function createSession({ startRun, towns, clock = globalThis, storage }) 
         const change = g.waiting[i].find(answers)
         if (change) settle(g, i, change, entry.ok !== false)
         else if (entry.ok !== false && g.rules[i].failed && levers.some(lever => lever in g.rules[i].failed)) {
-          setRulesOf(g, i, g.waiting[i], null) // it landed after all, only late
+          setRulesOf(g, i, g.waiting[i], null, g.rules[i].later) // it landed after all, only late
         }
       }
     })
@@ -202,8 +295,15 @@ export function createSession({ startRun, towns, clock = globalThis, storage }) 
   function followYear(g) {
     if (!g.year) return
     if (g.year.sent && g.run.towns.every(town => town.horizon >= g.year.target)) {
+      const { then } = g.year
       g.year = null
       g.seenEnd = false
+      // Sending reports back at once, so no town may look as if its choice were gone.
+      const wanted = then.map((changes, i) => newOnly(g.run.towns[i].pol, changes))
+      wanted.forEach((changes, i) => {
+        if (changes) send(g, i, changes)
+        else if (then[i]) setRulesOf(g, i, g.waiting[i], g.rules[i].failed)
+      })
     } else if (!g.year.sent && g.run.state === 'done') {
       // Sent only now: before the end it could cross the finish the run sends by itself.
       g.year.sent = true
@@ -221,7 +321,7 @@ export function createSession({ startRun, towns, clock = globalThis, storage }) 
     if (run) g.run ??= run
     if (!g.run) return // startRun has not returned yet
     // Nothing more will come: the weeks that did are the whole run, and the slider ends there.
-    if (g.run.state === 'lost' || g.run.state === 'failed') for (const town of g.run.towns) Object.assign(town, { done: true, stopped: true })
+    if (isLost(g.run.state)) for (const town of g.run.towns) Object.assign(town, { done: true, stopped: true })
     register(g)
     if (leaving?.game === g) {
       if (!isAlive(g.run.state)) startNext()
@@ -229,8 +329,10 @@ export function createSession({ startRun, towns, clock = globalThis, storage }) 
     }
     if (g !== game) return
     readReceipts(g)
-    if (!isMoving(g.run.state) && g.run.state !== 'connecting') failWaiting(g)
-    if (g.run.state === 'lost' || g.run.state === 'failed') g.year = null
+    if (g.run.state === 'done' && (g.year || overOf(g, 0))) keepCrossed(g)
+    else if (!isMoving(g.run.state) && g.run.state !== 'connecting') failWaiting(g)
+    if (isLost(g.run.state)) dropYear(g)
+    forgetLanded(g)
     steer(g)
     followYear(g)
     noticeEnd(g)
@@ -245,6 +347,8 @@ export function createSession({ startRun, towns, clock = globalThis, storage }) 
     const g = {
       plan, ids, run: null, week: 0, seenEnd: false, finishing: false, year: null, left: false, closed: false,
       steering: false, marks: new Map(), heard: ids.map(() => 0), waiting: ids.map(() => []), rules: ids.map(() => NO_RULES),
+      picked: ids.map(() => false), // whether `later` was only picked, never sent
+      over: NONE,
     }
     game = g
     place = undefined
@@ -337,7 +441,7 @@ export function createSession({ startRun, towns, clock = globalThis, storage }) 
       if (plan) reloaded = plan
     } else if (game && !game.closed) {
       game.left = isAlive(game.run?.state)
-      game.year = null
+      dropYear(game)
       release(game)
     }
     asked = null
@@ -407,42 +511,69 @@ export function createSession({ startRun, towns, clock = globalThis, storage }) 
     },
     week: () => game?.week ?? 0,
 
+    // True when the change is on its way or waits for the year being added, false when the town cannot take it.
+    // 'year' and 'last' are `over`: nothing was sent, and with 'year' `addYearWith` can send it.
     setRules(i, changes) {
       const g = game
       const town = g?.run?.towns[i]
-      if (!town || g.closed || g.finishing || !isMoving(g.run.state)) return false
-      const now = { ...town.pol, ...g.rules[i].pending }
-      const wanted = Object.fromEntries(Object.entries(changes).filter(([lever, value]) => !same(now[lever], value)))
-      if (!Object.keys(wanted).length) return false
-      const change = { changes: wanted, timer: null }
-      const fail = () => {
-        settle(g, i, change, false)
+      if (!town || g.closed || g.finishing) return false
+      if (g.year?.sent || isEnded(g, i)) {
+        if (!g.year) return overOf(g, i) ?? false
+        join(g, i, changes)
         publish()
+        return true
       }
-      change.timer = clock.setTimeout(fail, RECEIPT_MS)
-      setRulesOf(g, i, [...g.waiting[i], change], null)
-      let answer
-      try {
-        answer = g.run.setRules(i, wanted)
-      } catch {
-        answer = false
-      }
-      if (answer === false) fail()
-      else if (typeof answer?.then === 'function') answer.then(result => (result === false || result?.ok === false) && fail(), fail)
+      if (!isMoving(g.run.state)) return false
+      const wanted = newOnly({ ...town.pol, ...g.rules[i].pending }, changes)
+      if (!wanted) return false
+      const sent = send(g, i, wanted)
       publish()
-      return answer !== false
+      return sent
+    },
+    // One more year, and the change as soon as every town has it. Joins the year that is already being added.
+    addYearWith(i, changes) {
+      const g = game
+      const town = g?.run?.towns[i]
+      if (!town) return false
+      if (overOf(g, i) !== 'year') {
+        const wanted = newOnly({ ...town.pol, ...g.rules[i].pending }, changes)
+        return !wanted || session.setRules(i, changes) === true // a second press has nothing left to ask for
+      }
+      newYear(g)
+      join(g, i, changes)
+      heard(g)
+      return true
+    },
+    // What the player picked and has not pressed yet, once only another year can take it. It outlives the panel.
+    keepLater(i, changes) {
+      const g = game
+      const town = g?.run?.towns[i]
+      if (!town || g.closed || g.rules[i].pending) return
+      const { failed, later } = g.rules[i]
+      if (!later && overOf(g, i) !== 'year') return
+      const wanted = newOnly(town.pol, changes) ?? undefined
+      if (samePlan(wanted, later)) return
+      g.picked[i] ||= !later
+      setRulesOf(g, i, g.waiting[i], wanted ? null : failed, wanted)
+      publish()
+    },
+    // The player took back a change that waits for another year.
+    forgetLater(i) {
+      if (!game?.rules[i]?.later) return
+      setRulesOf(game, i, game.waiting[i], game.rules[i].failed)
+      publish()
     },
 
     addYear() {
       if (!game || game.closed || !canAddYear(game)) return false
-      game.year = { target: horizonOf(game) + YEAR, sent: false }
+      newYear(game)
       heard(game)
       return true
     },
     finish() {
       if (!game || game.closed || game.finishing || !isMoving(game.run?.state)) return
       game.finishing = true
-      game.year = null
+      dropYear(game)
       game.run.finish()
       publish()
     },

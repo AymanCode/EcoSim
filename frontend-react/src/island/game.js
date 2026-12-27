@@ -22,7 +22,8 @@ export const myTowns = () => {
 towns.on((what) => {
   if (what === 'add') for (const old of myTowns().slice(MOST)) towns.remove(old.id)
 })
+// At the end of a year the rules stay open for as long as another year can take them.
 export const canRule = (id) => {
-  const { state, towns: running } = session.current()
-  return (state === 'running' || state === 'paused') && running.some((t) => t.id === id)
+  const { state, towns: running, canAddYear, addingYear } = session.current()
+  return (state === 'running' || state === 'paused' || (state === 'finished' && (canAddYear || addingYear))) && running.some((t) => t.id === id)
 }
