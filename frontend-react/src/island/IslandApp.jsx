@@ -47,7 +47,7 @@ function Start({ onClose, drawn }) {
 export default function IslandApp() {
   const host = useRef(null)
   const status = useRef(null)
-  const [setup, setSetup] = useState(false)
+  const [setup, setSetup] = useState(() => new URLSearchParams(location.search).get('start') === 'town')
   const [drawn, setDrawn] = useState(null)
   const openSetup = useCallback(() => setSetup(true), [])
   const closeSetup = useCallback(() => {

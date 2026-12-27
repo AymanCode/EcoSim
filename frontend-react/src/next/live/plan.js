@@ -42,13 +42,19 @@ export function rollSeed(random = Math.random) {
 }
 
 // Rates that differ only by float noise (0.1 + 0.05) count as unchanged.
-const same = (a, b) => (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) < 1e-9 : a === b)
+export function samePolicyValue(a, b) {
+  if (a === b) return true
+  if (typeof a === 'number' && typeof b === 'number') return Math.abs(a - b) < 1e-9
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) || Array.isArray(b)) return false
+  const keys = Object.keys(a)
+  return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && samePolicyValue(a[key], b[key]))
+}
 
 // The levers whose value differs from DEFAULT_POLICY: the SETUP `initial_policy`.
 export function policyChanges(vector) {
   const changes = {}
   for (const [lever, value] of Object.entries(vector ?? {})) {
-    if (value !== undefined && !same(value, DEFAULT_POLICY[lever])) changes[lever] = value
+    if (value !== undefined && !samePolicyValue(value, DEFAULT_POLICY[lever])) changes[lever] = value
   }
   return changes
 }

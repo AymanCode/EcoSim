@@ -2,11 +2,12 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { COPY, DEFAULT_POLICY, describePolicy, leverName, townTextColor } from '../catalog.js'
 import { weekLabel } from '../narration.js'
 import { policyProblems } from '../policyRules.js'
+import { samePolicyValue as same } from '../live/plan.js'
+import { GovernmentSummary, PolicyReadings } from '../government/GovernmentEvidence.jsx'
 import LeverEditor from './LeverEditor.jsx'
 import '../next.css'
 
 const MAX_RECEIPTS = 5
-const same = (a, b) => (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) < 1e-9 : String(a) === String(b))
 
 // The rules a town's hall has in force: the latest week's lever vector (with
 // any change it has applied since), or, before any week has run, the rules it
@@ -67,7 +68,7 @@ function ReceiptLines({ receipt, tick }) {
 // what the town hall did with each change. `locked` (a sentence) disables the
 // editor and change button and says why. With `autoFocus` (opened from its
 // toggle) focus moves to the drawer's heading when it opens.
-export default function TownHall({ id, arms, tick, onConfigure, onClose, locked = null, autoFocus = false }) {
+export default function TownHall({ id, arms, tick, onConfigure, onClose, onInspect, onHandoff, towns, locked = null, autoFocus = false }) {
   const uid = useId()
   const headingRef = useRef(null)
   // Only on opening: the drawer keeps whatever focus it has after that.
@@ -81,6 +82,7 @@ export default function TownHall({ id, arms, tick, onConfigure, onClose, locked 
   const [editorRevision, setEditorRevision] = useState(0)
   const index = Math.min(selected, Math.max(0, arms.length - 1))
   const arm = arms[index]
+  const governmentComparison = arm?.governmentComparison || arm?.fixedComparison
   const foodCreditAvailable = arm?.setup?.payment_sequence === 'income_first'
   const current = currentRules(arm)
   const changed = changesFrom(drafts[index], current)
@@ -89,7 +91,7 @@ export default function TownHall({ id, arms, tick, onConfigure, onClose, locked 
     delete changed.food_credit_weekly_budget
   }
   const proposed = locked ? current : { ...current, ...changed }
-  const ready = !locked && !invalidBudget[index] && Object.keys(changed).length > 0 && Object.keys(policyProblems(proposed)).length === 0
+  const ready = !governmentComparison && !locked && !invalidBudget[index] && Object.keys(changed).length > 0 && Object.keys(policyProblems(proposed)).length === 0
   const receipts = (arm?.receipts ?? []).map((receipt, i) => ({ receipt, key: receipt.actionId ?? `r${i}` })).reverse().slice(0, MAX_RECEIPTS)
   const pending = key => (arm?.receipts ?? []).some(receipt =>
     (receipt.status === 'sending' || receipt.status === 'queued') && Object.hasOwn(receipt.requested ?? {}, key))
@@ -129,7 +131,7 @@ export default function TownHall({ id, arms, tick, onConfigure, onClose, locked 
       id={id}
       className="nx-hall"
       aria-label={COPY.hall.title}
-      onKeyDown={event => { if (event.key === 'Escape') onClose() }}
+      onKeyDown={event => { if (event.key === 'Escape' && !event.defaultPrevented) onClose() }}
     >
       <div className="nx-hall-top">
         <div className="nx-hall-head">
@@ -150,10 +152,18 @@ export default function TownHall({ id, arms, tick, onConfigure, onClose, locked 
             </button>
           ))}
         </div>
-        <p className="nx-hall-note">{locked ?? COPY.hall.note(arms.length)}</p>
+        <p className="nx-hall-note">{governmentComparison ? (locked ? 'The run has stopped. Its rules and reviews are available below.' : 'Review the decisions and the rules in force.') : locked ?? COPY.hall.note(arms.length)}</p>
       </div>
 
       <div className="nx-hall-body">
+        {governmentComparison ? (
+          <div className="nx-government nx-gov-hall">
+            {!arm.governmentComparison && <p>Fixed rules ? 0 AI calls</p>}
+            <GovernmentSummary arm={arm} history onInspect={week => onInspect(index, week)}
+              onHandoff={onHandoff && (week => onHandoff(index, week))} notice={towns?.[index]?.notice} />
+            <details open><summary>Rules in force</summary><PolicyReadings rules={current} /></details>
+          </div>
+        ) : <>
         {receipts.length > 0 && (
           <section className="nx-receipts" aria-labelledby={`${uid}-receipts`}>
             <h3 id={`${uid}-receipts`}>{COPY.hall.receipts}</h3>
@@ -183,12 +193,13 @@ export default function TownHall({ id, arms, tick, onConfigure, onClose, locked 
             }}
           />
         </fieldset>
+        </>}
       </div>
 
-      <div className="nx-hall-foot">
+      {!governmentComparison && <div className="nx-hall-foot">
         {locked && <p className="nx-hall-locked" role="status">{locked}</p>}
         <button type="button" className="nx-abtn is-dark nx-hall-apply" disabled={!ready} onClick={apply}>{COPY.hall.apply}</button>
-      </div>
+      </div>}
     </aside>
   )
 }

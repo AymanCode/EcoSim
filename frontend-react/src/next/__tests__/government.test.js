@@ -1,0 +1,171 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { DEFAULT_POLICY } from '../catalog.js'
+import { createExperiment } from '../live/experiment.js'
+import { trustedComparisonSocket } from '../live/endpoint.js'
+import { policyChanges, samePolicyValue } from '../live/plan.js'
+import { defaultFoodCreditBudget, startingRuleProblems } from '../policyRules.js'
+import { importType, readLibrary, reviewEstimate, validateType, writeLibrary } from '../government/profile.js'
+import { fakeSocketFactory } from './fakeSocket.js'
+
+const baseType = { version: 1, name: 'Groceries', profile: { objective: 'Help renters afford food.', favor: ['renters'] } }
+const government = { provider: 'groq', model: 'openai/gpt-oss-20b', wait_seconds: 60, profile: baseType.profile }
+const credential = 'sentinel-provider-token-01'
+const localhost = 'ws://localhost:5173/ws'
+
+function boot({ hosted = true, url = localhost } = {}) {
+  const { FakeSocket, sockets } = fakeSocketFactory()
+  const plan = {
+    mode: 'compare', households: 1000, years: 1, seed: 42,
+    towns: [
+      { label: 'Town A', policy: DEFAULT_POLICY },
+      { label: 'Town B', policy: DEFAULT_POLICY, ...(hosted && { government }) },
+    ],
+  }
+  const credentials = new Map([['groq', credential]])
+  const release = vi.fn()
+  const experiment = createExperiment({ plan, url, experimentId: 'test-run', owner: 'test-owner', WebSocketImpl: FakeSocket, credentials, onCredentialRelease: release })
+  experiment.connect()
+  sockets.forEach(socket => socket.open())
+  return { experiment, sockets, plan, credentials, release }
+}
+
+const session = (socket, generation) => socket.receive({ type: 'SESSION', government_protocol: 1, government_generation: generation })
+const ready = (socket, generation, type) => socket.receive({
+  type: 'SETUP_COMPLETE', government_protocol: 1, generation, government: type,
+  config: { applied_policy: { ...DEFAULT_POLICY, food_credit_weekly_budget: 500 } },
+})
+
+afterEach(() => vi.restoreAllMocks())
+
+describe('protected government comparison', () => {
+  it('refuses external destinations and unsupported peers before building a credential payload', () => {
+    const attack = boot({ url: 'wss://example.test/ws' })
+    expect(attack.sockets).toHaveLength(0)
+    expect(attack.experiment.getState().error.kind).toBe('compatibility')
+    const { experiment, sockets, credentials, release } = boot()
+    session(sockets[1], 'b')
+    expect(sockets[1].sent).toHaveLength(0)
+    sockets[0].receive({ type: 'SESSION' })
+    expect(sockets.flatMap(socket => socket.sent)).toHaveLength(0)
+    expect(experiment.getState().error.kind).toBe('compatibility')
+    expect(credentials.size).toBe(0)
+    expect(release).toHaveBeenCalledOnce()
+  })
+
+  it('applies the protected handshake independently and ignores every stale reply, including frames and errors', () => {
+    const { experiment, sockets, plan, credentials, release } = boot()
+    const [fixed, hosted] = sockets
+    session(fixed, 'a')
+    session(hosted, 'b')
+    expect(fixed.sent[0]).toMatchObject({ generation: 'a', government_protocol: 1, config: { payment_sequence: 'income_first' } })
+    expect(fixed.sent[0]).not.toHaveProperty('credential')
+    expect(hosted.sent[0].credential === credential).toBe(true)
+    expect(JSON.stringify(plan).includes(credential)).toBe(false)
+    expect(JSON.stringify(experiment.getState()).includes(credential)).toBe(false)
+    ready(fixed, 'a')
+    ready(hosted, 'stale', government)
+    expect(fixed.commands()).toEqual(['SETUP'])
+    ready(hosted, 'b', government)
+    expect(hosted.sent.at(-1)).toEqual({ command: 'START', generation: 'b' })
+    const frame = { tick: 15, metrics: {}, curated: {} }
+    hosted.receive({ ...frame, generation: 'stale' })
+    hosted.receive({ ...frame })
+    hosted.receive({ error: 'stale error', generation: 'stale' })
+    expect(experiment.getState().towns[1].lastTick).toBe(0)
+    expect(experiment.getState().phase).toBe('running')
+    hosted.receive({ type: 'GOVERNMENT_STATUS', week: 15, generation: 'b', status: 'rate_wait', remaining_seconds: 8 })
+    expect(experiment.getState().arms[1].governmentStatus.status).toBe('rate_wait')
+    expect(experiment.getState().liveTick).toBe(0)
+    experiment.handoff(1, 28)
+    expect(hosted.sent.at(-1).command).toBe('START')
+    experiment.pause()
+    expect(hosted.sent.at(-1)).toEqual({ command: 'STOP', generation: 'b' })
+    experiment.handoff(1, 15)
+    expect(hosted.sent.at(-1)).toEqual({ command: 'GOVERNMENT_HANDOFF', week: 15, generation: 'b' })
+    experiment.configure(0, { minimum_wage_policy: 'low' })
+    expect(fixed.commands()).not.toContain('CONFIG')
+    hosted.receive({ type: 'GOVERNMENT_REVIEW', generation: 'a', review: { week: 15, status: 'enacted' } })
+    expect(experiment.getState().arms[1].governmentReviews).toHaveLength(0)
+    hosted.receive({ type: 'GOVERNMENT_REVIEW', generation: 'b', review: { week: 15, status: 'handoff', applied: {} } })
+    expect(experiment.getState().arms[1].governmentHandoff).toBe(15)
+    hosted.serverClose()
+    expect(credentials.size).toBe(0)
+    expect(release).toHaveBeenCalledOnce()
+    expect(experiment.getState().phase).toBe('lost')
+  })
+
+  it('uses aligned periods for capable fixed comparisons and supports an older fixed server', () => {
+    const current = boot({ hosted: false })
+    session(current.sockets[0], 'a')
+    session(current.sockets[1], 'b')
+    expect(current.sockets[1].sent[0]).toHaveProperty('government_protocol', 1)
+    expect(current.sockets[1].sent[0]).not.toHaveProperty('government')
+    current.sockets.forEach((socket, index) => ready(socket, ['a', 'b'][index]))
+    const fixed = current.sockets[0]
+    for (const end of [19, 28]) fixed.receive({ type: 'GOVERNMENT_PERIOD', generation: 'a', period: { from_week: 16, to_week: end } })
+    expect(current.experiment.getState().arms[0].governmentPeriods).toEqual([{ from_week: 16, to_week: 28 }])
+    current.experiment.close()
+    const old = boot({ hosted: false })
+    old.sockets[0].receive({ type: 'SESSION' })
+    expect(old.sockets[0].sent[0]).not.toHaveProperty('generation')
+    expect(old.sockets[0].sent[0]).not.toHaveProperty('government_protocol')
+    old.experiment.close()
+  })
+
+  it('requires the exact origin, path and encrypted transport outside loopback', () => {
+    const publicPage = new URL('https://ecosim.example:8443/?view=next')
+    expect(trustedComparisonSocket('wss://ecosim.example:8443/ws', publicPage)).toBe(true)
+    for (const url of ['wss://ecosim.example/ws', 'wss://ecosim.example:8443/ws?x=1', 'ws://ecosim.example:8443/ws', 'wss://anywhere.example/ws']) {
+      expect(trustedComparisonSocket(url, publicPage)).toBe(false)
+    }
+    expect(trustedComparisonSocket(localhost, new URL('http://localhost:5173/'))).toBe(true)
+    expect(trustedComparisonSocket('ws://192.168.1.10/ws', new URL('http://192.168.1.10/'))).toBe(false)
+  })
+})
+
+describe('government types and opening rules', () => {
+  it('accepts only versioned, keyless profiles and rejects malformed, oversized and unsafe imports', async () => {
+    expect(validateType(baseType)).toEqual(baseType)
+    expect(validateType(baseType)).not.toBe(baseType)
+    for (const type of [
+      { ...baseType, version: 2 },
+      { ...baseType, provider: 'groq' },
+      { ...baseType, profile: { ...baseType.profile, endpoint: 'https://example.test' } },
+      { ...baseType, profile: { ...baseType.profile, objective: 'Bearer secret-value-here' } },
+      { ...baseType, profile: { ...baseType.profile, favor: ['renters', 'renters'] } },
+      JSON.parse('{"version":1,"name":"Test","profile":{"objective":"Grow","__proto__":{}}}'),
+    ]) expect(() => validateType(type)).toThrow()
+    const text = vi.fn().mockResolvedValue('{}')
+    await expect(importType({ size: 65537, text })).rejects.toThrow('64 KiB')
+    expect(text).not.toHaveBeenCalled()
+    await expect(importType({ size: 3, text: async () => 'bad' })).rejects.toThrow('valid government type JSON')
+    await expect(importType({ size: 500, text: async () => JSON.stringify(baseType) })).resolves.toEqual(baseType)
+  })
+
+  it('reports storage failures without modifying the in-memory library', () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked') })
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota') })
+    expect(readLibrary()).toMatchObject({ types: [], warning: expect.any(String) })
+    expect(writeLibrary([baseType])).toMatch(/during this visit/)
+    expect(validateType(baseType)).toEqual(baseType)
+  })
+
+  it('uses the resolved cap, identifies paired rules, and compares nested laws structurally', () => {
+    expect(defaultFoodCreditBudget(1000)).toBe(500)
+    const profile = { forbidden: ['food_credit', 'higher_wage_tax'] }
+    expect(startingRuleProblems(DEFAULT_POLICY, 1000, profile)).toHaveLength(1)
+    expect(startingRuleProblems({ ...DEFAULT_POLICY, food_credit_weekly_budget: 0 }, 1000, profile)).toEqual([])
+    expect(startingRuleProblems({ ...DEFAULT_POLICY, price_stabilization_target: 'food' }, 1000, {})).toHaveLength(1)
+    expect(policyChanges({ food_price_ceiling: null, public_grocer: null })).toEqual({ food_price_ceiling: null, public_grocer: null })
+    expect(samePolicyValue({ unit_price: 5, weekly_units: 10 }, { weekly_units: 10, unit_price: 5 })).toBe(true)
+    expect(samePolicyValue({ unit_price: 5 }, { unit_price: 2 })).toBe(false)
+  })
+
+  it('counts only hosted schedules and gives the exact smaller comparisons', () => {
+    const towns = Array.from({ length: 4 }, (_, i) => ({ label: 'Town ' + i, government }))
+    expect(reviewEstimate(towns, 5)).toMatchObject({ scheduled: 76, attempts: 152 })
+    expect(reviewEstimate(towns.slice(0, 2), 5).scheduled).toBe(38)
+    expect(reviewEstimate(towns, 2).scheduled).toBe(28)
+    expect(reviewEstimate([{ label: 'Fixed' }], 5)).toMatchObject({ scheduled: 0, attempts: 0 })
+  })
+})

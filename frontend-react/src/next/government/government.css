@@ -1,0 +1,216 @@
+.nx-government {
+  --gov-ink: #163149;
+  --gov-navy: #122a40;
+  --gov-line: #c4d4dd;
+  --gov-warm: #ffcc8a;
+  min-width: 0;
+  color: var(--gov-ink);
+  font-family: 'Instrument Sans Variable', sans-serif;
+  overflow-wrap: anywhere;
+}
+.nx-government :is(h2, h3, h4) {
+  font-family: 'Bricolage Grotesque Variable', sans-serif;
+  line-height: 1.12;
+}
+.nx-government :is(button, select, input, textarea) {
+  max-width: 100%;
+  min-width: 0;
+  font: inherit;
+}
+.nx-government :is(button, select, input, textarea):focus-visible,
+.nx-government summary:focus-visible {
+  outline: 2px solid #2877bb;
+  outline-offset: 3px;
+}
+.nx-government button {
+  min-height: 38px;
+  padding: 5px 12px;
+  color: var(--gov-ink);
+  background: #fdfbf6;
+  border: 1px solid var(--gov-line);
+  border-radius: 8px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.nx-government button:hover:enabled { background: #fff0da; }
+.nx-government button:disabled { opacity: .62; cursor: default; }
+.nx-government .nx-gov-primary { background: var(--gov-warm); border-color: #c17d3a; }
+.nx-government .nx-gov-primary:hover { background: #ffe1ba; }
+
+html:has(.nx-gov-dialog[open]) { overflow: hidden; }
+.nx-gov-dialog {
+  margin: auto;
+  width: min(680px, calc(100% - 32px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  border: 1px solid #526b7c;
+  border-radius: 19px;
+  background: #f3f7f8;
+  box-shadow: 0 20px 70px #00192e55;
+  overscroll-behavior: contain;
+}
+.nx-gov-dialog[open] { animation: nx-gov-in 190ms cubic-bezier(.2,.8,.2,1) both; }
+.nx-gov-dialog[open].is-leaving { animation: nx-gov-out 190ms ease-in both; }
+.nx-gov-dialog::backdrop { background: #081d2ac4; }
+.nx-gov-dialog.is-leaving::backdrop { animation: nx-gov-backdrop-out 190ms ease-in both; }
+@keyframes nx-gov-in { from { transform: translateY(12px); opacity: .35; } }
+@keyframes nx-gov-out { to { transform: translateY(9px); opacity: 0; } }
+@keyframes nx-gov-backdrop-out { to { opacity: 0; } }
+
+.nx-gov-bar {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  padding: 10px 16px;
+  background: var(--gov-navy);
+  color: #f5f7fa;
+  border-bottom: 1px solid #456177;
+}
+.nx-gov-bar span { margin-right: auto; font-weight: 700; }
+.nx-gov-bar span::before {
+  display: inline-block;
+  width: .64em;
+  height: .64em;
+  margin-right: .4em;
+  border-radius: 50%;
+  background: var(--town-color, #f6ad5a);
+  content: '';
+}
+.nx-gov-bar button {
+  min-height: 36px;
+  padding: 4px 9px;
+  background: #223d54;
+  border-color: #506c83;
+  color: #fbf7f0;
+}
+.nx-gov-bar button:is(:hover, [aria-pressed="true"]) { color: #18324b; background: var(--gov-warm); }
+
+.nx-gov-hero {
+  display: grid;
+  align-items: end;
+  grid-template-columns: minmax(0, 1fr) minmax(94px, 38%);
+  min-height: 138px;
+  background: #152f48;
+  color: #fcf2e4;
+}
+.nx-gov-hero img { grid-column: 2; grid-row: 1; width: 100%; align-self: end; }
+.nx-gov-hero div { grid-column: 1; grid-row: 1; padding: 17px; }
+.nx-gov-hero h2 { margin: 3px 0; font-size: clamp(27px, 5vw, 46px); letter-spacing: -.045em; }
+.nx-gov-hero p { margin: 0; color: #c9dbe7; }
+.nx-gov-hero p:first-child { color: #ffcf92; font-weight: 700; }
+.nx-gov-body, .nx-gov-library { padding: 17px; display: grid; gap: 14px; }
+.nx-gov-body > h2, .nx-gov-library h2, .nx-gov-estimate h3 { margin: 0; }
+.nx-gov-goal .nx-gov-field { font-size: 1.12em; font-weight: 760; }
+.nx-gov-goal .nx-gov-actions { justify-content: space-between; }
+.nx-gov-goal .nx-gov-actions span { color: #415e73; }
+.nx-gov-field { display: grid; gap: 4px; min-width: 0; margin-block: 4px; }
+.nx-government .nx-gov-field :is(input, select, textarea), .nx .nx-gov-field > input.nx-select {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid #9aafbe;
+  border-radius: 8px;
+  padding: 7px 9px;
+  color: #18324a;
+  background: #fcfdfd;
+  font-size: 16px;
+}
+.nx-government .nx-gov-field textarea { resize: vertical; min-height: 74px; }
+.nx-gov-actions, .nx-gov-town-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.nx-gov-actions > * { min-width: 0; }
+.nx-gov-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: 8px 14px; }
+.nx-gov-options { border-block: 1px solid var(--gov-line); }
+.nx-government summary { cursor: pointer; font-weight: 700; padding: 9px 0; }
+.nx-gov-option + .nx-gov-option { border-top: 1px solid var(--gov-line); }
+.nx-gov-option summary span { color: #4b6578; font-weight: 500; margin-left: .55em; }
+.nx-gov-option[open] { padding-bottom: 12px; }
+.nx-gov-choices { display: grid; gap: 7px; border: 0; padding: 0; margin: 0; }
+.nx-gov-choices label { display: flex; align-items: baseline; gap: 8px; }
+.nx-gov-access { margin-block: 7px; padding: 9px; border-left: 3px solid #347790; }
+.nx-gov-strip {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 5px 15px;
+  padding: 8px 10px;
+  color: #20445e;
+  background: #e1eef3;
+  border-radius: 7px;
+}
+.nx-gov-body p, .nx-gov-summary p, .nx-gov-library p { margin: 4px 0; }
+.nx-gov-library article { border-top: 1px solid var(--gov-line); padding-top: 9px; }
+.nx-gov-feedback { padding: 0 17px 12px; margin: 0; font-weight: 650; }
+.nx-gov-objective { margin: 5px 0 0; overflow-wrap: anywhere; }
+.nx-gov-starting { padding: 10px 0; }
+.nx-gov-starting :is(dt, dd) { display: inline; overflow-wrap: anywhere; }
+.nx-gov-starting dt { font-weight: 700; margin-right: 8px; }
+.nx-gov-starting dd { margin-left: 0; }
+
+.nx-gov-estimate, .nx-gov-results {
+  margin-block: 14px;
+  padding: 14px;
+  border-block: 1px solid var(--gov-line);
+}
+.nx-gov-estimate > div { margin-block: 9px; }
+.nx-gov-estimate ul { margin: 0 0 5px; }
+.nx-gov-estimate .nx-gov-field { max-width: 22rem; }
+.nx-gov-comparison {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 225px), 1fr));
+  gap: 10px;
+  margin-block: 12px;
+}
+.nx-gov-comparison article {
+  min-width: 0;
+  padding: 12px;
+  border-top: 4px solid var(--town-color, #4d7797);
+  background: #eef5f6;
+  border-radius: 5px 5px 10px 10px;
+}
+.nx-gov-comparison :is(h3, h4) { margin: 0 0 6px; }
+.nx-gov-summary { display: grid; align-items: start; gap: 5px; }
+.nx-gov-summary button { justify-self: start; }
+.nx-gov-status small { display: block; }
+.nx-gov-pulse {
+  width: .6em;
+  height: .6em;
+  margin-inline-end: .4em;
+  vertical-align: .05em;
+  background: #2276a2;
+  border-radius: 50%;
+  display: inline-block;
+  animation: nx-gov-pulse 1s ease-in-out infinite alternate;
+}
+@keyframes nx-gov-pulse { to { opacity: .35; transform: scale(.8); } }
+.nx-gov-history { list-style: none; padding: 0; display: grid; gap: 4px; }
+.nx-gov-hall { padding: 0 11px 8px; }
+.nx-gov-readings { margin: 0; }
+.nx-gov-readings > div { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; padding-block: 4px; border-top: 1px solid #c7d7e1; }
+.nx-gov-readings dd { margin: 0; }
+.nx-gov-readings dd:has(> .nx-gov-readings) { grid-column: 1 / -1; margin-inline-start: 7px; }
+.nx-gov-evidence details { min-width: 0; border-top: 1px solid var(--gov-line); }
+.nx-gov-evidence pre { white-space: pre-wrap; overflow-wrap: anywhere; color: #193a51; background: #e4eef2; padding: 8px; margin: 0; }
+.nx-gov-decision { border-left: 4px solid #dba15e; padding-left: 12px; }
+.nx-gov-decision :is(h3, h4) { margin: 5px 0; }
+
+@media (max-width: 540px) {
+  .nx-gov-dialog { width: calc(100% - 14px); max-height: calc(100dvh - 14px); }
+  .nx-gov-bar { padding: 8px; gap: 4px; font-size: .9rem; }
+  .nx-gov-bar button { padding-inline: 6px; }
+  .nx-gov-pair { grid-template-columns: minmax(0, 1fr); }
+  .nx-gov-body, .nx-gov-library { padding: 12px; }
+  .nx-gov-hero div { padding: 13px; }
+  .nx-gov-feedback { padding-inline: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nx-gov-dialog[open], .nx-gov-dialog[open].is-leaving, .nx-gov-dialog.is-leaving::backdrop, .nx-gov-pulse { animation: none; }
+}
+
+@media (max-width: 375px) {
+  .nx .nx-appbar:has(.nx-island-return) { gap: 4px; flex-wrap: wrap; }
+  .nx .nx-appbar .nx-island-return { padding-inline: 6px; }
+}

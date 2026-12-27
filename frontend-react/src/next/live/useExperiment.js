@@ -45,10 +45,13 @@ export function useExperiment({ WebSocketImpl = globalThis.WebSocket, url } = {}
     controller?.close()
   }, [stopThrottle])
 
-  const start = useCallback(plan => {
+  const start = useCallback((plan, credentials, onCredentialRelease) => {
     detach()
     const controller = createExperiment({
       plan,
+      readOnlyComparisons: true,
+      credentials: credentials ? new Map(credentials) : undefined,
+      onCredentialRelease,
       url: url ?? resolveSocketUrl(),
       experimentId: newExperimentId(),
       owner: ownerId(),
@@ -68,15 +71,17 @@ export function useExperiment({ WebSocketImpl = globalThis.WebSocket, url } = {}
 
   const pause = useCallback(() => controllerRef.current?.pause(), [])
   const resume = useCallback(() => controllerRef.current?.resume(), [])
+  const finish = useCallback(() => controllerRef.current?.finish(), [])
   const extend = useCallback(weeks => controllerRef.current?.extend(weeks), [])
+  const handoff = useCallback((index, week) => controllerRef.current?.handoff(index, week), [])
   const configure = useCallback((index, levers) => controllerRef.current?.configure(index, levers), [])
   const track = useCallback((index, action, householdId) => controllerRef.current?.track(index, action, householdId), [])
 
   useEffect(() => detach, [detach])
 
   return useMemo(() => ({
-    state, start, pause, resume, extend, configure, track, leave,
-  }), [state, start, pause, resume, extend, configure, track, leave])
+    state, start, pause, resume, finish, extend, handoff, configure, track, leave,
+  }), [state, start, pause, resume, finish, extend, handoff, configure, track, leave])
 }
 
 export default useExperiment

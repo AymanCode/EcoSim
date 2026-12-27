@@ -533,6 +533,10 @@ export const LEVERS = {
 
 // The rules of a town nobody has changed: the tick-1 `metrics.governmentPolicy`
 // of a run whose SETUP sends an empty `initial_policy`.
+export const FOOD_RULE_COPY = {
+  food_price_ceiling: { name: 'Food price ceiling', help: 'The highest price any food seller may charge per unit. Private shops bear losses unless another policy pays relief.' },
+  public_grocer: { name: 'Public grocer expansion', help: 'Set a weekly production target and selling price. Hiring, available funds and actual orders determine delivery. Shoppers choose where to buy.' },
+}
 export const DEFAULT_POLICY = {
   wage_tax_rate: 0.15,
   profit_tax_rate: 0.2,
@@ -632,11 +636,13 @@ export function landTaxBills(rate, households) {
 
 export function leverName(lever) {
   if (lever === 'food_credit_weekly_budget') return 'the grocery benefit weekly cap'
-  return LEVERS[lever]?.name ?? String(lever).replace(/_/g, ' ')
+  return (LEVERS[lever] ?? FOOD_RULE_COPY[lever])?.name ?? String(lever).replace(/_/g, ' ')
 }
 
 export function leverValuePhrase(lever, value) {
   if (lever === 'food_credit_weekly_budget') return value == null ? 'not recorded' : formatMoneyCents(Number(value))
+  if (lever === 'food_price_ceiling') return value == null ? 'no ceiling' : `${formatMoneyCents(value)} per unit`
+  if (lever === 'public_grocer') return value == null ? 'usual shop' : `${value.weekly_units} units/week at ${formatMoneyCents(value.unit_price)} per unit, up to ${formatMoneyCents(value.weekly_budget)} per week`
   const spec = LEVERS[lever]
   if (spec?.kind === 'rate') return percent(value)
   if (spec?.kind === 'perSpace') return `${formatMoneyCents(Number(value))} a space`
@@ -756,7 +762,7 @@ export function householdsPerHouse(total) {
 // Notes use **word** for the bold lead-in the panel renders.
 function howToNotes({ armCount = 2, perHouse = householdsPerHouse(null), firstPolicy = NO_CHANGES } = {}) {
   const tick = armCount >= 2
-    ? `A **tick** is one week. ${armCount === 2 ? 'Both towns' : 'All the towns'} run the same week at the same time, from the same starting point, so any difference you see is caused by the rules.`
+    ? `A **tick** is one week. ${armCount === 2 ? 'Both towns' : 'All the towns'} are compared at the same week.`
     : 'A **tick** is one week. The town moves forward a week at a time, and the timeline takes you back to any week you have already seen.'
   const first = firstPolicy === NO_CHANGES ? 'keeps the usual rules' : `runs with ${firstPolicy}`
   const rules = armCount >= 2
@@ -978,7 +984,7 @@ export const COPY = {
         blurb: 'One town, every rule, no comparison. Change the rules while it runs and observe the effects.',
       },
     },
-    noModel: 'No AI model connected',
+
     noChanges: 'No changes',
     custom: { title: 'Build my own', blurb: 'Choose every rule for every town' },
     // A question card's towns, read out in one go: "Town A: No changes. Town B: A higher minimum wage."
@@ -1017,6 +1023,7 @@ export const COPY = {
     needsFix: 'Needs correction',
     fixFirst: labels => `Fix the rules marked in ${joinPhrases(labels)} before you start.`,
     problems: {
+      compatibility: 'Protected government connection unavailable.',
       unreachable: "The simulation is not running on this computer.",
       full: 'The simulation is already running as many towns as it can. Close another EcoSim tab, or try again in a moment.',
       setup: "The simulation could not build these towns.",

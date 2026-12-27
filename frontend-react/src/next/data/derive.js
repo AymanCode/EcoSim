@@ -1,3 +1,4 @@
+import { samePolicyValue } from '../live/plan.js'
 // Read-side helpers over arms from session.js: align towns by tick and look
 // values up "as of" a tick (the last recorded tick at or before it). An arm's
 // inner arrays are shared and append-only (see session.js): these helpers only
@@ -239,12 +240,30 @@ export function eventsAt(arm, tick) {
 // A policy change's value arrives as text ("wage_tax_rate=0.2"): a lever whose
 // schema value is a number reads it back as one.
 function leverValue(lever, value) {
+  if (lever === 'food_price_ceiling' || lever === 'public_grocer') {
+    if (typeof value !== 'string') return value
+    try { return JSON.parse(value) } catch { return undefined }
+  }
   if ((typeof DEFAULT_POLICY[lever] !== 'number' && lever !== 'food_credit_weekly_budget') || typeof value === 'number') return value
   const number = Number(value)
   return String(value).trim() !== '' && Number.isFinite(number) ? number : value
 }
 
-const sameValue = (a, b) => (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) < 1e-9 : String(a) === String(b))
+const sameValue = samePolicyValue
+
+const policyHistory = new WeakMap()
+
+function policyChangesAt(arm) {
+  const events = arm?.policyChanges ?? []
+  const decisions = arm?.governmentDecisionChanges ?? []
+  if (!decisions.length) return events
+  const cached = policyHistory.get(events)
+  if (cached?.count === events.length && cached.decisions === decisions) return cached.changes
+  const seen = new Set(decisions.map(change => `${change.tick}:${change.policy}`))
+  const changes = [...events.filter(change => !seen.has(`${change.tick}:${change.policy}`)), ...decisions].sort((a, b) => a.tick - b.tick)
+  policyHistory.set(events, { count: events.length, decisions, changes })
+  return changes
+}
 
 // An observed weekly value supersedes earlier changes. Older recordings
 // without a cap cannot tell us how many dollars the government authorized.
@@ -261,7 +280,7 @@ function groceryRuleAt(arm, tick, lever) {
       snapshotTick = week
     }
   }
-  for (const change of arm?.policyChanges ?? []) {
+  for (const change of policyChangesAt(arm)) {
     if (change.tick > tick) break
     if (change.policy === lever && change.tick > snapshotTick) value = leverValue(lever, change.value)
   }
@@ -273,9 +292,9 @@ function groceryRuleAt(arm, tick, lever) {
 export function rulesAt(arm, tick) {
   const rules = { ...DEFAULT_POLICY }
   for (const [lever, value] of Object.entries(arm?.setup?.initial_policy ?? {})) {
-    if (value !== undefined && value !== null) rules[lever] = leverValue(lever, value)
+    if (value !== undefined) rules[lever] = leverValue(lever, value)
   }
-  for (const change of arm?.policyChanges ?? []) {
+  for (const change of policyChangesAt(arm)) {
     if (change.tick > tick) break
     rules[change.policy] = leverValue(change.policy, change.value)
   }
@@ -289,7 +308,7 @@ export function rulesAt(arm, tick) {
 function lastChanges(arm, tick) {
   const rules = rulesAt(arm, -Infinity)
   const history = {}
-  for (const change of arm?.policyChanges ?? []) {
+  for (const change of policyChangesAt(arm)) {
     if (change.tick > tick) break
     const lever = change.policy
     const value = leverValue(lever, change.value)
@@ -332,6 +351,7 @@ export function rulesTable(arms, tick) {
   return LEVER_GROUPS.map(({ id, levers }) => {
     const named = levers.filter(lever => !LISTED_WHEN[lever] || towns.some(LISTED_WHEN[lever]))
     const withBudget = named.flatMap(lever => lever === 'food_credit_policy' ? [lever, 'food_credit_weekly_budget'] : [lever])
+    if (id === 'prices') withBudget.push(...['food_price_ceiling', 'public_grocer'].filter(lever => towns.some(arm => names(arm, lever))))
     const rows = withBudget.map(lever => {
       const values = lever === 'food_credit_weekly_budget'
         ? towns.map(arm => groceryRuleAt(arm, tick, lever))
@@ -361,7 +381,8 @@ export function rulesTable(arms, tick) {
 export function rulesDiff(rules, base = DEFAULT_POLICY) {
   const diff = {}
   for (const [lever, value] of Object.entries(rules ?? {})) {
-    if (!sameValue(value, base?.[lever])) diff[lever] = value
+    const baseline = base?.[lever] ?? (lever === 'food_price_ceiling' || lever === 'public_grocer' ? null : undefined)
+    if (!sameValue(value, baseline)) diff[lever] = value
   }
   return diff
 }

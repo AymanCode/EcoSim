@@ -198,11 +198,14 @@ describe('SetupScreen', () => {
     expect(within(alert).queryByRole('button')).toBeNull()
   })
 
-  test('8. the AI mayor card is disabled', () => {
-    screenWith()
-    const card = screen.getByRole('button', { name: 'Test an AI mayor' })
-    expect(card).toBeDisabled()
-    expect(within(card).getByText('No AI model connected')).toBeInTheDocument()
+  test('8. the AI card opens the goal editor for Town B and requires valid access before Start', () => {
+    const { onStart } = screenWith()
+    fireEvent.click(screen.getByRole('button', { name: 'Test an AI mayor' }))
+    const editor = screen.getByRole('dialog', { name: 'Government of Town B' })
+    expect(within(editor).getByRole('heading', { name: 'Give it a goal' })).toBeInTheDocument()
+    expect(within(editor).getByRole('textbox', { name: 'What should it achieve?' })).toHaveValue('')
+    expect(screen.getByRole('button', { name: 'Start the experiment' })).toBeDisabled()
+    expect(onStart).not.toHaveBeenCalled()
   })
 
   test('a server that stopped answering while it built the towns says so, without the start command', () => {

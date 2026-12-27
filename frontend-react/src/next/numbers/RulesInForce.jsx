@@ -5,7 +5,7 @@ import { weekLabel } from '../narration.js'
 import { FOOD_CREDIT_BUDGET_HELP } from '../../foodCredit.js'
 import '../next.css'
 
-const same = (a, b) => (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) < 1e-9 : String(a) === String(b))
+import { samePolicyValue as same } from '../live/plan.js'
 const ruleName = lever => COPY.numbers.rules.names[lever] ?? leverName(lever)
 
 // A group opens by itself when a rule in it differs between towns or changed
