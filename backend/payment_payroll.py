@@ -27,6 +27,23 @@ def nobody_applies(economy: Any, firm: Any) -> bool:
     return firm.payment_wage_arrears > MONEY_EPS and workers_quit_when_unpaid(economy)
 
 
+def leave_job(economy: Any, hh: Any, firm_labor_outcomes: dict, household_labor_outcomes: dict, reason: str) -> None:
+    """Record in this week's job changes that someone their employer meant to keep leaves of their own accord."""
+    hid = hh.household_id
+    household_labor_outcomes[hid] = {"employer_id": None, "wage": 0.0, "employer_category": None}
+    firm = economy.firm_lookup[hh.employer_id]
+    outcome = firm_labor_outcomes[firm.firm_id]
+    if hid in outcome["confirmed_layoffs_ids"]:
+        return  # the firm was letting them go anyway
+    outcome["confirmed_layoffs_ids"] = [*outcome["confirmed_layoffs_ids"], hid]
+    economy.last_labor_events.append({
+        "tick": int(economy.current_tick + 1), "household_id": int(hid), "firm_id": int(firm.firm_id),
+        "event_type": "layoff", "actual_wage": float(hh.wage), "wage_offer": float(firm.wage_offer),
+        "reservation_wage": float(hh.reservation_wage), "skill_level": float(hh.skills_level),
+        "reason_code": reason,
+    })
+
+
 def leave_unpaid_jobs(economy: Any, firm_labor_outcomes: dict, household_labor_outcomes: dict) -> None:
     """Let workers who have waited long enough for full pay quit, as part of this week's job changes.
 
@@ -57,18 +74,7 @@ def leave_unpaid_jobs(economy: Any, firm_labor_outcomes: dict, household_labor_o
         if not had_enough:
             continue
         del streaks[hid]
-        household_labor_outcomes[hid] = {"employer_id": None, "wage": 0.0, "employer_category": None}
-        firm = economy.firm_lookup[hh.employer_id]
-        outcome = firm_labor_outcomes[firm.firm_id]
-        if hid in outcome["confirmed_layoffs_ids"]:
-            continue  # the firm was letting them go anyway
-        outcome["confirmed_layoffs_ids"] = [*outcome["confirmed_layoffs_ids"], hid]
-        economy.last_labor_events.append({
-            "tick": int(economy.current_tick + 1), "household_id": int(hid), "firm_id": int(firm.firm_id),
-            "event_type": "layoff", "actual_wage": float(hh.wage), "wage_offer": float(firm.wage_offer),
-            "reservation_wage": float(hh.reservation_wage), "skill_level": float(hh.skills_level),
-            "reason_code": "unpaid",
-        })
+        leave_job(economy, hh, firm_labor_outcomes, household_labor_outcomes, "unpaid")
 
 
 def is_private_payroll_firm(economy: Any, firm: Any) -> bool:

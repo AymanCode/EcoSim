@@ -8,7 +8,7 @@ from payment_reporting import payment_snapshot
 
 def test_payment_snapshot_uses_paid_records_and_live_claims_without_mutation():
     book = SimpleNamespace(
-        paid_income={1: {"gross": 80, "net": 70, "tax": 10, "benefit": 3, "ceo": 5}},
+        paid_income={1: {"gross": 80, "net": 70, "tax": 10, "benefit": 3, "ceo": 5, "ceo_tax": 1}},
         denied_benefits=7,
         unpaid_employed={1: {"shortfall": 2}},
         rent_detail={2: {"current": 9, "arrears": 1, "relief": 2}},
@@ -46,7 +46,7 @@ def test_payment_snapshot_uses_paid_records_and_live_claims_without_mutation():
     assert result["scenario"] == {"timing": "income_first", "care": "covered", "assistance": "mixed"}
     assert result["income"] == {
         "ordinary_gross": 80, "ordinary_net": 70, "ordinary_tax": 10,
-        "benefits_paid": 3, "ceo_paid": 5, "benefits_denied": 7,
+        "benefits_paid": 3, "ceo_paid": 5, "ceo_tax": 1, "benefits_denied": 7,
         "unpaid_employed_count": 1, "unpaid_employed_shortfall": 2,
         "wage_claim_count": 1, "wage_claim_outstanding": 4,
     }

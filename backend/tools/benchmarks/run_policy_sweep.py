@@ -114,7 +114,7 @@ def run_policy_sweep(
                           for spec in specs for seed in seeds],
             metric_schema={"source": "run_policy_sweep.run_policy_sweep + compute_household_stats",
                 "timing": "elapsed_seconds covers the step loop, including settings observations; excludes initialization, final metric collection and sidecar I/O.",
-                "overrides": {"final_unemployment_rate": "1 minus mean household is_employed across all households, regardless of count_cannot_work_as_unemployed."},
+                "overrides": {"final_unemployment_rate": "1 minus mean household has_work across all households, regardless of count_cannot_work_as_unemployed."},
                 "aliases": {"final_gdp": "gdp_this_tick", "final_unemployment_rate": "unemployment_rate",
                     "final_happiness": "mean_happiness", "final_health": "mean_health",
                     "final_government_cash": "government_cash"}},

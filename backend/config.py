@@ -196,6 +196,14 @@ class HouseholdBehaviorConfig:
     quit_when_unpaid: bool = True
     unpaid_weeks_range: Tuple[int, int] = (2, 6)  # least patient, most patient
 
+    # Running a shop is work (income_first, after warm-up; no switch). Someone
+    #   who runs a shop next to a job quits the job once the shop has paid them
+    #   more than a job would for this many weeks in a row. Someone who only
+    #   runs a shop looks for a job again once it has paid them less than an
+    #   ordinary wage for as long. The most careful wait the longest.
+    #   A simulator choice: a month to a quarter of a year.
+    day_job_weeks_range: Tuple[int, int] = (4, 13)
+
     # train_when_worth_it (income_first only; off: anyone out of work with a
     #   skill below 0.5 and over $300 in cash buys a lesson every week).
     #   A person buys a lesson only when the extra pay it brings covers its

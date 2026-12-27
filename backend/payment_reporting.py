@@ -41,7 +41,7 @@ def payment_snapshot(economy: Any) -> dict:
         key: sum(float(row.get(field, 0.0)) for row in paid_income.values())
         for key, field in (("ordinary_gross", "gross"), ("ordinary_net", "net"),
                            ("ordinary_tax", "tax"), ("benefits_paid", "benefit"),
-                           ("ceo_paid", "ceo"))
+                           ("ceo_paid", "ceo"), ("ceo_tax", "ceo_tax"))
     }
     income["benefits_denied"] = float(getattr(book, "denied_benefits", 0.0))
     income["unpaid_employed_count"] = len(getattr(book, "unpaid_employed", {}))

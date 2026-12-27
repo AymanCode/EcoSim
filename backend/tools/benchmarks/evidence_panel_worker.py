@@ -345,11 +345,16 @@ def _category_key(category: Any) -> str:
     return _CATEGORY_SAFE.sub("", str(category or "Other")) or "Other"
 
 
+def _at_work(household: Any) -> bool:
+    """For an employer, or running a shop. An arm that does not know the second only has the first."""
+    return bool(getattr(household, "has_work", household.is_employed))
+
+
 def _labour_force_unemployed(economy: Any) -> set[int]:
     return {
         int(household.household_id)
         for household in economy.households
-        if household.can_work and not household.is_employed
+        if household.can_work and not _at_work(household)
     }
 
 
@@ -466,7 +471,7 @@ def apply_timed_levers(economy: Any, timed: list[dict[str, Any]], saved: dict[st
 
 
 def _labour_flows(economy: Any, previous_unemployed: set[int]) -> dict[str, Any]:
-    employed_now = {int(household.household_id) for household in economy.households if household.is_employed}
+    employed_now = {int(household.household_id) for household in economy.households if _at_work(household)}
     found = len(previous_unemployed & employed_now)
     job_finding = (found / len(previous_unemployed)) if previous_unemployed else None
     layoffs = 0

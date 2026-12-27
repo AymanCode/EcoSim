@@ -441,10 +441,10 @@ def compute_household_stats(households: List[HouseholdAgent]) -> Dict[str, float
     morale = np.array([h.morale for h in households], dtype=float)
     health = np.array([h.health for h in households], dtype=float)
     performance = np.array([h.get_performance_multiplier() for h in households], dtype=float)
-    employment = np.array([1.0 if h.is_employed else 0.0 for h in households], dtype=float)
+    employment = np.array([1.0 if h.has_work else 0.0 for h in households], dtype=float)
     employed_wages = np.array([h.wage for h in households if h.is_employed], dtype=float)
     expected_wages = np.array([h.expected_wage for h in households], dtype=float)
-    unemployed_expected_wages = np.array([h.expected_wage for h in households if not h.is_employed], dtype=float)
+    unemployed_expected_wages = np.array([h.expected_wage for h in households if not h.has_work], dtype=float)
     food_security = np.array([_food_security_ratio(h) for h in households], dtype=float)
     housing_security = np.array([1.0 if _housing_security_flag(h) else 0.0 for h in households], dtype=float)
     pending_healthcare_visits = np.array(
@@ -507,7 +507,7 @@ def _classify_household_state(household: HouseholdAgent) -> str:
     medical_status = (household.medical_training_status or "none").lower()
     if medical_status == "student":
         return "MED_SCHOOL"
-    if household.is_employed:
+    if household.has_work:
         return "WORKING"
     return "UNEMPLOYED"
 
@@ -536,11 +536,11 @@ def compute_household_snapshot_rows(households: List[HouseholdAgent]) -> List[Di
             "household_id": int(household.household_id),
             "state": _classify_household_state(household),
             "medical_status": str((household.medical_training_status or "none").lower()),
-            "employer_id": int(household.employer_id) if household.employer_id is not None else None,
-            "is_employed": bool(household.is_employed),
+            "employer_id": household.workplace_id,
+            "is_employed": bool(household.has_work),
             "can_work": bool(household.can_work),
             "cash_balance": float(household.cash_balance),
-            "wage": float(household.wage),
+            "wage": float(household.weekly_earnings(0.0)),
             "last_wage_income": float(getattr(household, "last_wage_income", 0.0)),
             "last_transfer_income": float(getattr(household, "last_transfer_income", 0.0)),
             "last_dividend_income": float(getattr(household, "last_dividend_income", 0.0)),
@@ -579,11 +579,11 @@ def compute_tracked_household_history_rows(
             "household_id": int(household.household_id),
             "state": _classify_household_state(household),
             "medical_status": str((household.medical_training_status or "none").lower()),
-            "employer_id": int(household.employer_id) if household.employer_id is not None else None,
-            "is_employed": bool(household.is_employed),
+            "employer_id": household.workplace_id,
+            "is_employed": bool(household.has_work),
             "can_work": bool(household.can_work),
             "cash_balance": float(household.cash_balance),
-            "wage": float(household.wage),
+            "wage": float(household.weekly_earnings(0.0)),
             "expected_wage": float(household.expected_wage),
             "reservation_wage": float(household.reservation_wage),
             "health": float(household.health),
@@ -895,9 +895,9 @@ def export_tick_data(
             h.skills_level,
             h.age,
             h.cash_balance,
-            h.employer_id,
-            h.wage,
-            h.is_employed,
+            h.workplace_id,
+            h.weekly_earnings(0.0),
+            h.has_work,
             json.dumps(h.goods_inventory),
             h.happiness,
             h.morale,
@@ -1082,8 +1082,8 @@ def main(
                     snapshot["households"].append({
                         "id": hh_id,
                         "cash": hh.cash_balance,
-                        "employed": hh.is_employed,
-                        "wage": hh.wage if hh.is_employed else 0,
+                        "employed": hh.has_work,
+                        "wage": hh.weekly_earnings(0),
                         "happiness": hh.happiness,
                         "unemployment_duration": hh.unemployment_duration
                     })

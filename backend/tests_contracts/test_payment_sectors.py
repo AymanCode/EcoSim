@@ -22,7 +22,7 @@ def _household(hid, cash):
                  services_consumed_this_tick=0.0, min_food_per_tick=2.0,
                  flows={}, renting_from_firm_id=None, monthly_rent=0.0,
                  owns_housing=False, rent_arrears=0.0, rent_notice_remaining=0,
-                 wage=100.0, employer_id=1, is_employed=True,
+                 weekly_earnings=lambda benefit: 100.0,
                  bank_deposit=0.0, payment_pre_policy_liquidity=0.0,
                  payment_care_due_tick=-1, pending_healthcare_visits=0,
                  queued_healthcare_firm_id=None, next_healthcare_request_tick=10**9)

@@ -130,7 +130,7 @@ def run_sim_benchmark(
                 tick_duration_ms = (time.perf_counter() - step_started) * 1000.0
                 private_active = sum(1 for firm in economy.firms if not getattr(firm, "is_baseline", False))
                 queued_firms = len(getattr(economy, "queued_firms", []))
-                unemployed = sum(1 for household in economy.households if not household.is_employed)
+                unemployed = sum(1 for household in economy.households if not household.has_work)
                 tick_rows.append(
                     {
                         "run_id": run_id,

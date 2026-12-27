@@ -119,7 +119,7 @@ def planning_inputs(
         nominal_access = max(0.0, opening_access)
         expected_income = 0.0
         if early_income and not settled_income:
-            expected_income = net_wage if household.is_employed else benefit
+            expected_income = net_wage if household.has_work else benefit
         received_income = (net_wage + max(0.0, _finite(record.get("benefit", 0.0), "funded benefits"))
                            if settled_income else 0.0)
         # Settled cash already contains received income. Reconstruct the other
@@ -174,7 +174,7 @@ def diagnose_observed_offer(economy: Any, household_id: int, gross_offer: float,
         raise ValueError("Offer tax belief outside [0,1]")
     current = (
         max(0.0, _finite(household.wage, "current gross wage")) * (1.0 - share)
-        if household.is_employed
+        if household.has_work
         else max(0.0, _finite(economy.government.get_unemployment_benefit_level(), "announced benefit"))
     )
     row = {

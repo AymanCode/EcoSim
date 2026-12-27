@@ -141,6 +141,7 @@ describe('eventSentence', () => {
     [ev('hired', { householdId: 56, firmId: 1, firmName: 'BaselineFood' }), 'H56 started work at F1.'],
     [ev('laid_off', { householdId: 13, firmId: 1, firmName: 'BaselineFood' }), 'H13 lost their job at F1.'],
     [ev('laid_off', { householdId: 13, firmId: 1, firmName: 'BaselineFood', text: 'unpaid' }), 'H13 left F1 after weeks without full pay.'],
+    [ev('laid_off', { householdId: 13, firmId: 1, firmName: 'BaselineFood', text: 'runs_own_shop' }), 'H13 left F1 to run their own shop.'],
     [ev('care_denied', { householdId: 25 }), "H25 could not afford a doctor."],
     [ev('care_completed', { householdId: 25, firmId: 4 }), 'H25 saw a doctor.'],
     [ev('policy_changed', { text: 'benefit_level=high' }), 'The town hall set help for people out of work to high.'],
@@ -204,6 +205,8 @@ describe('eventGroupSentence', () => {
     expect(eventGroupSentence(layoffs)).toBe('2 of the families we follow lost their jobs.')
     expect(eventGroupSentence(layoffs.map(event => ({ ...event, text: 'unpaid' })))).toBe('2 of the families we follow left their jobs after weeks without full pay.')
     expect(eventGroupSentence([layoffs[0], { ...layoffs[1], text: 'unpaid' }])).toBe('2 of the families we follow left or lost their jobs.')
+    expect(eventGroupSentence(layoffs.map(event => ({ ...event, text: 'runs_own_shop' })))).toBe('2 of the families we follow left their jobs to run their own shop.')
+    expect(eventGroupSentence([{ ...layoffs[0], text: 'runs_own_shop' }, { ...layoffs[1], text: 'unpaid' }])).toBe('2 of the families we follow left their jobs.')
     const evictions = [7, 8, 9].map(householdId => regime('eviction', { householdId }))
     expect(eventGroupSentence(evictions)).toBe('3 of the families we follow had to move after falling behind on rent.')
     const opened = [1, 2, 3, 4].map(firmId => ({ id: `o${firmId}`, tick: 11, type: 'firm_opened', firmId, firmName: `FoodCo${firmId}`, text: null }))

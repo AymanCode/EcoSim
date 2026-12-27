@@ -202,7 +202,7 @@ def test_live_run_realized_wear_off_and_floor():
         economy = _seeded_economy()
         start = {h.household_id: h.skills_level for h in economy.households}
         prev_skill = dict(start)
-        prev_emp = {h.household_id: h.is_employed for h in economy.households}
+        prev_emp = {h.household_id: h.has_work for h in economy.households}
         wore_off = held = 0
         step = CONFIG.households.skill_loss_per_year_out_of_work / 52.0
         for _ in range(156):
@@ -213,10 +213,10 @@ def test_live_run_realized_wear_off_and_floor():
                 assert bought >= -1e-6 and abs(bought - round(bought)) < 1e-6
                 assert floor - 1e-12 <= h.skills_level <= 1.0
                 before, was_emp = prev_skill[hid], prev_emp[hid]
-                prev_skill[hid], prev_emp[hid] = h.skills_level, h.is_employed
-                if h.education_active_this_tick or was_emp != h.is_employed:
+                prev_skill[hid], prev_emp[hid] = h.skills_level, h.has_work
+                if h.education_active_this_tick or was_emp != h.has_work:
                     continue
-                if h.is_employed:
+                if h.has_work:
                     assert h.skills_level >= before - 1e-12
                 elif before > floor + 1e-12:
                     assert before - h.skills_level == pytest.approx(min(step, before - floor), abs=1e-12)

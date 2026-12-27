@@ -275,8 +275,12 @@ class HouseholdAgent(AgentMixin):
     frugality: Optional[float] = None  # Higher = saves more
     saving_tendency: Optional[float] = None  # Innate thriftiness [0.0, 1.0], initialized randomly in __post_init__
     usual_spending: Optional[float] = None  # Smoothed weekly shopping budget (personal_cushion); None before the first shop
-    shop_employer_id: Optional[int] = None  # Employer at the last weekly shop (own_job_worry)
+    shop_employer_id: Optional[int] = None  # Employer, or the shop they run, at the last weekly shop (own_job_worry)
     weeks_in_job: Optional[float] = None  # Weekly shops with that employer, 0 out of work; None before the first shop
+    runs_firm_id: Optional[int] = None  # The private shop they run (shopkeepers)
+    manager_pay: float = 0.0  # What running it paid them last week, before tax
+    manager_take_home: float = 0.0  # The same after tax; counts as pay at this week's shop
+    shop_pay_streak: int = 0  # Weeks in a row it paid more than a job would; below zero, weeks it paid less
     hard_times: float = 0.0  # Remembered share of weeks out of work and short of savings (hard_times_memory)
     household_service_happiness_base_boost: Optional[float] = None
     healthcare_preference: Optional[float] = None
@@ -705,7 +709,7 @@ class HouseholdAgent(AgentMixin):
         Returns:
             Float in [0.1, 4.0] representing how flexible the household can be on prices.
         """
-        wage_basis = self.wage if self.wage > 0 else self.expected_wage
+        wage_basis = (self.wage + self.manager_pay) or self.expected_wage
         skill_component = self.skills_level * 1.5
         cash_component = min(3.0, money_in_reach(self) / 400.0)
         wage_component = min(3.0, wage_basis / 40.0)
@@ -735,7 +739,7 @@ class HouseholdAgent(AgentMixin):
             median_price = prices[len(prices) // 2]
 
         affordability = self._get_affordability_score()
-        wage_basis = self.wage if self.wage > 0 else self.expected_wage
+        wage_basis = (self.wage + self.manager_pay) or self.expected_wage
         liquid_cash = max(25.0, money_in_reach(self) * 0.2 + wage_basis)
 
         base_cap = min_price * (1.2 + 2.5 * affordability)
@@ -1402,6 +1406,20 @@ class HouseholdAgent(AgentMixin):
         return self.employer_id is not None
 
     @property
+    def has_work(self) -> bool:
+        """Whether they are at work: for an employer, or running a shop."""
+        return self.employer_id is not None or self.runs_firm_id is not None
+
+    @property
+    def workplace_id(self) -> Optional[int]:
+        """The business they work at: their employer, or else the shop they run."""
+        return self.runs_firm_id if self.employer_id is None else self.employer_id
+
+    def weekly_earnings(self, benefit: float) -> float:
+        """What they bring in each week before tax: pay from a job and from running a shop, or the benefit."""
+        return self.wage + self.manager_pay if self.has_work else benefit
+
+    @property
     def can_work(self) -> bool:
         """
         Check whether the household is healthy enough to participate in labor matching.
@@ -1452,6 +1470,10 @@ class HouseholdAgent(AgentMixin):
             "last_week_payout": self.last_week_payout,
             "shop_employer_id": self.shop_employer_id,
             "weeks_in_job": self.weeks_in_job,
+            "runs_firm_id": self.runs_firm_id,
+            "manager_pay": self.manager_pay,
+            "manager_take_home": self.manager_take_home,
+            "shop_pay_streak": self.shop_pay_streak,
             "hard_times": self.hard_times,
             "household_service_happiness_base_boost": self.household_service_happiness_base_boost,
             "healthcare_urgency_threshold": self.healthcare_urgency_threshold,
@@ -1728,7 +1750,7 @@ class HouseholdAgent(AgentMixin):
         amount = self.subsistence_min_cash * 4.0
 
         # Leverage check: total consumption debt < 4× weekly income baseline
-        weekly_wage = self.wage if self.employer_id is not None else self.expected_wage * 0.5
+        weekly_wage = self.weekly_earnings(self.expected_wage * 0.5)
         income_baseline = max(weekly_wage, self.subsistence_min_cash)
         if self.consumption_loan_remaining + amount > income_baseline * 4.0:
             return
@@ -1905,7 +1927,7 @@ class HouseholdAgent(AgentMixin):
         """Credit history once after the coordinator finalizes funded employment."""
 
         # Track experience in category (increment by 1 tick if employed)
-        if self.is_employed:
+        if self.has_work:
             self.unemployment_duration = 0
             if employer_category is not None:
                 if employer_category not in self.category_experience:
@@ -1943,7 +1965,7 @@ class HouseholdAgent(AgentMixin):
                 self.wage_expectation_alpha * self.wage +
                 (1.0 - self.wage_expectation_alpha) * self.expected_wage
             )
-        else:
+        elif self.runs_firm_id is None:
             self.unemployment_duration += 1
 
             # Adaptive decay: the more desperate, the faster expectations drop.
@@ -2003,7 +2025,7 @@ class HouseholdAgent(AgentMixin):
         Returns:
             float: Cost paid if education was pursued, 0.0 otherwise
         """
-        if self.is_employed:
+        if self.has_work:
             return 0.0
         if self.skills_level >= 0.5 or self.cash_balance <= 300.0:
             return 0.0

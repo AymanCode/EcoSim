@@ -452,10 +452,10 @@ def settle_payment_rent(economy):
     # with everyday_banking, a dearer home draws the rest here.
     homeless = [h for h in economy.households if h.renting_from_firm_id is None and h.household_id not in excluded]
     benefit = economy.government.get_unemployment_benefit_level()
-    homeless.sort(key=lambda h: h.wage if h.is_employed else benefit, reverse=True)
+    homeless.sort(key=lambda h: h.weekly_earnings(benefit), reverse=True)
     failures = unaffordable = no_supply = 0
     for household in homeless:
-        income = household.wage if household.employer_id is not None else benefit
+        income = household.weekly_earnings(benefit)
         money = max(0.0, float(money_in_reach(household)))
         ceiling = income * CONFIG.labor_market.rent_affordability_share + money * 0.25
         vacant = [f for f in firms.values() if len(f.current_tenants) < f.max_rental_units]
