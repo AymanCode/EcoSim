@@ -207,6 +207,36 @@ describe('the panel', () => {
       expect(screen.getByLabelText('Tax on paychecks')).toHaveAttribute('aria-valuetext', '15%')
     })
 
+    it('hands out what is picked from then on, and not before', () => {
+      const onDraft = vi.fn()
+      const { rerender } = render(show({ onDraft }))
+      slide('Tax on paychecks', 5)
+      expect(onDraft).not.toHaveBeenCalled()
+      rerender(show({ onDraft, next: 'year' }))
+      expect(onDraft).toHaveBeenLastCalledWith({ wage_tax_rate: 0.25 })
+      slide('Tax on paychecks', 6)
+      expect(onDraft).toHaveBeenLastCalledWith({ wage_tax_rate: 0.3 })
+      rerender(show({ onDraft, pending: { changes: { wage_tax_rate: 0.3 }, error: null, later: true } })) // the year came
+      slide('Tax on paychecks', 5)
+      expect(onDraft).toHaveBeenLastCalledWith({ wage_tax_rate: 0.25 })
+    })
+
+    it('keeps the words of the footer while it slides away', () => {
+      const changes = { wage_tax_rate: 0.25 }
+      const { rerender } = render(show({ next: 'year' }))
+      const foot = () => document.querySelector('.ru-do')
+      slide('Tax on paychecks', 5)
+      press('Undo')
+      expect(document.querySelector('.ru-foot')).toHaveAttribute('aria-hidden', 'true')
+      expect(foot()).toHaveTextContent('Add a year and apply')
+      slide('Tax on paychecks', 5)
+      press('Add a year and apply')
+      rerender(show({ pending: { changes, error: null } }))
+      rerender(show({ rules: { ...DEFAULT_POLICY, ...changes } }))
+      expect(document.querySelector('.ru-foot')).toHaveAttribute('aria-hidden', 'true')
+      expect(foot()).toHaveTextContent('Starts soon')
+    })
+
     it('puts the sentence in the place of a refusal, and gives the refusal back after a new one', () => {
       const pending = { changes: { wage_tax_rate: 0.25 }, error: 'refused' }
       const { rerender } = render(show({ pending, next: 'year' }))

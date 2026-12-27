@@ -8,7 +8,8 @@ Notable changes and decisions for EcoSim, newest first. The project does not use
 
 The simulator is a few weeks ahead of the screen, so a year can be finished while you still see week 49. A rule chosen
 then was refused with no way on. The town hall now says that the change can start next year, keeps your choice and
-offers to add a year and apply it in one press. The date shown is the week the change really starts.
+offers to add a year and apply it in one press. Closing the town hall or changing the map does not lose the choice. The
+date shown is the week the change really starts.
 
 ### 2026-12-26 - What the hiring rule came to
 

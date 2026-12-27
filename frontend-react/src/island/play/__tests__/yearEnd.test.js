@@ -119,6 +119,48 @@ it('does not offer a change that landed just after the end', () => {
   expect(now().rules[0]).toEqual(NOTHING)
 })
 
+it('keeps a choice that was not pressed for its own town, until it is taken back or starts', () => {
+  const { session, now, run, sent } = ended(planOf('A', PAIR))
+  session.keepLater(1, { tax: 0.2, wage: 10 })
+  expect(now().rules).toEqual([NOTHING, { ...NOTHING, later: { tax: 0.2 } }]) // the wage is what it was
+  const kept = now()
+  session.keepLater(1, { tax: 0.2 })
+  expect(now()).toBe(kept)
+  session.keepLater(1, { tax: 0.3 })
+  expect(now().rules[1].later).toEqual({ tax: 0.3 })
+  session.forgetLater(1)
+  session.keepLater(1, {})
+  expect(now().rules).toEqual([NOTHING, NOTHING])
+  session.keepLater(1, { tax: 0.2 })
+  session.addYearWith(1, { tax: 0.2 })
+  expect(now().rules[1]).toEqual({ pending: { tax: 0.2 }, failed: null })
+  session.keepLater(1, { tax: 0.3 }) // on its way, so nothing is picked
+  run.extended(0)
+  run.extended(1)
+  run.receipt(1, [['tax', 0.1, 0.2]])
+  expect(now().rules).toEqual([NOTHING, NOTHING])
+  expect(sent()).toEqual([['extend', 52], ['rules', 1, { tax: 0.2 }]])
+})
+
+it('keeps nothing that was picked earlier in the year', () => {
+  const { session, now, run } = play()
+  session.keepLater(0, { tax: 0.2 })
+  expect(now().rules[0]).toEqual(NOTHING)
+  run.done()
+  expect(now().rules[0]).toEqual(NOTHING)
+})
+
+it('keeps a picked choice when the year is added without it, and never calls it refused', () => {
+  const { session, now, run, sent } = ended()
+  session.keepLater(0, { tax: 0.2 })
+  session.addYear()
+  run.extended(0)
+  expect(now()).toMatchObject({ over: [null], rules: [{ ...NOTHING, later: { tax: 0.2 } }] })
+  expect(sent()).toEqual([['extend', 52]])
+  run.drop()
+  expect(now()).toMatchObject({ state: 'lost', rules: [{ ...NOTHING, later: { tax: 0.2 } }] })
+})
+
 it('takes a change that crossed the end into the year being added, once', () => {
   const { session, now, run, sent } = play(planOf(), 99)
   session.addYear()

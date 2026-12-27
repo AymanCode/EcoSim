@@ -96,6 +96,34 @@ for (const [mode, size] of ['3d', '2d'].flatMap((mode) => SIZES.map((size) => [m
       await expect(panel.getByRole('button', { name: /Start this rule|Try again/ })).toHaveCount(0)
       await look(page, `${mode}-1-chosen`)
 
+      // The choice outlives the panel: another part of the hall, Escape, and later the other map. Undo ends it.
+      const on = rule(panel).getByRole('radio', { name: 'On' })
+      const reopen = async () => {
+        await expect(page.locator('#sheet.on')).toHaveCount(0)
+        await action.press('Enter')
+        await panel.getByRole('tab', { name: 'Builds' }).click()
+      }
+      const still = async () => {
+        await panel.getByRole('tab', { name: 'Builds' }).click()
+        await expect(on).toBeChecked()
+        await expect(sentence).toHaveText(SAYS)
+        await expect(add).toBeVisible()
+      }
+      await page.locator('#sheet [data-v="money"]').click()
+      await expect(panel).toHaveCount(0)
+      await page.locator('#sheet [data-v="leader"]').click()
+      await still()
+      await page.keyboard.press('Escape')
+      await reopen()
+      await still()
+      await panel.getByRole('button', { name: 'Undo' }).click()
+      await page.keyboard.press('Escape')
+      await reopen()
+      await expect(on).not.toBeChecked()
+      await expect(panel).not.toHaveClass(/ru-drafting/)
+      await hire(panel)
+      await still()
+
       // The draft stays while the town plays to its last week, and its rules open again there.
       await page.locator('#play').click()
       await expect(track).toHaveAttribute('aria-valuenow', '52', { timeout: 60_000 })
@@ -108,9 +136,14 @@ for (const [mode, size] of ['3d', '2d'].flatMap((mode) => SIZES.map((size) => [m
       await expect(page.locator('#sheet.on')).toHaveCount(0)
       await page.getByRole('button', { name: mode === '3d' ? '2D map' : '3D islands', exact: true }).click()
       await expect(action).toHaveAccessibleName('See rules', { timeout: 60_000 })
-      await action.press('Enter')
-      await hire(panel)
+      await reopen()
+      await still()
 
+      // From the press to the last frame the footer offers nothing else.
+      await panel.evaluate((node) => {
+        window.offered = []
+        new MutationObserver(() => window.offered.push(node.querySelector('.ru-do').textContent)).observe(node, { childList: true, subtree: true, characterData: true })
+      })
       await add.dblclick()
       await expect(panel.getByRole('status')).toHaveText('Starts soon')
       await expect(sentence).toHaveCount(0)
@@ -123,6 +156,7 @@ for (const [mode, size] of ['3d', '2d'].flatMap((mode) => SIZES.map((size) => [m
       await expect(note).toHaveText(new RegExp(`year 2, week ${effectiveTick - 52}$`))
       await expect(panel).not.toHaveClass(/ru-drafting/)
       await look(page, `${mode}-4-dated`)
+      expect((await page.evaluate(() => window.offered)).filter((words) => /Start this rule|Try again/.test(words))).toEqual([])
       expect(sent).toEqual(['EXTEND', 'CONFIG'])
       expect(await week()).toBeGreaterThanOrEqual(52)
     } finally {
