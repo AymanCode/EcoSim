@@ -66,6 +66,14 @@ class PaymentBook:
         self.funded_payroll_firms = set()
         self.public_program_pay = {}
         self.public_production_pay = {}
+        # The book opens after the policy boundary and lasts for one week.
+        # Avoid checking both controls and classifying every transaction in
+        # an ordinary town without a food program.
+        government = getattr(economy, "government", None)
+        self.food_price_rules = (
+            getattr(government, "food_price_ceiling", None) is not None
+            or getattr(government, "public_grocer", None) is not None
+        )
 
     def __getitem__(self, key):
         return getattr(self, key)
@@ -281,16 +289,13 @@ class PaymentBook:
     def commit_sale(self, household, firm, qty, price, *, public_amount=0.0, bank_amount=0.0, kind="goods"):
         qty, price = _amount(qty), _amount(price)
         public_amount, bank_amount = _amount(public_amount), _amount(bank_amount)
-        food_sale = kind == "goods" and firm.good_category.lower() == "food"
-        if food_sale:
-            government = self.economy.government
-            if (getattr(government, "food_price_ceiling", None) is not None
-                    or getattr(government, "public_grocer", None) is not None):
-                if price != self.economy._legal_food_price(firm, price):
-                    return False
+        balances = self.economy.payment_state.get("food_credit", {})
+        food_week = getattr(self.economy, "government_food_week", None)
+        food_sale = (self.food_price_rules or food_week or balances) and kind == "goods" and firm.good_category.lower() == "food"
+        if self.food_price_rules and food_sale and price != self.economy._legal_food_price(firm, price):
+            return False
         total = qty * price
         private = total - public_amount - bank_amount
-        balances = self.economy.payment_state.get("food_credit", {})
         hid = household.household_id
         credit = 0.0
         if balances and food_sale:
@@ -321,7 +326,6 @@ class PaymentBook:
         self.clearing_payables[firm.firm_id] += total
         self.receipts[firm.firm_id]["units_sold"] += qty
         self.receipts[firm.firm_id]["revenue"] += total
-        food_week = getattr(self.economy, "government_food_week", None)
         if food_week and food_sale:
             food_week["receipts"] += total
             food_week["cash_paid"] += max(0.0, private)
