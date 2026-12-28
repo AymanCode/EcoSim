@@ -38,6 +38,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 import numpy as np
 
 from config import clone_config, use_config
+from governance.protocol import ComparisonChannel, SetupProblem, contains_private_fields
+from governance.session import GovernmentSession
 from policy_schema import ORDERED_LEVERS, POLICY_GROUPS, VALID_LEVERS, normalize_current_policy
 from policy_vectors import PolicyVectorError, policy_group_errors, validate_lever_value, validate_policy_vector
 from experiments import ExperimentError, ExperimentRegistry  # noqa: F401
@@ -164,7 +166,9 @@ app.add_middleware(
 FINISHED_RUN_MESSAGE = "the run is finished; send EXTEND to continue, or START if it finished before its horizon"
 
 # Commands the WebSocket endpoint accepts; anything else gets an "Unknown command" reply.
-VALID_COMMANDS = frozenset({"SETUP", "START", "STOP", "RESET", "CONFIG", "STABILIZERS", "FINISH", "EXTEND", "TRACK"})
+VALID_COMMANDS = frozenset({
+    "SETUP", "START", "STOP", "RESET", "CONFIG", "STABILIZERS", "FINISH", "EXTEND", "TRACK", "GOVERNMENT_HANDOFF",
+})
 
 # Unexpected exceptions are logged with their traceback; the client gets this text and
 # ``code: "internal_error"`` instead of the exception message.
@@ -477,6 +481,7 @@ class SimulationManager:
         self.tick = 0
         self.logs = []
         self.active_websocket = None
+        self.governance: Optional[GovernmentSession] = None
         self.tracked_household_ids: List[int] = []
         self.tracked_firm_ids: List[int] = []
         self.subject_histories: Dict[int, Dict[str, List[Dict[str, float]]]] = {}
@@ -605,6 +610,8 @@ class SimulationManager:
         a user pauses and quickly resumes while the previous tick is finishing.
         """
         self.is_running = True
+        if self.governance:
+            self.governance.resume()
         if self.run_task is not None and not self.run_task.done():
             return False
         self.run_task = asyncio.create_task(self.run_loop())
@@ -613,6 +620,8 @@ class SimulationManager:
     def stop_background_loop(self, *, cancel: bool = False) -> None:
         """Request the tick loop to stop and optionally cancel an active task."""
         self.is_running = False
+        if self.governance:
+            self.governance.pause()
         if cancel and self.run_task is not None and not self.run_task.done():
             self.run_task.cancel()
 
@@ -1613,6 +1622,19 @@ class SimulationManager:
         if len(self.policy_changes) > 5:
             self.policy_changes.pop()
 
+    def record_government_change(self, name: str, value: Any, reason: str) -> None:
+        """Only an enacted choice reaches the ordinary policy and event streams."""
+        self._append_policy_change_ui_record(name, value, reason)
+        self._buffer_policy_action(
+            actor="government", action_type=name, payload={"value": value, "effective_week": self.tick + 1},
+            reason_summary=reason,
+        )
+
+    async def close_government(self) -> None:
+        government, self.governance = self.governance, None
+        if government:
+            await government.close()
+
     def _llm_status_payload(self) -> Dict[str, Any]:
         """Build the live LLM-government status block for the websocket payload."""
         latest = self.latest_government_decision or {}
@@ -2112,12 +2134,19 @@ class SimulationManager:
             raise ValueError("no active simulation; send SETUP first")
         if not await self.halt_background_loop():
             raise RuntimeError("simulation loop did not stop within the timeout")
+        if self.governance:
+            with use_config(self.config):
+                await self.governance.finish(self.tick)
+            # A later extension starts at the acknowledged stop, including
+            # an early finish. Never silently restore unused paid reviews.
+            self.horizon_tick = self.tick
         receipts = await self.drain_pending_config_updates()
         self.run_finished = True  # whatever the warehouse outcome below
         analysis_ready = self._finalize_warehouse_run()
         finished = {
             "type": "FINISHED",
             "tick": self.tick,
+            **({"horizonTick": self.horizon_tick} if self.governance else {}),
             "analysisReady": analysis_ready,
             "runId": self.warehouse_run_id,
             "drained": len(receipts),
@@ -2130,6 +2159,8 @@ class SimulationManager:
             raise ValueError("no active simulation; send SETUP first")
         if isinstance(ticks, bool) or not isinstance(ticks, int) or ticks < 1 or ticks > 5_200:
             raise ValueError("EXTEND ticks must be between 1 and 5200")
+        if self.governance and self.tick < self.horizon_tick:
+            raise ValueError("finish this comparison before adding more time")
         if not self._reopen_warehouse_run():
             raise ValueError("could not reopen the finished warehouse run")
         self.run_finished = False
@@ -2632,8 +2663,15 @@ class SimulationManager:
                 await self._ensure_llm_government()
             history_stride = 25
             while self.is_running and self.active_websocket:
+                if self.governance:
+                    await self.governance.boundary(self.tick)
+                    if not self.is_running:
+                        break
                 if self.horizon_tick is not None and self.tick >= self.horizon_tick:
                     self.is_running = False
+                    if self.governance:
+                        self.governance.pause()
+                        await self.governance.finish(self.tick)
                     # CONFIG queued during the final tick applies now, receipts before the notice; left queued,
                     # FINISH or START would apply it later, over any change made while paused.
                     for receipt in await self.drain_pending_config_updates():
@@ -2664,6 +2702,8 @@ class SimulationManager:
                 with self._random_scope():
                     self.economy.step()
                 self.tick += 1
+                if self.governance:
+                    self.governance.observe(self.tick)
                 if self.people is not None:
                     self.people.flows.add(self.economy)
                 self._record_automatic_policy_changes(
@@ -3174,6 +3214,8 @@ class SimulationManager:
                     "frameBytesPrev": self.last_frame_bytes,
                     "serializeMsPrev": self.last_serialize_ms,
                 }
+                if self.governance:
+                    state["generation"] = self.governance.generation
                 if lean_frame:
                     # Absent, not null: the lean client uses `firms`, `curated` and its own series instead.
                     del state["metrics"]["trackedFirms"]
@@ -3447,6 +3489,8 @@ class SimulationManager:
         next tick boundary and return CONFIG_QUEUED with the same actionId the
         later CONFIG_APPLIED will carry.
         """
+        if self.governance:
+            raise ValueError("Comparison rules are fixed at setup or set by the selected government.")
         if not self.economy:
             raise ValueError("no active simulation; send SETUP first")
         if self.run_finished:
@@ -3815,51 +3859,75 @@ async def websocket_endpoint(websocket: WebSocket):
         await websocket.close(code=1013)
         return
 
-    session_manager.active_websocket = websocket
+    channel = ComparisonChannel(websocket)
+    session_manager.active_websocket = channel
     _log_session_id.set(session_id)
     logger.info("WebSocket connected session=%s", session_id)
-    await websocket.send_json({"type": "SESSION", "sessionId": session_id})
+    await channel.send_json({"type": "SESSION", "sessionId": session_id, **channel.capabilities()})
 
     try:
         while True:
-            raw = await websocket.receive_text()
-            # Guard against oversized payloads (1 MB limit)
-            if len(raw) > 1_048_576:
-                await websocket.send_json({"error": "Payload too large (max 1 MB)"})
+            data = await channel.receive()
+            command = data["command"]
+            if channel.protected:
+                if command == "SETUP":
+                    data.clear()
+                    await channel.send_json({"type": "GOVERNMENT_REJECTED", "message": "Reconnect to start a new comparison."})
+                    continue
+                if not session_manager.governance or data.get("generation") != channel.generation:
+                    await channel.send_json({"type": "GOVERNMENT_REJECTED", "message": "Start a fresh comparison."})
+                    continue
+                if command in {"CONFIG", "STABILIZERS"}:
+                    await channel.send_json({"error": f"{command} failed: comparison settings are locked."})
+                    continue
+            if command == "GOVERNMENT_HANDOFF":
+                controller = session_manager.governance
+                if not controller or not await controller.switch_to_fixed(data.get("week")):
+                    await channel.send_json({"type": "GOVERNMENT_REJECTED", "message": "No matching rate wait."})
                 continue
-            try:
-                data = json.loads(raw)
-            except json.JSONDecodeError:
-                await websocket.send_json({"error": "Invalid JSON"})
-                continue
-
-            command = data.get("command")
             if command not in VALID_COMMANDS:
                 valid = sorted(VALID_COMMANDS)
-                await websocket.send_json({
+                await channel.send_json({
                     "error": f"Unknown command: {command}. Valid: {', '.join(valid)}",
                     "validCommands": valid,
                 })
                 continue
 
             if command == "SETUP":
-                config = data.get("config", {})
+                protected = bool(
+                    {"government_protocol", "generation", "government", "credential"} & data.keys()
+                )
                 try:
                     if session_manager.is_running:
-                        await websocket.send_json({"error": "SETUP failed: stop the active run before starting a new scenario"})
+                        await channel.send_json({"error": "SETUP failed: stop the active run before starting a new scenario"})
                         continue
-                    session_manager.initialize(config)
+                    if protected:
+                        extra = channel.start(data, session_manager)
+                    else:
+                        session_manager.initialize(data.get("config", {}))
+                        extra = {}
                     setup_complete = {
                         "type": "SETUP_COMPLETE",
+                        **extra,
                         "config": session_manager.setup_config,
                         "trackedProfiles": session_manager._tracked_profiles(session_manager.tracked_household_ids),
                     }
                     if session_manager.people is not None:
                         setup_complete["people"] = session_manager.people.setup_payload()
-                    await websocket.send_json(setup_complete)
+                    await channel.send_json(setup_complete)
                 except Exception as e:
-                    logger.exception("SETUP failed session=%s", session_id)
-                    await websocket.send_json(client_error("SETUP failed", e))
+                    if protected:
+                        await session_manager.close_government()
+                        session_manager._close_warehouse_run("stopped")
+                        session_manager.experiment_registry.release(session_id)
+                        session_manager.economy = None
+                        reason = str(e) if isinstance(e, SetupProblem) else "Check the comparison settings."
+                        await channel.send_json({"error": f"SETUP failed: {reason}"})
+                    else:
+                        logger.exception("SETUP failed session=%s", session_id)
+                        await channel.send_json(client_error("SETUP failed", e))
+                finally:
+                    data.clear()
             elif command == "START":
                 if not session_manager.economy:
                      # Auto-initialize if not done yet (fallback)
@@ -3867,32 +3935,37 @@ async def websocket_endpoint(websocket: WebSocket):
                          session_manager.initialize()
                      except Exception as e:
                          logger.exception("Auto-initialize on START failed session=%s", session_id)
-                         await websocket.send_json(client_error("START failed", e))
+                         await channel.send_json(client_error("START failed", e))
                          continue
 
                 at_horizon = session_manager.horizon_tick is not None and session_manager.tick >= session_manager.horizon_tick
                 # A finished run reopens only if it can tick; at the horizon it stays finished.
                 if session_manager.run_finalized and not at_horizon and not session_manager._reopen_warehouse_run():
-                    await websocket.send_json({"error": "START failed: could not reopen the finished warehouse run"})
+                    await channel.send_json({"error": "START failed: could not reopen the finished warehouse run"})
                     continue
                 if at_horizon:
                     session_manager.horizon_notified = False  # START at the horizon answers with HORIZON_REACHED again
                 else:
                     session_manager.run_finished = False  # the run resumes, reopened above if it was finalized
                 session_manager.start_background_loop()
-                await websocket.send_json({"type": "STARTED"})
+                await channel.send_json({"type": "STARTED"})
             elif command == "STOP":
                 if not await session_manager.halt_background_loop():
-                    await websocket.send_json({"error": "STOP failed: simulation loop did not stop within the timeout"})
+                    await channel.send_json({"error": "STOP failed: simulation loop did not stop within the timeout"})
                     continue
                 # Queued actions apply now, in order, so a later paused CONFIG cannot be overwritten on START.
                 for receipt in await session_manager.drain_pending_config_updates():
-                    await websocket.send_json(receipt)
+                    await channel.send_json(receipt)
                 session_manager._flush_warehouse_batches()
-                await websocket.send_json({"type": "STOPPED"})
+                await channel.send_json({"type": "STOPPED"})
             elif command == "RESET":
                 session_manager.stop_background_loop(cancel=True)
+                if channel.protected:
+                    await session_manager.close_government()
+                    session_manager.experiment_registry.release(session_id)
                 session_manager._close_warehouse_run("stopped")
+                if channel.protected:
+                    session_manager.economy = None
                 session_manager.horizon_notified = False
                 session_manager.run_finalized = False  # the close above already ended the finished run
                 session_manager.run_finished = False
@@ -3913,22 +3986,22 @@ async def websocket_endpoint(websocket: WebSocket):
                 session_manager.last_events = []
                 session_manager.last_event_counts = {}
                 session_manager.pending_policy_events = []
-                await websocket.send_json({"type": "RESET", "tick": 0})
+                await channel.send_json({"type": "RESET", "tick": 0})
             elif command == "CONFIG":
                 config_data = data.get("config", {})
                 try:
                     receipt = await session_manager.update_config(config_data)
-                    await websocket.send_json(receipt)
+                    await channel.send_json(receipt)
                 except ValueError as exc:
-                    await websocket.send_json({"error": f"CONFIG failed: {exc}"})
+                    await channel.send_json({"error": f"CONFIG failed: {exc}"})
             elif command == "STABILIZERS":
                 if session_manager.run_finished:
-                    await websocket.send_json({"error": f"STABILIZERS failed: {FINISHED_RUN_MESSAGE}"})
+                    await channel.send_json({"error": f"STABILIZERS failed: {FINISHED_RUN_MESSAGE}"})
                     continue
                 disable_flag = data.get("disable_stabilizers", False)
                 disabled_agents = data.get("disabled_agents", [])
                 session_manager.update_stabilizers(disable_flag, disabled_agents)
-                await websocket.send_json({
+                await channel.send_json({
                     "type": "STABILIZERS_UPDATED",
                     "state": session_manager.stabilizer_state
                 })
@@ -3936,22 +4009,22 @@ async def websocket_endpoint(websocket: WebSocket):
                 try:
                     receipts, finished = await session_manager.finish()
                 except (ValueError, RuntimeError) as exc:
-                    await websocket.send_json({"error": f"FINISH failed: {exc}"})
+                    await channel.send_json({"error": f"FINISH failed: {exc}"})
                 else:
                     # Queued CONFIG applied by FINISH is reported before FINISHED, as STOP does before STOPPED.
                     for receipt in receipts:
-                        await websocket.send_json(receipt)
-                    await websocket.send_json(finished)
+                        await channel.send_json(receipt)
+                    await channel.send_json(finished)
             elif command == "EXTEND":
                 try:
-                    await websocket.send_json(session_manager.extend(data.get("ticks", 52)))
+                    await channel.send_json(session_manager.extend(data.get("ticks", 52)))
                 except (TypeError, ValueError) as exc:
-                    await websocket.send_json({"error": f"EXTEND failed: {exc}"})
+                    await channel.send_json({"error": f"EXTEND failed: {exc}"})
             elif command == "TRACK":
                 try:
-                    await websocket.send_json(session_manager.track(data.get("action"), data.get("householdId")))
+                    await channel.send_json(session_manager.track(data.get("action"), data.get("householdId")))
                 except (TypeError, ValueError, OverflowError) as exc:
-                    await websocket.send_json({"error": f"TRACK failed: {exc}"})
+                    await channel.send_json({"error": f"TRACK failed: {exc}"})
 
     except WebSocketDisconnect:
         session_manager.stop_background_loop(cancel=True)
@@ -3964,6 +4037,8 @@ async def websocket_endpoint(websocket: WebSocket):
         session_registry.close_session(session_id)
         logger.exception("WebSocket loop crashed session=%s", session_id)
         try:
-            await websocket.send_json({"error": f"WebSocket error: {INTERNAL_ERROR_TEXT}", "code": "internal_error"})
+            await channel.send_json({"error": f"WebSocket error: {INTERNAL_ERROR_TEXT}", "code": "internal_error"})
         except Exception as send_error:
             logger.debug(f"Failed to send error message to client: {send_error}")
+    finally:
+        await session_manager.close_government()
