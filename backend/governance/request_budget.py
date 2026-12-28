@@ -7,7 +7,9 @@ GROQ_GPT_OSS_OUTPUT_TOKENS = 1536
 # The 8,000 TPM limit includes completions. Keep margin for the chat template
 # and estimation error, plus a separate allowance for one retry correction.
 GROQ_GPT_OSS_INPUT_TOKENS = 6000
-GROQ_GPT_OSS_REPORT_TOKENS = GROQ_GPT_OSS_INPUT_TOKENS - 160
+CORRECTION_TOKEN_RESERVE = 160
+CORRECTION_BYTE_RESERVE = 256  # Escaped correction text and its two leading newlines.
+GROQ_GPT_OSS_REPORT_TOKENS = GROQ_GPT_OSS_INPUT_TOKENS - CORRECTION_TOKEN_RESERVE
 _TOKEN_PARTS = re.compile(r"[A-Za-z]+|[0-9]{1,3}|[^\x00-\x7f]+|[^\w\s\x80-\U0010ffff]+|_|\s+")
 
 

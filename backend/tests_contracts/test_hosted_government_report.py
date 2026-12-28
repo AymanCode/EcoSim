@@ -13,7 +13,9 @@ from economy import Economy
 from governance.policy import validate_decision, validate_profile
 from governance.provider import HostedProvider
 from governance.report import SYSTEM_PROMPT, build_report, compact_request_report, observe_week, summarize_period
-from governance.request_budget import GROQ_GPT_OSS_INPUT_TOKENS, GROQ_GPT_OSS_OUTPUT_TOKENS, estimate_tokens
+from governance.request_budget import (
+    GROQ_GPT_OSS_INPUT_TOKENS, GROQ_GPT_OSS_OUTPUT_TOKENS, GROQ_GPT_OSS_REPORT_TOKENS, estimate_tokens,
+)
 from governance.session import GovernmentSession
 from policy_schema import PROMPT_POLICY_LEVERS
 import starter_shops
@@ -67,7 +69,9 @@ def town(monkeypatch):
         },
     )
     economy._payment_free_treasury_cash = lambda: Economy._payment_free_treasury_cash(economy)
-    monkeypatch.setattr(starter_shops, "forecast_ordinary_public_payroll", lambda *_: 0.0, raising=False)
+    monkeypatch.setattr(
+        starter_shops, "forecast_ordinary_public_payroll", lambda *_, minimum_wage=None: 0.0, raising=False,
+    )
     return economy
 
 
@@ -145,6 +149,78 @@ def test_missing_and_period_reducers_show_correct_bases_and_no_fabricated_flows(
     assert population["town"]["unemployment_rate"] == .8
     del town.payment_book.rent_receipts
     assert observe_week(town, 18)["sectors"]["housing"]["revenue"] is None
+
+
+def test_household_week_wellbeing_and_surplus_payout_in_citations_and_followup(town):
+    renter, second_renter, landlord = town.households
+    second_renter.renting_from_firm_id = None
+    for field in ("happiness", "health"):
+        setattr(renter, field, .2)
+        setattr(second_renter, field, .4)
+        setattr(landlord, field, .8)
+    town.last_tick_gov_bond_purchases = 6000
+    town.government.last_tick_spending = 6120
+    first = observe_week(town, 14)
+    town.last_tick_gov_bond_purchases = 0
+    town.government.last_tick_spending = 120
+    for field in ("happiness", "health"):
+        setattr(renter, field, .8)
+        setattr(landlord, field, .2)
+    fixed_members = observe_week(town, 15)
+    second_renter.renting_from_firm_id = 111111
+    second = observe_week(town, 15)
+    renter.renting_from_firm_id = second_renter.renting_from_firm_id = None
+    empty = observe_week(town, 16)
+    renter.renting_from_firm_id = 111111
+    town.last_tick_gov_bond_purchases = 6000
+    town.government.last_tick_spending = 6120
+    followup = summarize_period([empty, observe_week(town, 17)])
+
+    for key in ("happiness", "mean_health"):
+        assert first["town"][key] == fixed_members["town"][key] == second["town"][key]
+        assert first["groups"]["renters"][key] == .2
+        assert fixed_members["groups"]["renters"][key] == .8
+        assert first["groups"]["landlords"][key] == .8
+        assert first["groups"]["workers"][key] == .2
+        assert first["groups"]["unemployed"][key] == .4
+        assert first["groups"]["private_grocers"].get(key) is None
+        assert summarize_period([empty])["groups"]["renters"][key] is None
+        assert summarize_period([first, second, empty])["groups"]["renters"][key] == pytest.approx(1.4 / 3)
+    del renter.health
+    del town.last_tick_gov_bond_purchases
+    missing = observe_week(town, 18)
+    assert summarize_period([])["groups"]["renters"] is None
+    assert summarize_period([first, missing])["groups"]["renters"]["mean_health"] is None
+    assert summarize_period([first, missing])["treasury"]["surplus_distribution_paid"] is None
+
+    laws = opening(town)
+    profile = validate_profile({"objective": "Track wellbeing and actual costs."}, laws)
+    report = build_report(town, 15, profile, laws, [first, second], [])
+    assert report["treasury"]["surplus_distribution_paid"] == 6000
+    assert report["treasury"]["spending"] == first["treasury"]["spending"] + second["treasury"]["spending"] == 6240
+    paths = ["groups.renters.happiness", "groups.renters.mean_health", "treasury.surplus_distribution_paid",
+             "groups.landlords.happiness", "groups.workers.mean_health", "groups.unemployed.happiness",
+             "town.households", "town.happiness"]
+    plan = {"changes": {}, "reason": "Wait.", "expected": "Watch renter health.", "risk": "Costs may rise."}
+    decision = validate_decision(json.dumps({**plan, "evidence": paths}), report, town)
+    assert decision["evidence"] == paths
+    for bad_paths in (paths + ["town.mean_health"], paths[:-1] + paths[:1]):
+        with pytest.raises(ValueError, match="^evidence$"):
+            validate_decision(json.dumps({**plan, "evidence": bad_paths}), report, town)
+
+    history = [{"week": 15, "status": "held", "report": report, "decision": decision, "followup": followup}]
+    full = build_report(town, 28, profile, laws, [missing], history)
+    compact = compact_request_report(full, history)
+    for packet in (full, compact):
+        item = packet["previous_reviews"][0]
+        for key in ("happiness", "mean_health"):
+            assert item["cited_results"][f"groups.renters.{key}"] == {
+                "before": pytest.approx(1.4 / 3), "after": .8,
+            }
+        assert item["actual_costs"]["surplus_distribution_paid"] == 6000
+        assert item["cited_results"][paths[2]] == {"before": 6000, "after": 6000}
+    assert "sum of weekly member counts" in full["read_as"]["groups"]["happiness"]
+    assert "summed weekly member counts" in compact["read_as"]["groups"]
     town.payment_book.rent_receipts = {}
     assert observe_week(town, 18)["sectors"]["housing"]["revenue"] == 100
     del town.last_tick_revenue
@@ -262,6 +338,36 @@ def test_maximum_multibyte_profile_and_reviews_fit_a_request_without_losing_the_
     assert len(json.dumps(result, ensure_ascii=False, separators=(",", ":")).encode()) <= 56 * 1024
 
 
+@pytest.mark.parametrize("debt,payout", [(0, 6000), (1, 0)])
+def test_surplus_distribution_records_real_income_first_payout(monkeypatch, debt, payout):
+    manager = SimulationManager()
+    manager.initialize({"num_households": 12, "num_firms": 4, "seed": 42, "payment_sequence": "income_first"})
+    economy = manager.economy
+    economy.government.set_lever("surplus_distribution", "on")
+    original = GovernmentAgent.make_investments
+    collector = economy._collect_misc_revenue
+    received = []
+
+    def at_payout(government):
+        government.cash_balance = 100_000 + government.payment_reserved_cash
+        government.public_debt = debt
+        return original(government)
+
+    def collect(amount):
+        received.append(amount)
+        collector(amount)
+
+    monkeypatch.setattr(GovernmentAgent, "make_investments", at_payout)
+    monkeypatch.setattr(economy, "_collect_misc_revenue", collect)
+    with use_config(manager.config), manager._random_scope():
+        economy.step()
+        period = summarize_period([observe_week(economy, economy.current_tick)])
+    assert period["treasury"]["surplus_distribution_paid"] == economy.last_tick_gov_bond_purchases == payout
+    assert period["treasury"]["spending"] == economy.government.last_tick_spending
+    if payout:
+        assert received.count(payout) == 1
+
+
 @pytest.mark.parametrize("model", ["openai/gpt-oss-20b", "openai/gpt-oss-120b"])
 @pytest.mark.asyncio
 async def test_late_groq_review_keeps_full_archive_and_inspects_the_exact_retry(town, monkeypatch, model):
@@ -369,6 +475,7 @@ async def test_late_groq_review_keeps_full_archive_and_inspects_the_exact_retry(
     corrected_message = user_message + "\n\n" + review["correction"]
     assert requests[1]["messages"][-1]["content"] == corrected_message
     assert all(body["max_completion_tokens"] == GROQ_GPT_OSS_OUTPUT_TOKENS for body in requests)
+    assert estimate_tokens(SYSTEM_PROMPT) + estimate_tokens(user_message) <= GROQ_GPT_OSS_REPORT_TOKENS
     assert estimate_tokens(SYSTEM_PROMPT) + estimate_tokens(corrected_message) <= GROQ_GPT_OSS_INPUT_TOKENS
     assert estimate_tokens(SYSTEM_PROMPT) + estimate_tokens(json.dumps(full, separators=(",", ":"))) > 8000
     published = next(event["period"] for event in events if event["type"] == "GOVERNMENT_PERIOD")
@@ -410,6 +517,32 @@ def test_history_rejects_misaligned_and_nonfinite_or_unknown_citations(town):
     output = build_report(town, 28, profile, laws, [current], history)
     assert "observed_then" not in output["previous_reviews"][0]
     assert "cited_results" not in output["previous_reviews"][0]
+
+
+def test_compact_history_keeps_the_latest_cited_outcome_ahead_of_a_newer_miss(town):
+    laws = opening(town)
+    path = "town.households"
+    period = summarize_period([observe_week(town, 15)])
+    history = [
+        {"week": 15, "status": "held", "report": period, "decision": {"evidence": [path]},
+         "followup": {**period, "from_week": 16, "to_week": 28, "weeks": 13}},
+        {"week": 28, "status": "missed", "report": {**period, "from_week": 28, "to_week": 28}},
+    ]
+    profile = validate_profile({"objective": "Track the latest outcome."}, laws)
+    full = build_report(town, 41, profile, laws, [observe_week(town, 41)], history)
+    # Fill the remaining room with a valid-size UTF-8 objective until the dated
+    # measurements no longer fit together.
+    without_history = compact_request_report({**full, "previous_reviews": []}, [])
+    first_size = estimate_tokens(SYSTEM_PROMPT) + estimate_tokens(
+        json.dumps(without_history, ensure_ascii=False, separators=(",", ":")),
+    )
+    padding = (GROQ_GPT_OSS_REPORT_TOKENS - first_size - 125) // 4
+    assert 0 < padding <= 1200
+    full["government"]["objective"] = chr(0x1F345) * padding
+    compact = compact_request_report(full, history)
+    assert compact["previous_reviews"][0]["week"] == 15
+    assert compact["previous_reviews"][0]["cited_results"] == {path: {"before": 3, "after": 3}}
+    assert compact["government"] == full["government"]
 
 
 @pytest.mark.parametrize("model", ["openai/gpt-oss-20b", "openai/gpt-oss-120b"])

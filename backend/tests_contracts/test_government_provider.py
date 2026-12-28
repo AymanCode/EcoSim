@@ -9,7 +9,11 @@ import httpx
 import pytest
 
 from governance.provider import HostedProvider, ProviderFailure, validate_connection
-from governance.request_budget import estimate_tokens
+from governance.report import EVIDENCE_CORRECTION, SYSTEM_PROMPT
+from governance.request_budget import (
+    CORRECTION_BYTE_RESERVE, CORRECTION_TOKEN_RESERVE, GROQ_GPT_OSS_INPUT_TOKENS,
+    GROQ_GPT_OSS_REPORT_TOKENS, estimate_tokens,
+)
 
 
 class Clock:
@@ -139,6 +143,88 @@ async def test_groq_gpt_oss_rejects_oversized_prompt_before_dispatch(model):
         with pytest.raises(ProviderFailure) as refusal:
             await generate(host, report={"objective": "漢" * 1900}, correction="返" * 110, on_dispatch=unexpected)
         assert (refusal.value.kind, refusal.value.attempted) == ("request_too_large", False)
+    finally:
+        await host.aclose()
+
+
+@pytest.mark.parametrize("model", ["openai/gpt-oss-20b", "openai/gpt-oss-120b"])
+@pytest.mark.asyncio
+async def test_groq_preflight_reserves_correction_on_first_dispatch_and_checks_actual_retry(model):
+    correction = "\n\n" + EVIDENCE_CORRECTION
+    assert correction.isascii()
+    assert len(json.dumps(correction)[1:-1]) <= CORRECTION_BYTE_RESERVE
+    assert estimate_tokens(correction) <= CORRECTION_TOKEN_RESERVE
+    for phrase in ("changes (object)", "reason", "evidence", "expected", "risk", "1-8 unique",
+                   "current dotted paths", "numeric values", "town.households", "groups.renters.happiness"):
+        assert phrase in EVIDENCE_CORRECTION
+    requests, dispatches = [], []
+
+    def transport(request):
+        requests.append(request)
+        return reply(model)
+
+    host = HostedProvider("groq", model, credential(), transport=httpx.MockTransport(transport))
+    try:
+        def packet(limit):
+            report = {"objective": "xxxxx", "previous_reviews": []}
+            overhead = estimate_tokens(SYSTEM_PROMPT) + estimate_tokens(json.dumps(report, separators=(",", ":"))) - 1
+            report["objective"] = "x" * (5 * (limit - overhead))
+            return report
+
+        def send(report, correction=None):
+            return host.generate(SYSTEM_PROMPT, report, on_wait=no_wait,
+                                 on_dispatch=lambda: dispatches.append(True), correction=correction)
+
+        report = packet(GROQ_GPT_OSS_REPORT_TOKENS)
+        await send(report)
+        await send(report, EVIDENCE_CORRECTION)
+        first, retry = (json.loads(request.content) for request in requests)
+        user = first["messages"][-1]["content"]
+        assert json.loads(user) == report
+        assert estimate_tokens(SYSTEM_PROMPT) + estimate_tokens(user) == GROQ_GPT_OSS_REPORT_TOKENS
+        assert retry["messages"][-1]["content"] == user + correction
+        assert first["max_completion_tokens"] == retry["max_completion_tokens"] == 1536
+        for limit, suffix in ((GROQ_GPT_OSS_REPORT_TOKENS + 1, None),
+                              (GROQ_GPT_OSS_INPUT_TOKENS, EVIDENCE_CORRECTION)):
+            with pytest.raises(ProviderFailure) as refusal:
+                await send(packet(limit), suffix)
+            assert (refusal.value.kind, refusal.value.attempted) == ("request_too_large", False)
+        assert len(requests) == len(dispatches) == 2
+    finally:
+        await host.aclose()
+
+
+@pytest.mark.asyncio
+async def test_full_http_body_reserves_escaped_bytes_and_accepts_exactly_64_kib_on_retry():
+    requests = []
+    model = "gpt-4o-mini"
+
+    def transport(request):
+        requests.append(request.content)
+        return reply(model)
+
+    host = HostedProvider("openai", model, credential(), transport=httpx.MockTransport(transport))
+    try:
+        await generate(host, report={"objective": ""})
+        wrapper = len(requests[0])
+        escaped = '\\' * 10
+        escape_bytes = len(json.dumps(json.dumps(escaped)[1:-1])[1:-1])
+        limit = 64 * 1024
+        report = {"objective": escaped + "x" * (limit - CORRECTION_BYTE_RESERVE - wrapper - escape_bytes)}
+        correction = EVIDENCE_CORRECTION + " " * (
+            CORRECTION_BYTE_RESERVE - len(json.dumps("\n\n" + EVIDENCE_CORRECTION)[1:-1])
+        )
+        await generate(host, report=report)
+        await generate(host, report=report, correction=correction)
+        assert [len(content) for content in requests[1:]] == [limit - CORRECTION_BYTE_RESERVE, limit]
+        assert json.loads(requests[-1])["messages"][-1]["content"].endswith("\n\n" + correction)
+        oversized = {"objective": report["objective"] + "x"}
+        for suffix in (None, correction):
+            with pytest.raises(ProviderFailure) as refusal:
+                await generate(host, report=oversized, correction=suffix,
+                               on_dispatch=lambda: pytest.fail("Counted an oversized request"))
+            assert (refusal.value.kind, refusal.value.attempted) == ("request_too_large", False)
+        assert len(requests) == 3
     finally:
         await host.aclose()
 

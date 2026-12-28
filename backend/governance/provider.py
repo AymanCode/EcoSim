@@ -14,8 +14,10 @@ import time
 import httpx
 
 from governance.request_budget import (
+    CORRECTION_BYTE_RESERVE,
     GROQ_GPT_OSS_INPUT_TOKENS,
     GROQ_GPT_OSS_OUTPUT_TOKENS,
+    GROQ_GPT_OSS_REPORT_TOKENS,
     estimate_tokens,
     uses_groq_gpt_oss,
 )
@@ -354,12 +356,12 @@ class HostedProvider:
             if correction:
                 user += "\n\n" + correction
             input_bytes = len(system.encode("utf-8")) + len(user.encode("utf-8"))
-            if (
-                input_bytes > _REQUEST_BYTES
-                or any(credential in value for value in (system, user))
-                or json.dumps(credential, ensure_ascii=False)[1:-1] in user
+            if any(credential in value for value in (system, user)) or (
+                json.dumps(credential, ensure_ascii=False)[1:-1] in user
             ):
                 raise ProviderFailure("invalid")
+            if input_bytes > _REQUEST_BYTES:
+                raise ProviderFailure("request_too_large" if groq_gpt_oss else "invalid")
             output_limit = 2048
             input_size = input_bytes
             family = self._model.split("/", 1)[-1]
@@ -373,7 +375,8 @@ class HostedProvider:
                 output_limit = 8192
             if groq_gpt_oss:
                 input_size = estimate_tokens(system) + estimate_tokens(user)
-                if input_size > GROQ_GPT_OSS_INPUT_TOKENS:
+                token_limit = GROQ_GPT_OSS_INPUT_TOKENS if correction else GROQ_GPT_OSS_REPORT_TOKENS
+                if input_size > token_limit:
                     raise ProviderFailure("request_too_large")
                 output_limit = GROQ_GPT_OSS_OUTPUT_TOKENS
             body = {"model": self._model, "stream": False}
@@ -405,8 +408,10 @@ class HostedProvider:
             request = httpx.Request("POST", _ENDPOINTS[provider], headers=headers, json=body)
         except (TypeError, ValueError, RecursionError):
             failed = True
-        if failed or len(request.content) > _REQUEST_BYTES:
+        if failed:
             raise ProviderFailure("invalid")
+        if len(request.content) > _REQUEST_BYTES - (0 if correction else CORRECTION_BYTE_RESERVE):
+            raise ProviderFailure("request_too_large")
         return request, input_size, output_limit
 
     def _demand(self, account, input_size, output_limit):
