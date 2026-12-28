@@ -11,7 +11,9 @@ from agents import GovernmentAgent
 from config import clone_config, use_config
 from economy import Economy
 from governance.policy import apply_decision, legal_options, validate_decision, validate_initial_policy, validate_profile
+from payments import PaymentBook
 from policy_schema import PROMPT_POLICY_LEVERS
+from server import SimulationManager
 import starter_shops
 
 
@@ -29,7 +31,7 @@ def town(monkeypatch):
     )
     economy._payment_free_treasury_cash = lambda: Economy._payment_free_treasury_cash(economy)
 
-    def forecast(world, program):
+    def forecast(world, program, *, minimum_wage=None):
         return getattr(world, "covered_payroll", 0.0)
 
     monkeypatch.setattr(starter_shops, "forecast_ordinary_public_payroll", forecast)
@@ -272,13 +274,56 @@ def test_subsidy_level_increase_requires_funding_with_an_unchanged_envelope(town
     assert forecast["shortfall_estimate"] == 152
 
 
+def test_retargeting_subsidy_only_requires_cash_when_effective_level_rises(town):
+    gov = town.government
+    gov.cash_balance = 100
+    gov.set_lever("social_spending", "medium")
+    gov.set_lever("sector_subsidy_target", "housing")
+    gov.set_lever("sector_subsidy_level", 10)
+    forecast = {}
+    with pytest.raises(ValueError, match="^insufficient_cash$"):
+        parse(town, {"sector_subsidy_target": "food"}, forecast=forecast)
+    assert forecast["components"]["subsidy_reservation"] == 2
+    assert forecast["amount_tested"] == 752
+    assert forecast["shortfall_estimate"] == 652
+    assert gov.sector_subsidy_target == "housing"
+    assert gov.sector_subsidy_level == 10
+    assert parse(town, {"sector_subsidy_level": 25})["changes"] == {"sector_subsidy_level": 25}
+
+    gov.set_lever("sector_subsidy_target", "food")
+    assert parse(town, {"sector_subsidy_target": "services"})["changes"] == {"sector_subsidy_target": "services"}
+    reduction = {"sector_subsidy_target": "healthcare"}
+    assert parse(town, reduction)["changes"] == reduction
+    repeal = {"sector_subsidy_target": "none", "sector_subsidy_level": 0}
+    assert parse(town, repeal)["changes"] == repeal
+
+
+def test_fiscal_stress_blocks_a_new_effective_subsidy_even_with_enough_cash(town):
+    gov = town.government
+    gov.cash_balance = 1000
+    gov.public_debt = 52_000
+    gov.set_lever("social_spending", "medium")
+    gov.set_lever("sector_subsidy_target", "housing")
+    gov.set_lever("sector_subsidy_level", 10)
+    changes = {"sector_subsidy_target": "food"}
+    with pytest.raises(ValueError, match="^spending_increase_during_fiscal_stress$"):
+        parse(town, changes)
+    assert gov.sector_subsidy_target == "housing"
+
+    gov.public_debt = 0
+    forecast = {}
+    assert parse(town, changes, forecast=forecast)["changes"] == changes
+    assert forecast["amount_tested"] == 770
+    assert forecast["shortfall_estimate"] == 0
+
+
 def test_cash_poor_repeal_is_legal_when_ordinary_payroll_rises(town, monkeypatch):
     gov = town.government
     gov.cash_balance = 0
     gov.set_lever("social_spending", "medium")
     gov.set_lever("public_grocer", {"weekly_units": 10, "unit_price": 2, "weekly_budget": 50})
     monkeypatch.setattr(starter_shops, "forecast_ordinary_public_payroll",
-                        lambda economy, program: 100 if program is None else 0)
+                        lambda economy, program, *, minimum_wage: 100 if program is None else 0)
     hold = {}
     assert parse(town, {}, forecast=hold)["changes"] == {}
     assert hold == legal_options(town, opening_policy(town), profile(town))["budget"]
@@ -288,6 +333,98 @@ def test_cash_poor_repeal_is_legal_when_ordinary_payroll_rises(town, monkeypatch
     assert forecast["components"]["expansion_grant"] == 0
     assert forecast["components"]["ordinary_grocer_payroll_and_claims"] == 100
     assert forecast["shortfall_estimate"] == 850 > hold["shortfall_estimate"]
+
+
+@pytest.fixture
+def server_grocer():
+    manager = SimulationManager()
+    manager.initialize({
+        "num_households": 30, "num_firms": 1, "seed": 42, "payment_sequence": "income_first",
+        "initial_policy": {"minimum_wage_policy": "neutral", "social_spending": "none"},
+    })
+    economy = manager.economy
+    with use_config(manager.config):
+        food = next(firm for firm in economy.firms if starter_shops.is_public_grocer(economy, firm))
+        economy.current_tick = economy.warmup_ticks + 1
+        economy.in_warmup = False
+        economy.post_warmup_stimulus_ticks = 0
+        economy.last_tick_revenue = {food.firm_id: 1000}
+        # Hold employment fixed at the boundary so wages are the only ordinary obligation.
+        for household in economy.households:
+            if household.employer_id is None:
+                household.employer_id = food.firm_id
+        workers = {household.household_id for household in economy.households[:2]}
+        for firm in economy.firms:
+            firm.employees = [worker for worker in firm.employees if worker not in workers]
+        food.employees = sorted(workers)
+        for worker in workers:
+            economy.household_lookup[worker].employer_id = food.firm_id
+        food.wage_offer = 36
+        food.cash_balance = 0
+        food.public_grocer = starter_shops.PublicGrocer(
+            covered=True, ordinary_entitlement=2, protected_workers=workers,
+        )
+        yield economy, food
+
+
+@pytest.mark.parametrize(("net_cash", "wages", "old_grant", "new_grant", "payroll", "accepted"), [
+    pytest.param(82, (36, 36), None, 10, 100, False, id="reject-package"),
+    pytest.param(110, (36, 36), None, 10, 100, True, id="accept-package-and-pay"),
+    pytest.param(82, (36, 36), None, None, 100, False, id="reject-wage-only"),
+    pytest.param(82, (55, 65), None, None, 120, True, id="unchanged-payroll"),
+    pytest.param(105, (36, 36), 40, 5, 100, True, id="grant-savings-cover-wages"),
+    pytest.param(115, (36, 65), None, None, 115, True, id="preserve-higher-contract"),
+])
+def test_server_grocer_funds_staged_wages_as_part_of_the_package(
+    server_grocer, net_cash, wages, old_grant, new_grant, payroll, accepted,
+):
+    economy, food = server_grocer
+    gov = economy.government
+    gov.cash_balance = net_cash / 0.98
+    due = dict(zip(food.employees, wages))
+    food.actual_wages = due.copy()
+    program = {"weekly_units": 10, "unit_price": 2}
+    if old_grant is not None:
+        gov.set_lever("public_grocer", {**program, "weekly_budget": old_grant})
+    before = asdict(gov)
+    opening = legal_options(economy, opening_policy(economy), profile(economy))["budget"]
+    assert opening["components"]["ordinary_grocer_payroll_and_claims"] == sum(wages)
+    changes = {"minimum_wage_policy": "high"}
+    if new_grant is not None:
+        changes["public_grocer"] = {**program, "weekly_budget": new_grant}
+    forecast = {}
+    if accepted:
+        decision = parse(economy, changes, forecast=forecast)
+        assert decision["changes"] == changes
+    else:
+        with pytest.raises(ValueError, match="^insufficient_cash$") as error:
+            parse(economy, changes, forecast=forecast)
+        assert error.value.proposed == changes
+    assert asdict(gov) == before
+    assert food.actual_wages == due
+    assert food.wage_offer == 36
+    reserve = forecast["components"]["subsidy_reservation"]
+    assert forecast["available_now"] - reserve == pytest.approx(net_cash)
+    assert forecast["components"]["ordinary_grocer_payroll_and_claims"] == payroll
+    assert forecast["components"]["expansion_grant"] == (new_grant or 0)
+    assert forecast["amount_tested"] - reserve == pytest.approx(payroll + (new_grant or 0))
+    assert forecast["shortfall_estimate"] == pytest.approx(max(0, payroll + (new_grant or 0) - net_cash))
+
+    if accepted:
+        assert apply_decision(economy, decision) == changes
+        assert food.wage_offer == 50
+        assert food.actual_wages == due
+        food.apply_labor_outcome({})
+        expected_pay = {worker: max(wage, 50) for worker, wage in due.items()}
+        assert food.actual_wages == expected_pay
+        if net_cash >= payroll:
+            economy.payment_state["restrictions"]["G"] = reserve
+            economy.payment_book = PaymentBook(economy)
+            starter_shops.cover_pay(economy, food.actual_wages)
+            economy.payment_book.settle_income(food.actual_wages)
+            assert economy.last_tick_gov_public_grocer_pay == pytest.approx(payroll)
+            for worker, wage in expected_pay.items():
+                assert economy.payment_book.current_paid_by_firm_worker[(food.firm_id, worker)] == pytest.approx(wage)
 
 
 def test_forecast_respects_phase_reservations_and_credit_ceiling(town):

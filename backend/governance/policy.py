@@ -263,7 +263,9 @@ def _budget(economy, staged, gdp):
     components = {
         "stimulus": stimulus,
         "subsidy_reservation": subsidy,
-        "ordinary_grocer_payroll_and_claims": starter_shops.forecast_ordinary_public_payroll(economy, grocer),
+        "ordinary_grocer_payroll_and_claims": starter_shops.forecast_ordinary_public_payroll(
+            economy, grocer, minimum_wage=staged.get_minimum_wage(),
+        ),
         "expansion_grant": grocer["weekly_budget"] if grocer else 0.0,
         "grocery_credit_grants": min(food_authorized, eligible_count(people) * WEEKLY_GRANT),
         "unfunded_services_project": max(0.0, project_cost - holds.get("project", 0.0)),
@@ -308,6 +310,12 @@ def _budget(economy, staged, gdp):
 
 def _expansion_increases(current, proposed):
     return proposed is not None and (current is None or proposed["weekly_budget"] > current["weekly_budget"])
+
+
+def _effective_subsidy_level(economy, policy):
+    if economy.payment_sequence == "income_first" and policy["sector_subsidy_target"] not in {"food", "services"}:
+        return 0
+    return policy["sector_subsidy_level"]
 
 
 def _stress(economy, gdp):
@@ -407,7 +415,8 @@ def legal_options(economy, policy: dict, profile: dict) -> dict:
             "ban requires off and a zero budget. Other typed bans disable their complete programs.",
             "Active food credit needs a positive budget. Sector subsidy and price stabilization both need "
             "a target and an active level. Clear both fields to disable either. Bailouts need a matching "
-            "scope and positive budget. Off requires no target or budget.",
+            "scope and positive budget. Off requires no target or budget. Only Food and Services draw "
+            "on the sector subsidy reserve in income_first towns.",
             "New public works requires latest-week unemployment of at least 25%, startup money and the "
             "fiscal reserve. A wage-floor increase requires latest-week unemployment below 30%.",
             "Negative cash or public debt at least annualized GDP blocks tax cuts and spending increases. "
@@ -486,22 +495,32 @@ def _validate_package(economy, report, proposed, forecast):
     stress = _stress(economy, gdp)
     for lever, value in changes.items():
         _individual_guard(economy, lever, current[lever], value, unemployment, stress)
+    subsidy_increases = _effective_subsidy_level(economy, candidate) > _effective_subsidy_level(economy, current)
+    if stress and subsidy_increases:
+        raise ValueError("spending_increase_during_fiscal_stress")
     staged = _stage(government, changes)
     after = _budget(economy, staged, gdp)
     if forecast is not None:
         forecast.update(after)
     if after["shortfall_estimate"] > _EPSILON:
         before = _budget(economy, government, gdp)
-        # The subsidy envelope is reserved even at level zero. A higher share
-        # can use more of it without changing the amount reserved in _budget.
+        # Reprice the candidate grocer at the old floor to isolate wage-driven
+        # costs. Repeal alone can bring back ordinary payroll.
+        previous_floor = government.get_minimum_wage()
+        wage_commitment_increases = False
+        if staged.get_minimum_wage() > previous_floor:
+            payroll_at_previous_floor = starter_shops.forecast_ordinary_public_payroll(
+                economy, staged.public_grocer, minimum_wage=previous_floor,
+            )
+            payroll_increase = after["components"]["ordinary_grocer_payroll_and_claims"] - payroll_at_previous_floor
+            wage_commitment_increases = payroll_increase > _EPSILON
         opens_or_increases = (
             any(current[k] == "off" and candidate[k] == "on" for k in ("public_works", "food_credit_policy"))
             or (current["bailout_policy"] == "off" and candidate["bailout_policy"] != "off")
-            or candidate["sector_subsidy_level"] > current["sector_subsidy_level"]
+            or subsidy_increases
+            or wage_commitment_increases
             or any(after["components"][k] > before["components"][k] + _EPSILON for k in _POLICY_COMMITMENTS)
         )
-        # Ordinary fallback payroll can rise on repeal. It counts toward the
-        # tested total but does not itself make repeal a spending increase.
         if opens_or_increases:
             raise ValueError("insufficient_cash")
     return changes
