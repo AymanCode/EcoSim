@@ -3869,7 +3869,11 @@ async def websocket_endpoint(websocket: WebSocket):
         while True:
             data = await channel.receive()
             command = data["command"]
-            if channel.protected and command != "SETUP":
+            if channel.protected:
+                if command == "SETUP":
+                    data.clear()
+                    await channel.send_json({"type": "GOVERNMENT_REJECTED", "message": "Reconnect to start a new comparison."})
+                    continue
                 if not session_manager.governance or data.get("generation") != channel.generation:
                     await channel.send_json({"type": "GOVERNMENT_REJECTED", "message": "Start a fresh comparison."})
                     continue
@@ -3890,7 +3894,7 @@ async def websocket_endpoint(websocket: WebSocket):
                 continue
 
             if command == "SETUP":
-                protected = channel.protected or bool(
+                protected = bool(
                     {"government_protocol", "generation", "government", "credential"} & data.keys()
                 )
                 try:

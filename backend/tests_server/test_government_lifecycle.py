@@ -14,6 +14,7 @@ class Scripted:
         self.answers = iter(answers)
         self.requests = []
         self.closed = False
+        self.releases = 0
         self.dispatched = asyncio.Event()
         self.queue = None
 
@@ -32,6 +33,7 @@ class Scripted:
 
     async def aclose(self):
         self.closed = True
+        self.releases += 1
 
 
 class Clock:
@@ -264,15 +266,17 @@ def test_paused_terminal_result_survives_finish_and_extension(town, how):
         await asyncio.wait_for(blocked.wait(), 1)
         t.control.pause()
         await boundary
+        task = t.control._decision_task
         if how == "expired":
             t.clock.now = 60
         elif how in ("auth", "quota"):
             release.set()
-            await t.control.pending.task
+            await task
+            assert t.reviews()[0]["status"] == ("connection_error" if how == "auth" else "handoff")
         else:
             assert t.control.handoff(15)
             if how == "completed_switch":
-                await t.control.pending.task
+                await task
         # In the other switch case FINISH arrives before the waiting task next runs.
         await t.control.finish(15)
         await t.control.finish(15)
@@ -282,6 +286,133 @@ def test_paused_terminal_result_survives_finish_and_extension(town, how):
         assert t.control.calls == 1
         assert [r["status"] for r in t.reviews()] == ["connection_error" if how == "auth" else "handoff"]
         assert [p["to_week"] for p in t.periods()] == [15, 28, 41, 54, 67]
+
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize("reset", [8, 60])
+def test_quota_timer_updates_the_stopped_town_without_a_command(town, reset):
+    async def check():
+        t = town(rate(reset), "law")
+        waiting, elapsed = asyncio.Event(), asyncio.Event()
+
+        async def wait(switch, seconds):
+            assert seconds == reset
+            waiting.set()
+            await elapsed.wait()
+            return False
+
+        t.control.wait = wait
+        loop = asyncio.create_task(advance(t))
+        await asyncio.wait_for(waiting.wait(), 1)
+        t.control.pause()
+        await loop
+        t.clock.now = reset
+        if reset == 60:
+            elapsed.set()
+            await asyncio.wait_for(t.control._decision_task, 1)
+            assert [r["status"] for r in t.reviews()] == ["handoff"]
+            assert t.provider.releases == 1 and t.control.pending is None
+        else:
+            capture = t.control.send
+            queued = asyncio.Event()
+
+            async def send(message):
+                await capture(message)
+                if message.get("status") == "queued":
+                    queued.set()
+
+            t.control.send = send
+            elapsed.set()
+            await asyncio.wait_for(queued.wait(), 1)
+            assert t.statuses()[-1] == "queued" and not t.control.pending.rate_wait
+            assert t.control.pending.remaining == 52 and not t.reviews()
+        assert not t.control.active.is_set() and not t.changes and t.control.calls == 1
+        if reset < 60:
+            t.control.resume()
+            await t.control.boundary(15)
+            assert len(t.changes) == 1 and t.control.calls == 2
+        await t.control.close()
+
+    asyncio.run(check())
+
+
+@pytest.mark.parametrize("kind", ["auth", "quota"])
+def test_blocked_terminal_delivery_does_not_block_commands_or_lose_cleanup(town, kind):
+    async def check():
+        dispatched, respond = asyncio.Event(), asyncio.Event()
+        sending, cancelled = asyncio.Event(), asyncio.Event()
+
+        async def failure():
+            dispatched.set()
+            await respond.wait()
+            raise ProviderFailure(kind, attempted=True)
+
+        t = town(failure)
+        capture = t.control.send
+
+        async def send(message):
+            await capture(message)
+            if message["type"] == "GOVERNMENT_REVIEW":
+                sending.set()
+                try:
+                    await asyncio.Event().wait()
+                finally:
+                    cancelled.set()
+
+        t.control.send = send
+        loop = asyncio.create_task(advance(t))
+        await asyncio.wait_for(dispatched.wait(), 1)
+        t.control.pause()
+        await loop
+        respond.set()
+        await asyncio.wait_for(sending.wait(), 1)
+        assert t.control.provider is None and t.provider.releases == 1
+        t.control.resume()
+        await asyncio.wait_for(t.control.boundary(15), 1)
+        t.control.pause()
+        await asyncio.wait_for(t.control.finish(15), 1)
+        t.control.resume()
+        await asyncio.wait_for(advance(t, 16, 67), 1)
+        await asyncio.wait_for(t.control.close(), 1)
+        assert cancelled.is_set() and t.control._decision_task.done() and t.control._terminal_task.done()
+        assert len(t.reviews()) == t.provider.releases == t.control.calls == 1
+        assert not t.changes and not t.control.economy.applied
+
+    asyncio.run(check())
+
+
+def test_close_joins_provider_release_when_finish_claims_an_expiring_wait(town):
+    async def check():
+        t = town(rate(60))
+        waiting, closing, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+        async def wait(switch, seconds):
+            waiting.set()
+            await asyncio.Event().wait()
+
+        async def close_provider():
+            closing.set()
+            await release.wait()
+            t.provider.releases += 1
+
+        t.control.wait = wait
+        t.provider.aclose = close_provider
+        loop = asyncio.create_task(advance(t))
+        await asyncio.wait_for(waiting.wait(), 1)
+        t.control.pause()
+        await loop
+        t.clock.now = 60
+        finish = asyncio.create_task(t.control.finish(15))
+        await asyncio.wait_for(closing.wait(), 1)
+        disconnect = asyncio.create_task(t.control.close())
+        await asyncio.sleep(0)
+        assert not disconnect.done() and t.control.provider is None
+        assert t.control.terminal == "handoff" and t.control.pending is None
+        release.set()
+        await asyncio.wait_for(asyncio.gather(finish, disconnect), 1)
+        assert t.provider.releases == t.control.calls == 1
+        assert not t.reviews() and not t.changes
 
     asyncio.run(check())
 

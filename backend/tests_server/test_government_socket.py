@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 import server
 from config import use_config
-from governance import policy, provider
+from governance import policy, provider, report
 from starter_shops import PublicGrocer, is_public_grocer
 
 HOST = "127.0.0.1:8047"
@@ -258,6 +258,201 @@ def test_switch_while_stopped_is_visible_without_advancing_the_town(client, monk
         ws.send_json({"command": "EXTEND", "generation": gen, "ticks": 13})
         assert not any("review" in event for event in recv(ws, gen, "HORIZON_REACHED"))
         assert manager.governance.calls == 1 and manager.tick == 28
+
+
+def test_repeated_setup_preserves_the_paused_review_and_reservation(client, monkeypatch):
+    calls = []
+    respond = asyncio.Event()
+
+    async def handler(request):
+        calls.append(request)
+        await respond.wait()
+        return completion(reply({"food_price_ceiling": 2.5}))
+
+    install_transport(monkeypatch, handler)
+    envelopes = []
+    receive = server.ComparisonChannel.receive
+
+    async def receive_setup(channel):
+        data = await receive(channel)
+        if data["command"] == "SETUP":
+            envelopes.append(data)
+        return data
+
+    monkeypatch.setattr(server.ComparisonChannel, "receive", receive_setup)
+    with socket(client) as ws:
+        gen, manager = hello(ws)
+        ws.send_json(setup(gen))
+        recv(ws, gen, "SETUP_COMPLETE")
+        ws.send_json({"command": "START", "generation": gen})
+        for expected in ("queued", "waiting"):
+            assert recv(ws, gen, "GOVERNMENT_STATUS")[-1]["status"] == expected
+        ws.send_json({"command": "STOP", "generation": gen})
+        recv(ws, gen, "STOPPED")
+        controller = manager.governance
+        state = (
+            controller.pending, controller._decision_task, controller.provider, manager.economy,
+            manager.warehouse_run_id, manager.experiment_registry._by_session[manager.session_id],
+        )
+        for generation in ("stale", gen):
+            competing = setup(generation, config={
+                **SETUP, "experiment_owner": "different-tab", "num_households": 12, "horizon_ticks": 20,
+            })
+            ws.send_json(competing)
+            assert recv(ws, gen)[0]["type"] == "GOVERNMENT_REJECTED"
+            assert envelopes[-1] == {}
+            assert manager.governance is controller and manager.tick == 15 and manager.horizon_tick == 16
+            assert all(actual is original for actual, original in zip((
+                controller.pending, controller._decision_task, controller.provider, manager.economy,
+                manager.warehouse_run_id, manager.experiment_registry._by_session[manager.session_id],
+            ), state))
+        ws.send_json({"command": "GOVERNMENT_HANDOFF", "generation": gen, "week": 15})
+        assert recv(ws, gen)[0]["type"] == "GOVERNMENT_REJECTED"
+        client.portal.call(respond.set)
+        ws.send_json({"command": "START", "generation": gen})
+        events = recv(ws, gen, "HORIZON_REACHED")
+        assert [evt["review"]["applied"] for evt in events if "review" in evt] == [{"food_price_ceiling": 2.5}]
+        assert manager.tick == 16 and len(calls) == 1
+
+
+@pytest.mark.parametrize("block_delivery", [False, True])
+def test_revoked_access_is_reported_without_resuming_a_stopped_socket(client, monkeypatch, block_delivery):
+    respond = asyncio.Event()
+    sending, cancelled = asyncio.Event(), asyncio.Event()
+    reviews = []
+
+    async def handler(request):
+        await respond.wait()
+        return httpx.Response(401, json={"error": {"message": KEY}})
+
+    install_transport(monkeypatch, handler)
+    with socket(client) as ws:
+        gen, manager = hello(ws)
+        ws.send_json({**setup(gen), "credential": KEY + f"-revoked-{block_delivery}"})
+        recv(ws, gen, "SETUP_COMPLETE")
+        ws.send_json({"command": "START", "generation": gen})
+        for expected in ("queued", "waiting"):
+            assert recv(ws, gen, "GOVERNMENT_STATUS")[-1]["status"] == expected
+        ws.send_json({"command": "STOP", "generation": gen})
+        recv(ws, gen, "STOPPED")
+        controller = manager.governance
+        connection = controller.provider
+        send = controller.send
+
+        async def hold_review(event):
+            if event["type"] != "GOVERNMENT_REVIEW":
+                await send(event)
+                return
+            reviews.append(event["review"])
+            sending.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                cancelled.set()
+
+        async def wait_for_review():
+            await asyncio.wait_for(sending.wait(), 2)
+
+        if block_delivery:
+            controller.send = hold_review
+        client.portal.call(respond.set)
+        if block_delivery:
+            client.portal.call(wait_for_review)
+            decision = reviews[0]
+        else:
+            decision = recv(ws, gen, "GOVERNMENT_REVIEW")[-1]["review"]
+        assert decision["status"] == "connection_error" and decision["calls"] == 1
+        assert manager.tick == 15 and not manager.is_running
+        assert controller.pending is controller.provider is connection._credential is None
+        if block_delivery:
+            ws.send_json({"command": "START", "generation": gen})
+            assert recv(ws, gen, "HORIZON_REACHED")[-1]["tick"] == 16
+            ws.send_json({"command": "FINISH", "generation": gen})
+            assert recv(ws, gen, "FINISHED")[-1]["tick"] == 16
+            ws.send_json({"command": "EXTEND", "generation": gen, "ticks": 12})
+            assert recv(ws, gen, "HORIZON_REACHED")[-1]["tick"] == 28
+    if block_delivery:
+        assert cancelled.is_set() and controller._terminal_task.done()
+        assert len(reviews) == controller.calls == 1
+
+
+def test_paused_peers_at_15_and_18_finish_at_common_67_after_quota_handoff(client, monkeypatch):
+    calls = []
+
+    async def handler(request):
+        calls.append(request)
+        return httpx.Response(429, headers={"retry-after": "60"}, json={})
+
+    install_transport(monkeypatch, handler)
+    with socket(client) as ai, socket(client) as fixed:
+        gen_a, town_a = hello(ai)
+        gen_b, town_b = hello(fixed)
+        ai.send_json({**setup(gen_a, config={**SETUP, "horizon_ticks": 18}), "credential": KEY + "-paired"})
+        fixed.send_json(setup(gen_b, hosted=False, config={**SETUP, "horizon_ticks": 18, "arm_label": "Town B"}))
+        recv(ai, gen_a, "SETUP_COMPLETE")
+        recv(fixed, gen_b, "SETUP_COMPLETE")
+        elapsed = asyncio.Event()
+        now = 0
+
+        async def wait(switch, seconds):
+            assert 0 < seconds <= 60
+            await elapsed.wait()
+            return False
+
+        town_a.governance.clock = lambda: now
+        town_a.governance.wait = wait
+        ai.send_json({"command": "START", "generation": gen_a})
+        fixed.send_json({"command": "START", "generation": gen_b})
+        for expected in ("queued", "waiting", "rate_wait"):
+            assert recv(ai, gen_a, "GOVERNMENT_STATUS")[-1]["status"] == expected
+        recv(fixed, gen_b, "HORIZON_REACHED")
+        for ws, gen in ((ai, gen_a), (fixed, gen_b)):
+            ws.send_json({"command": "STOP", "generation": gen})
+            recv(ws, gen, "STOPPED")
+        assert (town_a.tick, town_b.tick) == (15, 18)
+        now = 60
+        client.portal.call(elapsed.set)
+        decision = recv(ai, gen_a, "GOVERNMENT_REVIEW")[-1]["review"]
+        assert decision["status"] == "handoff" and town_a.tick == 15 and not town_a.is_running
+        assert town_a.governance.provider is None
+        for ws, gen, tick in ((ai, gen_a, 15), (fixed, gen_b, 18)):
+            ws.send_json({"command": "FINISH", "generation": gen})
+            assert recv(ws, gen, "FINISHED")[-1]["horizonTick"] == tick
+        for ws, gen, ticks in ((ai, gen_a, 52), (fixed, gen_b, 49)):
+            ws.send_json({"command": "EXTEND", "generation": gen, "ticks": ticks})
+            assert recv(ws, gen, "EXTENDED")[-1]["horizonTick"] == 67
+        for ws, gen in ((ai, gen_a), (fixed, gen_b)):
+            assert not any("review" in event for event in recv(ws, gen, "HORIZON_REACHED"))
+            ws.send_json({"command": "FINISH", "generation": gen})
+            assert recv(ws, gen, "FINISHED")[-1]["tick"] == 67
+        assert len(calls) == town_a.governance.calls == 1
+        assert (town_a.tick, town_b.tick) == (67, 67)
+
+
+def test_invalid_evidence_sends_the_shared_correction_on_the_same_report(client, monkeypatch):
+    prompts = []
+
+    async def handler(request):
+        prompts.append(json.loads(request.content)["messages"])
+        result = reply({})
+        if len(prompts) == 1:
+            result["evidence"] = ["town.unknown_value"]
+        return completion(result)
+
+    install_transport(monkeypatch, handler)
+    with socket(client) as ws:
+        gen, _ = hello(ws)
+        ws.send_json(setup(gen))
+        recv(ws, gen, "SETUP_COMPLETE")
+        ws.send_json({"command": "START", "generation": gen})
+        events = recv(ws, gen, "HORIZON_REACHED")
+        decision = next(event["review"] for event in events if "review" in event)
+        assert decision["status"] == "held" and decision["calls"] == 2
+        assert decision["rejections"][0]["code"] == "evidence"
+        assert decision["correction"] == report.EVIDENCE_CORRECTION
+        assert prompts[0][0] == prompts[1][0]
+        assert prompts[1][-1]["content"] == prompts[0][-1]["content"] + "\n\n" + report.EVIDENCE_CORRECTION
+        assert "unknown_value" not in json.dumps(events + prompts)
 
 
 def test_fixed_comparison_produces_the_same_periods_without_a_provider(client):

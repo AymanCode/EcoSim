@@ -46,7 +46,6 @@ class _Review:
     switch: asyncio.Event = field(default_factory=asyncio.Event)
     rate_wait: bool = False
     handoff_deadline: float | None = None
-    task: asyncio.Task | None = None
 
     @property
     def effective_report(self):
@@ -98,6 +97,9 @@ class GovernmentSession:
         self.calls = 0
         self.history = deque(maxlen=6)
         self.pending: _Review | None = None
+        self._decision_task: asyncio.Task | None = None
+        self._terminal_task: asyncio.Task | None = None
+        self._terminal_sending = False
         self.consumed = 0
         self.observations = []
         self.published = 0
@@ -140,6 +142,7 @@ class GovernmentSession:
         if uses_groq_gpt_oss(self.settings["provider"], self.settings["model"]):
             request_report = report.compact_request_report(observation, previous)
         self.pending = _Review(week, observation, self.settings["wait_seconds"], request_report=request_report)
+        self._decision_task = None
         return self.pending
 
     async def boundary(self, week: int):
@@ -147,23 +150,43 @@ class GovernmentSession:
         if self.closed or not due(week) or self.consumed >= week:
             return
         await self._period(week)
+        if self.closed or self.consumed >= week:
+            return
         if self.provider is None:
             self.consumed = week
             self.observations.clear()
             return
         review = self.pending or self._freeze(week)
+        task = self._decision_task
+        if task is not None and task.done():
+            await self._consume_completed(review, task)
+            return
         if not self.active.is_set():
             return
-        if review.task is None:
-            review.task = asyncio.create_task(self._decide(review))
+        if task is None:
+            task = self._decision_task = asyncio.create_task(self._run_review(review))
         stopped = asyncio.create_task(self.paused.wait())
         try:
             # asyncio.wait leaves a dispatched request alive across STOP.
-            await asyncio.wait((review.task, stopped), return_when=asyncio.FIRST_COMPLETED)
+            await asyncio.wait((task, stopped), return_when=asyncio.FIRST_COMPLETED)
         finally:
             stopped.cancel()
-        if self.pending is review and self.active.is_set() and review.task.done():
-            await self._consume(review, *review.task.result())
+        if task.done():
+            await self._consume_completed(review, task)
+
+    async def _run_review(self, review: _Review):
+        result = await self._decide(review)
+        if result[0] in {"handoff", "connection_error"}:
+            await self._consume(review, *result)
+            return None
+        return result
+
+    async def _consume_completed(self, review: _Review, task: asyncio.Task):
+        if task.cancelled():
+            return
+        result = task.result()
+        if result is not None and (self.active.is_set() or result[0] in {"handoff", "connection_error"}):
+            await self._consume(review, *result)
 
     async def _status(self, review: _Review, status: str, **extra):
         if self.pending is review:
@@ -213,13 +236,16 @@ class GovernmentSession:
             review.remaining = max(0.0, left - max(0.0, self.clock() - started))
         if expires or review.remaining <= 0:
             raise _Handoff("The wait ended. The current rules will stay in force.")
+        if not self.active.is_set():
+            await self._status(review, "queued")
 
     async def _attempt(self, review: _Review, correction: str | None):
         notice = None
+        provider = self.provider
 
         def dispatch():
             nonlocal notice
-            if self.closed or self.pending is not review:
+            if self.closed or self.pending is not review or self.provider is not provider:
                 raise asyncio.CancelledError
             if not self.active.is_set():
                 raise _Paused
@@ -236,8 +262,12 @@ class GovernmentSession:
             await self._rate_wait(review, seconds)
 
         await self._status(review, "queued")
+        if self.closed or self.pending is not review or self.provider is not provider:
+            raise asyncio.CancelledError
+        if not self.active.is_set():
+            raise _Paused
         try:
-            return await self.provider.generate(
+            return await provider.generate(
                 report.SYSTEM_PROMPT, copy.deepcopy(review.effective_report),
                 on_dispatch=dispatch, on_wait=cooldown, correction=correction,
             )
@@ -299,7 +329,10 @@ class GovernmentSession:
                         "attempt": review.attempts, "code": code, "proposed": getattr(exc, "proposed", {}),
                         **({"proposal_budget": forecast} if forecast else {}),
                     })
-                    correction = f"The last plan failed validation ({code}). Return one complete, permitted plan."
+                    correction = (
+                        report.EVIDENCE_CORRECTION if code == "evidence"
+                        else f"The last plan failed validation ({code}). Return one complete, permitted plan."
+                    )
                     await self._status(review, "invalid", message=correction)
                     continue
                 review.proposal_budget = forecast or None
@@ -308,7 +341,7 @@ class GovernmentSession:
             return "handoff", None, str(exc)
         return "missed", None, "No valid plan arrived in two attempts. The same rules continue."
 
-    async def _consume(self, review: _Review, status: str, decision: dict | None, message: str | None):
+    async def _consume(self, review: _Review, status: str, decision: dict | None, message: str | None, *, seal=False):
         # No await between the identity check, application and consumption.
         if self.closed or self.pending is not review or self.consumed >= review.week:
             return
@@ -338,22 +371,31 @@ class GovernmentSession:
         self.consumed = review.week
         self.observations.clear()
         self.history.append(record)
+        task = self._decision_task if seal else None
+        if task is not None and not task.done():
+            task.cancel()
         if status in {"handoff", "connection_error"}:
             self.terminal = status
-        await self._emit("REVIEW", review=record)
-        if self.terminal:
-            await self._release_provider()
-
-    async def _release_provider(self):
-        provider, self.provider = self.provider, None
-        if provider:
-            await provider.aclose()
-
-    async def _cancel_review(self):
-        if self.pending and self.pending.task:
-            task = self.pending.task
-            task.cancel()
+            provider, self.provider = self.provider, None
+            terminal = self._terminal_task = asyncio.create_task(self._complete_terminal(provider, task, record))
+            # Stopping the stepper or cancelling a command must leave cleanup owned by close().
+            await asyncio.wait((terminal,))
+            if not self.closed:
+                terminal.result()
+            return
+        if task is not None:
             await asyncio.gather(task, return_exceptions=True)
+        await self._emit("REVIEW", review=record)
+
+    async def _complete_terminal(self, provider, task, record):
+        if task is not None:
+            await asyncio.gather(task, return_exceptions=True)
+        await provider.aclose()
+        self._terminal_sending = True
+        try:
+            await self._emit("REVIEW", review=record)
+        finally:
+            self._terminal_sending = False
 
     async def _seal_review(self, review: _Review):
         """Preserve a terminal outcome even if the player paused before its delivery."""
@@ -362,12 +404,11 @@ class GovernmentSession:
             result = ("handoff", None, "You chose to keep the current rules for the rest of this run.")
         elif review.handoff_deadline is not None and self.clock() >= review.handoff_deadline:
             result = ("handoff", None, "The wait ended. The current rules will stay in force.")
-        elif review.task and review.task.done() and not review.task.cancelled():
-            completed = review.task.result()
-            if completed[0] in {"handoff", "connection_error", "missed"}:
+        elif self._decision_task and self._decision_task.done() and not self._decision_task.cancelled():
+            completed = self._decision_task.result()
+            if completed and completed[0] in {"handoff", "connection_error", "missed"}:
                 result = completed
-        await self._cancel_review()
-        await self._consume(review, *result)
+        await self._consume(review, *result, seal=True)
 
     async def finish(self, week: int):
         """Seal an interrupted review. Retain a partial observation window for EXTEND."""
@@ -383,6 +424,16 @@ class GovernmentSession:
     async def close(self):
         self.closed = True
         self.pause()
-        await self._cancel_review()
+        decision = self._decision_task
+        if self.pending is not None and decision is not None and not decision.done():
+            decision.cancel()
         self.pending = None
-        await self._release_provider()
+        provider, self.provider = self.provider, None
+        terminal = self._terminal_task
+        if terminal is not None and self._terminal_sending:
+            terminal.cancel()
+        tasks = tuple(task for task in (decision, terminal) if task is not None)
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+        if provider is not None:
+            await provider.aclose()
