@@ -38,7 +38,12 @@ function observe(page, credential, captureMetrics = false) {
       const message = JSON.parse(payload)
       if (message.error) problems.push('server error')
       if (message.tick != null) town.tick = message.tick
-      if (captureMetrics && message.metrics && message.tick > 0) town.metrics.push([message.tick, message.metrics])
+      if (captureMetrics && message.metrics && message.tick > 0) {
+        // Check elapsed time separately. A second town changes the server's workload.
+        const { tickComputeMs, ...economy } = message.metrics
+        if (!Number.isFinite(tickComputeMs) || tickComputeMs < 0) problems.push('invalid tick time')
+        town.metrics.push([message.tick, economy])
+      }
       if (message.type === 'GOVERNMENT_PERIOD') town.periods.push(message.period)
       if (message.type === 'GOVERNMENT_STATUS') town.statuses.push([message.week, message.status])
       if (message.type === 'GOVERNMENT_REVIEW') town.reviews.push(message.review)
