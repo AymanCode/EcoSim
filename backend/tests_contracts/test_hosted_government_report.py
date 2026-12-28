@@ -519,6 +519,67 @@ def test_history_rejects_misaligned_and_nonfinite_or_unknown_citations(town):
     assert "cited_results" not in output["previous_reviews"][0]
 
 
+def test_compact_history_keeps_the_plan_and_prediction_with_cited_results_when_they_fit(town, monkeypatch):
+    from governance import report
+
+    laws = opening(town)
+    profile = validate_profile({
+        "objective": "Make enough food available near home. Use a public grocer when private shops leave people "
+                     "short, even if the extra staff and stock use up money we could spend elsewhere in town.",
+        "beliefs": "A public supplier can provide a regular source of affordable food. Give it time to build up "
+                   "stock and reach more households.",
+        "priorities": ["Supply", "Price", "Hunger", "Wages", "Employment", "Costs"],
+        "favor": ["renters", "workers", "unemployed", "landlords", "private_grocers"],
+        "patience": "patient", "risk": "balanced",
+    }, laws)
+    paths = ["groups.renters.happiness", "groups.renters.short_of_food", "food.highest_price",
+             "groups.private_grocers.profit"]
+    before = summarize_period([observe_week(town, 15)])
+    after = summarize_period([observe_week(town, week) for week in range(16, 29)])
+    applied = {"food_price_ceiling": 2, "public_grocer": {"weekly_units": 10, "unit_price": 1, "weekly_budget": 50}}
+    prediction = "I expect fewer renters to go short of food and lower profits for private grocers."
+    history = [{
+        "week": 15, "status": "enacted", "report": {**before, "policy": laws}, "followup": after,
+        "applied": applied, "decision": {"evidence": paths, "expected": prediction},
+    }]
+    full = build_report(town, 28, profile, {**laws, **applied}, [observe_week(town, 28)], history)
+
+    def size(packet):
+        return estimate_tokens(SYSTEM_PROMPT) + estimate_tokens(json.dumps(packet, ensure_ascii=False, separators=(",", ":")))
+
+    # Allow space for the cited outcome, but not two complete sets of group measurements.
+    empty = compact_request_report({**full, "previous_reviews": []}, [])
+    budget = size(empty) + 350
+    assert budget <= GROQ_GPT_OSS_REPORT_TOKENS
+    monkeypatch.setattr(report, "GROQ_GPT_OSS_REPORT_TOKENS", budget)
+    compact = compact_request_report(full, history)
+    recent, = compact["previous_reviews"]
+    assert "observed_then" not in recent and "observed_now" not in recent
+    assert recent["changes"] == applied
+    assert recent["previous_values"] == {"food_price_ceiling": None, "public_grocer": None}
+    assert recent["expected"] == prediction
+    assert recent["actual_costs"]["spending"] == 1560
+    assert recent["evidence"] == paths
+    assert recent["cited_results"] == {path: full["previous_reviews"][0]["cited_results"][path] for path in paths}
+    assert size(compact) <= budget
+
+    # Even a long prediction must leave the cited before/after values intact.
+    history[0]["decision"]["expected"] = chr(0x1F345) * 400
+    verbose = build_report(town, 28, profile, {**laws, **applied}, [observe_week(town, 28)], history)
+    smaller = compact_request_report(verbose, history)
+    trimmed, = smaller["previous_reviews"]
+    assert trimmed["week"] == 15 and "expected" not in trimmed
+    assert trimmed["changes"] == applied
+    assert trimmed["cited_results"] == recent["cited_results"]
+    assert size(smaller) <= budget
+    assert verbose["previous_reviews"][0]["expected"] == history[0]["decision"]["expected"]
+
+    citations = {key: recent[key] for key in ("week", "status", "evidence", "cited_results")}
+    minimum = {**empty, "previous_reviews": [citations]}
+    monkeypatch.setattr(report, "GROQ_GPT_OSS_REPORT_TOKENS", size(minimum))
+    assert compact_request_report(verbose, history) == minimum
+
+
 def test_compact_history_keeps_the_latest_cited_outcome_ahead_of_a_newer_miss(town):
     laws = opening(town)
     path = "town.households"

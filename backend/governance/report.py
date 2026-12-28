@@ -713,13 +713,14 @@ def compact_request_report(full: dict, previous: list) -> dict:
             history.clear()
     if newest_cited is not None and newest_cited not in history:
         # A later missed review may have displaced the last outcome with evidence.
-        # Try the outcome and its costs before spending the budget on uncited history.
+        # Keep the plan and its prediction beside the outcome when space permits.
+        # Never trade the cited measurements for a long prediction or a large plan.
         retained = history[:]
-        result = {key: newest_cited[key] for key in ("week", "status", "evidence", "cited_results", "actual_costs")
-                  if key in newest_cited}
-        for include_costs in (True, False):
-            if not include_costs:
-                result.pop("actual_costs", None)
+        required = ("week", "status", "evidence", "cited_results")
+        plan = ("changes", "previous_values")
+        for extra in ((*plan, "expected", "actual_costs"), (*plan, "expected"),
+                      (*plan, "actual_costs"), plan, ("actual_costs",), ()):
+            result = {key: newest_cited[key] for key in (*required, *extra) if key in newest_cited}
             history[:] = sorted([*retained, result], key=itemgetter("week"))
             while len(history) > 1 and not fits():
                 history.pop(1 if history[0] is result else 0)
