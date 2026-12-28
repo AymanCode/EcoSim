@@ -1,8 +1,9 @@
 import { Fragment } from 'react'
 import {
-  COPY, DEFAULT_POLICY, LEVER_GROUPS, LEVER_OPTIONS, LEVERS, capitalise, landTaxBills, leverName, leverValuePhrase,
+  COPY, DEFAULT_POLICY, FOOD_RULE_COPY, LEVER_GROUPS, LEVER_OPTIONS, LEVERS, capitalise, landTaxBills, leverName, leverValuePhrase,
 } from '../catalog.js'
-import { PROBLEM_LEVERS, policyProblems } from '../policyRules.js'
+import { samePolicyValue as same } from '../live/plan.js'
+import { defaultFoodCreditBudget, PROBLEM_LEVERS, policyProblems } from '../policyRules.js'
 import CurrencyInput from '../../ui/CurrencyInput.jsx'
 import { FOOD_CREDIT_BUDGET_HELP } from '../../foodCredit.js'
 import '../next.css'
@@ -51,7 +52,6 @@ function shows(lever, rules, landTaxAvailable) {
   return true
 }
 
-const same = (a, b) => (typeof a === 'number' && typeof b === 'number' ? Math.abs(a - b) < 1e-9 : String(a) === String(b))
 const toCents = value => Math.round(value * 100) / 100
 
 // The lever's name and, when it differs from the base, a dot. Controls take
@@ -171,15 +171,67 @@ function Lever({ lever, value, changed, id, onPick, foodCreditAvailable, foodCre
 // catalogued levers, numbers as numbers. A group rule the rules break shows under its
 // section. The bailout sector and budget show only when they apply, and the land
 // tax only where the town can charge it, with its weekly bills for `households`.
-export default function LeverEditor({ value, base = DEFAULT_POLICY, onChange, idPrefix = 'levers', foodCreditAvailable = true, foodCreditPending = false, foodCreditBudget = null, landTaxAvailable = true, households = null }) {
+function FoodAmount({ label, value, step = '0.01', min = 0.01, max = 1e9, onChange }) {
+  return (
+    <label className="nx-gov-field">
+      {label}
+      <input type="number" className="nx-select" min={min} max={max} step={step} value={value ?? ''}
+        onChange={event => onChange(event.target.value === '' ? 0 : Number(event.target.value))} />
+    </label>
+  )
+}
+
+function FoodPrograms({ value, onPick }) {
+  const ceiling = value?.food_price_ceiling
+  const grocer = value?.public_grocer
+  const fields = [
+    ['weekly_units', 'Weekly production target (units)', '1', 1, 1e6],
+    ['unit_price', 'Selling price per unit ($)', '0.01', 0.01, 1e9],
+    ['weekly_budget', 'Weekly expansion allowance ($)', '0.01', 0.01, 1e9],
+  ]
+  return (
+    <fieldset className="nx-lgroup">
+      <legend>Food prices and supply</legend>
+      <div className="nx-lever">
+        <h4>Food price ceiling</h4>
+        <p className="nx-lhelp">{FOOD_RULE_COPY.food_price_ceiling.help}</p>
+        {ceiling == null ? (
+          <button type="button" className="nx-abtn" onClick={() => onPick('food_price_ceiling')(0)}>Set a ceiling</button>
+        ) : (
+          <>
+            <FoodAmount label="Highest food price per unit ($)" value={ceiling} onChange={onPick('food_price_ceiling')} />
+            <button type="button" className="nx-abtn" onClick={() => onPick('food_price_ceiling')(null)}>Lift the ceiling</button>
+          </>
+        )}
+      </div>
+      <div className="nx-lever">
+        <h4>Public grocer expansion</h4>
+        <p className="nx-lhelp">{FOOD_RULE_COPY.public_grocer.help}</p>
+        {grocer == null ? (
+          <button type="button" className="nx-abtn" onClick={() => onPick('public_grocer')({ weekly_units: 0, unit_price: 0, weekly_budget: 0 })}>Set up expansion</button>
+        ) : (
+          <>
+            {fields.map(([key, label, step, min, max]) => (
+              <FoodAmount key={key} label={label} step={step} min={min} max={max} value={grocer[key]}
+                onChange={next => onPick('public_grocer')({ ...grocer, [key]: next })} />
+            ))}
+            <button type="button" className="nx-abtn" onClick={() => onPick('public_grocer')(null)}>Repeal expansion</button>
+          </>
+        )}
+      </div>
+    </fieldset>
+  )
+}
+
+export default function LeverEditor({ value, base = DEFAULT_POLICY, onChange, idPrefix = 'levers', foodCreditAvailable = true, foodCreditPending = false, foodCreditBudget = null, landTaxAvailable = true, households = null, comparison = false }) {
   const current = complete(value)
   const baseline = complete(base)
   const problems = Object.entries(policyProblems(current))
   const pick = lever => next => {
     if (lever === 'food_credit_policy' && (foodCreditPending || (next === 'on' && !foodCreditAvailable))) return
-    const option = asOption(lever, next)
+    const option = Object.hasOwn(LEVER_OPTIONS, lever) ? asOption(lever, next) : next
     const resets = lever === 'bailout_policy' ? BAILOUT_RESETS[option] : null
-    onChange({ ...current, [lever]: option, ...resets })
+    onChange({ ...(comparison ? value : null), ...current, [lever]: option, ...resets })
   }
 
   return (
@@ -209,6 +261,21 @@ export default function LeverEditor({ value, base = DEFAULT_POLICY, onChange, id
                   foodCreditPending={foodCreditPending}
                   households={households}
                 />
+                {lever === 'food_credit_policy' && comparison && (
+                  <div className="nx-lever">
+                    <FoodAmount label="Grocery benefit weekly cap ($)" min={0}
+                      value={value?.food_credit_weekly_budget ?? defaultFoodCreditBudget(households ?? 0)}
+                      onChange={pick('food_credit_weekly_budget')} />
+                    <p className="nx-lhelp">{FOOD_CREDIT_BUDGET_HELP}</p>
+                    {Object.hasOwn(value ?? {}, 'food_credit_weekly_budget') && (
+                      <button type="button" className="nx-abtn" onClick={() => {
+                        const next = { ...value }
+                        delete next.food_credit_weekly_budget
+                        onChange(next)
+                      }}>Use the town-size default</button>
+                    )}
+                  </div>
+                )}
                 {lever === 'food_credit_policy' && foodCreditBudget && (
                   <div className="nx-lever">
                     <div className="nx-lhead"><label className="nx-lname" htmlFor={`${idPrefix}-food-credit-budget`}>Grocery benefit weekly cap ($)</label></div>
@@ -231,6 +298,7 @@ export default function LeverEditor({ value, base = DEFAULT_POLICY, onChange, id
           </fieldset>
         )
       })}
+      {comparison && <FoodPrograms value={value} onPick={pick} />}
     </div>
   )
 }

@@ -14,6 +14,7 @@ import NumbersSheet from './numbers/NumbersSheet.jsx'
 import StableText from './components/StableText.jsx'
 import StatCard from './components/StatCard.jsx'
 import StoryChart from './components/StoryChart.jsx'
+import { GovernmentSummary, ReviewDetails } from './government/GovernmentEvidence.jsx'
 import TownHall from './components/TownHall.jsx'
 import Legend from './town/Legend.jsx'
 import MainStreetCard from './town/MainStreetCard.jsx'
@@ -97,7 +98,7 @@ const changedRules = arms => arms.some(arm => (arm.receipts ?? []).some(receipt 
 const END_PHASES = new Set(['horizon', 'finished', 'lost'])
 
 // A live run's end or lost panel, or nothing while it runs.
-function LivePanel({ live, arms, maxTick, horizon, onFollow }) {
+function LivePanel({ live, arms, maxTick, horizon, onFollow, onInspect }) {
   if (live.phase === 'lost') {
     const lostLabel = live.error?.town ?? live.towns?.find(town => town.status === 'lost')?.label
     const lost = live.towns?.find(town => town.label === lostLabel)
@@ -118,12 +119,13 @@ function LivePanel({ live, arms, maxTick, horizon, onFollow }) {
     return (
       <EndPanel
         phase={live.phase}
-        horizon={horizon}
+        horizon={live.phase === 'finished' && arms.every(arm => arm.governmentComparison) ? maxTick : horizon}
         arms={arms}
         tick={maxTick}
         following={live.following !== false}
         onFollow={onFollow}
         onExtend={live.onExtend}
+        onInspect={onInspect}
         onNewExperiment={live.onNewExperiment}
       />
     )
@@ -171,6 +173,8 @@ export default function RunScreen({
   // Which town Main Street shows (by index): the picker's choice, or the town
   // last enlarged. Showing all the towns again leaves it there.
   const [streetTown, setStreetTown] = useState(0)
+  const [review, setReview] = useState(null)
+  const inspect = (index, week) => setReview({ index, week })
   // A live run shows its towns from the first week every town has reached.
   const building = Boolean(live) && maxTick < 1
   // The towns move while the clock plays forward: a live run held on a past
@@ -190,7 +194,7 @@ export default function RunScreen({
     setScrubs(count => count + 1)
     live.onFollow()
   }
-  const panel = live ? <LivePanel live={live} arms={arms} maxTick={maxTick} horizon={horizon} onFollow={follow} /> : null
+  const panel = live ? <LivePanel live={live} arms={arms} maxTick={maxTick} horizon={horizon} onFollow={follow} onInspect={inspect} /> : null
   // New families appear in the live week only, so meeting them waits for a
   // running town and the viewer on the newest week.
   const canReshuffle = live?.phase === 'running' && live.following !== false
@@ -300,11 +304,16 @@ export default function RunScreen({
           arms={arms}
           tick={tick}
           onConfigure={live.onConfigure}
+          onInspect={inspect}
+          onHandoff={live.phase === 'lost' ? null : live.onHandoff}
+          towns={live.towns}
           onClose={closeHall}
           locked={HALL_LOCKS[live.phase] ?? null}
           autoFocus={hallFocus}
         />
       )}
+      {review && <ReviewDetails arm={arms[review.index]} week={review.week}
+        onWeek={week => setReview(previous => ({ ...previous, week }))} onClose={() => setReview(null)} />}
       {numbersOpen && (
         <NumbersSheet
           id={numbersId}
@@ -330,6 +339,21 @@ export default function RunScreen({
               <StableText className="nx-lead" texts={leadTexts} stable="lead" markup={leadHtml}>
                 <Lead text={leadSentence(arms, tick)} arms={arms} />
               </StableText>
+              {live && arms.some(arm => arm.government) && (
+                <section className="nx-government nx-gov-comparison nx-gov-live" aria-label="Government activity">
+                  {arms.map((arm, index) => (
+                    <article key={arm.label} style={{ '--town-color': arm.color }}>
+                      <h3>{arm.label}</h3>
+                      <GovernmentSummary arm={arm} onInspect={week => inspect(index, week)}
+                        onHandoff={live.phase === 'lost' ? null : week => live.onHandoff?.(index, week)}
+                        notice={live.towns?.[index]?.notice} />
+                    </article>
+                  ))}
+                </section>
+              )}
+              {live?.phase === 'paused' && arms.some(arm => arm.governmentComparison) && live.onFinish && (
+                <button type="button" className="nx-abtn" disabled={live.towns.some(town => town.status === 'finishing')} onClick={live.onFinish}>Finish comparison here</button>
+              )}
               <Moments arms={arms} tick={tick} rows={momentRows} live={isLive} />
               {panel}
 

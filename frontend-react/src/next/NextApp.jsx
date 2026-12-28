@@ -66,8 +66,10 @@ function LiveRun({ state, experiment, hallOpen, onHall, onRestart, onNewExperime
         hallOpen,
         onHall,
         onConfigure: experiment.configure,
+        onHandoff: experiment.handoff,
         onTrack: experiment.track,
         onExtend: experiment.extend,
+        onFinish: experiment.finish,
         onRestart,
         onNewExperiment,
       }}
@@ -78,12 +80,27 @@ function LiveRun({ state, experiment, hallOpen, onHall, onRestart, onNewExperime
 // The new app at ?view=next: Set up, live towns on the Run screen, or the
 // recorded demo (?view=next&demo), opened on all the numbers with
 // ?view=next&demo&numbers. Sockets open only when Start is pressed.
+function freezePlan(value) {
+  if (value && typeof value === 'object') {
+    for (const child of Object.values(value)) freezePlan(child)
+    Object.freeze(value)
+  }
+  return value
+}
+
 export default function NextApp({ search = window.location.search, WebSocketImpl = globalThis.WebSocket }) {
   const [screen, setScreen] = useState(() => pickScreen(search))
   // The link's `numbers` applies to the demo it opens, not to a later one.
   const [demoOnNumbers, setDemoOnNumbers] = useState(() => new URLSearchParams(search ?? '').has('numbers'))
   const [problem, setProblem] = useState(null)
   const [plan, setPlan] = useState(null)
+  const [accounts] = useState(() => new Map())
+  const releaseCredentials = () => accounts.clear()
+  useEffect(() => {
+    const clear = () => accounts.clear()
+    window.addEventListener('pagehide', clear)
+    return () => { window.removeEventListener('pagehide', clear); clear() }
+  }, [accounts])
   const [hallOpen, setHallOpen] = useState(false)
   const [demo, setDemo] = useState(DEMO_IDLE)
   const [leaving, setLeaving] = useState(false)
@@ -141,21 +158,31 @@ export default function NextApp({ search = window.location.search, WebSocketImpl
 
   const start = next => {
     setProblem(null)
-    setPlan(next)
+    const snapshot = freezePlan(structuredClone(next))
+    setPlan(snapshot)
     setHallOpen(next.mode === 'play')
-    experiment.start(next)
+    experiment.start(snapshot, accounts, releaseCredentials)
     setScreen('live')
   }
   const restart = () => {
-    if (plan) experiment.start(plan)
+    if (!plan) return
+    if (plan.towns.some(town => town.government && !accounts.has(town.government.provider))) {
+      experiment.leave()
+      setProblem({ kind: 'setup', message: 'Link the provider keys again before restarting your comparison.' })
+      setScreen('setup')
+      return
+    }
+    experiment.start(plan, accounts, releaseCredentials)
   }
   const newExperiment = () => {
     setLeaving(false)
+    releaseCredentials()
     experiment.leave()
     setProblem(null)
     setScreen('setup')
   }
   const watchExample = () => {
+    releaseCredentials()
     experiment.leave()
     setProblem(null)
     setDemoOnNumbers(false)
@@ -170,6 +197,7 @@ export default function NextApp({ search = window.location.search, WebSocketImpl
     <div className={`nx nx-app${live && hallOpen ? ' has-hall' : ''}`}>
       <header className="nx-appbar">
         <div className="nx-brand">{COPY.app.brand}</div>
+        {screen === 'setup' && <a className="nx-abtn is-link nx-island-return" href="?start=town">‹ Island setup</a>}
         {question && <h1 className="nx-question">{question}</h1>}
         <div className="nx-sp" />
         {screen === 'live' && !leaving && (
@@ -191,7 +219,7 @@ export default function NextApp({ search = window.location.search, WebSocketImpl
         {screen !== 'demo' && <button type="button" className="nx-abtn is-link" onClick={watchExample}>{COPY.live.watchExample}</button>}
       </header>
 
-      {screen === 'setup' && <SetupScreen setup={setup} onStart={start} onWatchExample={watchExample} problem={problem} />}
+      {screen === 'setup' && <SetupScreen setup={setup} onStart={start} onWatchExample={watchExample} problem={problem} sharedAccounts={accounts} />}
 
       {live && (
         <LiveRun

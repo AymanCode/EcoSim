@@ -30,7 +30,8 @@ EcoSim started in Fall 2025 as a UC Berkeley club project that I led as project 
 |---|---|
 | Simulation engine | Python 3.11, NumPy |
 | Server | FastAPI, WebSockets, Pydantic |
-| LLM government | LangGraph, with OpenRouter, Groq, LM Studio, or Ollama |
+| Town comparisons | Hosted Groq, OpenRouter, OpenAI or Anthropic via HTTPX |
+| Classic LLM government | LangGraph, with OpenRouter, Groq, LM Studio, or Ollama |
 | Storage | SQLite, PostgreSQL, TimescaleDB |
 | Town view | React 19, Vite, CSS, SVG charts and town drawings |
 | Island view | JavaScript, 3D drawing in the browser |
@@ -84,11 +85,17 @@ Open the town view at http://localhost:5173/?view=next. Vite proxies `/ws` and `
 
 1. **Set up.** Choose **Compare policies** for two to four towns or **Free play** for one town. Select a question or **Build my own** to set each town's rules. Choose the households per town and a run length of 1, 2, 5, or 10 years. All towns share the same size and town number, which sets the random seed.
 2. **Run.** Start the experiment to run the towns side by side. Pause, resume, or scrub the timeline to inspect earlier weeks. **Back to live** returns to the latest week.
-3. **Change rules.** Open **Town hall**, select a town, and edit its taxes, benefits, minimum wage, spending, or other rules. Click **Change from next week** to apply them. The other towns keep their own rules.
+3. **Inspect or change rules.** In a comparison, **Town hall** shows each town's rules and review history. Fixed towns keep their opening rules. AI governments can change theirs at a review. For manual changes, choose **Free play**, open **Town hall**, edit the rules and click **Change from next week**.
 4. **Compare.** The chart shows unemployment, pay, grocery spending, the wealth gap, or town hall cash over time. **Show all the numbers** opens the sheet with prices, savings, business activity, town hall finances, loans, hardship, and wellbeing. Its numbers follow the timeline too.
 5. **Continue.** The end-of-run panel summarises the comparison. Click **Add a year** to keep the towns running, or **Set up another question**.
 
-The town view disables the **Test an AI mayor** card and labels it **No AI model connected**, because an AI mayor needs an LLM connection.
+### Comparing governments
+
+Choose **Test an AI mayor** or **Choose AI government** on an individual town. Write a goal. Beliefs, priorities, groups to favor, temperament and policy bans are optional. **Save type** keeps a copy in this browser. **Saved** lets you reuse, duplicate, rename, delete, export or import it. A saved type contains no API key, provider or starting rules.
+
+For a controlled comparison, choose **Match Town A’s rules** and change one detail in the other town. Each town can start with a food price ceiling or a public grocer plan. **Model and API access** lets you choose the provider and model, link a key for the current session and adjust the 60-second quota wait. Use a trusted EcoSim server. Check the scheduled reviews and maximum attempts before starting. Provider charges can apply. Fixed towns make no calls.
+
+The first review follows week 15. A decision can affect week 16, and reviews recur every 13 weeks. Open a review to see the report, the proposed and applied rules, the public explanation and the next period's measurements. At the end, select the same weeks and group across towns. See [How a town makes government decisions](docs/government.md) for the funding rules, available measurements, quota handoff and offline benchmark.
 
 ![Set-up screen with experiment modes, questions, town rules, population size, and run length](docs/assets/town-setup.png)
 
@@ -191,6 +198,8 @@ npm run lint
 npm run test
 npm run build
 ```
+
+For government browser tests, install Playwright Chromium and activate the backend Python environment. From `frontend-react`, run `npm run test:e2e -- e2e/governments.spec.js` for setup, keyboard and motion checks. Run `npm run test:government` with ports 4187 and 8002 free to exercise all four provider paths against a local WebSocket server. The test host uses in-memory HTTP responses and generates its own test credentials.
 
 Forecasting tests use their own pins: `pip install -r policy_forecasting/requirements.txt` then `python -m pytest policy_forecasting/tests -q`. CI also builds the Docker stack and runs the startup probe in `backend/tools/integration/smoke_startup.py`. Before a refactor that should not change results, save a golden with [`backend/tools/benchmarks/regression_snapshot.py`](backend/tools/benchmarks/regression_snapshot.py) and compare against it afterward. [docs/testing/README.md](docs/testing/README.md) has more detail.
 

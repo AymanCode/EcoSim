@@ -2,6 +2,20 @@
 
 export { resolveSocketUrl } from '../../socketUrl.js'
 
+// A key may only cross the browser origin's /ws proxy.
+export function trustedComparisonSocket(value, location = globalThis.location) {
+  if (!location?.hostname || !location.host) return false
+  const loopback = /^127(?:\.\d{1,3}){3}$/.test(location.hostname) || location.hostname === '[::1]' || location.hostname === 'localhost'
+  const scheme = location.protocol === 'https:' ? 'wss:' : location.protocol === 'http:' && loopback ? 'ws:' : null
+  if (!scheme) return false
+  try {
+    const socket = new URL(value)
+    return socket.href === `${scheme}//${location.host}/ws`
+  } catch {
+    return false
+  }
+}
+
 // The server groups an experiment's sessions by this id (at most 64 characters).
 export function newExperimentId(now = Date.now(), random = Math.random) {
   return `exp-${now.toString(36)}-${Math.floor(random() * 36 ** 6).toString(36).padStart(6, '0')}`

@@ -4,6 +4,12 @@ Notable changes and decisions for EcoSim, newest first. The project does not use
 
 ## Unreleased
 
+### 2026-12-27 · I added a goal-first government editor to town comparisons
+
+I can give each town a different goal or run a fixed town beside it. I can copy a government, change which group it favors and match the towns’ starting rules. I can save a type in this browser or take it to another browser without putting a key in the file.
+
+I added call estimates before the run and a countdown when a provider asks the town to wait. I can inspect a decision in Town hall and compare what happened to the same group over the same weeks in each town.
+
 ### 2026-12-27 · I let a government choose its own policy package
 
 I gave each town its own government and a review calendar. After week 15 and every 13 weeks after that, a government can act on its goal, favor a group or keep the same rules. I kept the check on spending and legal changes in the simulator. A rejected plan leaves every rule intact.

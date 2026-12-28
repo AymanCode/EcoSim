@@ -44,6 +44,39 @@ A valid empty package is `held`. An invalid package is rejected as a whole. An o
 
 Groq's two GPT-OSS choices use a compact explanation of the measurements and the most recent history that fits the request estimate. The review preserves both the complete `report` and, when different, the `request_report` sent with the system instruction. A dispatched correction is recorded separately. The local size estimate leaves room for a 1,536-token completion. It cannot guarantee remaining account quota. See [Groq limits](https://console.groq.com/docs/rate-limits), [OpenRouter limits](https://openrouter.ai/docs/api_reference/limits), [OpenAI limits](https://developers.openai.com/api/docs/guides/rate-limits) and [Anthropic limits](https://platform.claude.com/docs/en/api/rate-limits).
 
+## Using a TLS proxy
+
+The stock Compose site works on loopback. For a remote site, serve the browser and its WebSocket from the same HTTPS origin. Keep the backend private. Forward the original Host including a nonstandard port and the WebSocket upgrade headers. The TLS terminator must overwrite any incoming `X-Forwarded-Proto` with its own scheme.
+
+Here is a Compose override for an existing TLS terminator with the fixed address `172.30.80.2` on the site's private Compose network. The inner nginx container uses `172.30.80.3`. Substitute the actual addresses on a dedicated network. Only the TLS terminator should expose a public port.
+
+```yaml
+services:
+  frontend:
+    ports: !reset []
+    networks:
+      default:
+        ipv4_address: 172.30.80.3
+    volumes:
+      - ./trusted-proxies:/etc/nginx/ecosim-trusted-proxies:ro
+  backend:
+    environment:
+      FORWARDED_ALLOW_IPS: "172.30.80.3"
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.80.0/24
+```
+
+In `trusted-proxies/edge.map`, allow only the directly connected terminator to report HTTPS.
+
+```nginx
+"172.30.80.2|https" https;
+```
+
+The [nginx map](https://nginx.org/en/docs/http/ngx_http_map_module.html) defaults to the scheme it observed. [Uvicorn](https://uvicorn.dev/settings/) must trust the inner nginx address only. Do not set wildcard trust. Use a Compose version that supports [resetting inherited ports](https://docs.docker.com/reference/compose-file/merge/#reset-value). Check the initial `SESSION` before entering a key. A secure, same-origin client should see the comparison protocol. A cross-origin client and a public HTTP client should not.
+
 ## Reproducing an offline comparison
 
 Use Python 3.11 or newer with the backend test dependencies. This benchmark feeds predetermined responses through an in-memory HTTP transport. It checks policy execution and accounting, without measuring a hosted service's economic judgment.

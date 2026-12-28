@@ -106,26 +106,28 @@ describe('NextApp live', { timeout: WHOLE_SCREEN_MS }, () => {
     expect(screen.getByRole('button', { name: 'Start the experiment' })).toBeEnabled()
   })
 
-  test('the Town hall changes Town B\'s minimum wage and shows the receipt', () => {
+  test('the Free play Town hall changes the minimum wage and shows the receipt', () => {
     const { sockets } = app()
-    start()
+    fireEvent.click(screen.getByRole('button', { name: 'Free play' }))
+    start('Start the run')
     connect(sockets)
     run(sockets)
     const toggle = screen.getByRole('button', { name: 'Town hall' })
+    expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(toggle)
     expect(toggle).toHaveAttribute('aria-pressed', 'false')
     fireEvent.click(toggle)
     expect(toggle).toHaveAttribute('aria-pressed', 'true')
     const hall = screen.getByRole('complementary', { name: 'Town hall' })
-    fireEvent.click(within(hall).getByRole('button', { name: 'Town B' }))
     fireEvent.click(within(within(hall).getByRole('group', { name: 'The minimum wage' })).getByRole('button', { name: 'low' }))
     fireEvent.click(within(hall).getByRole('button', { name: 'Change from next week' }))
-    expect(sockets[1].sent.at(-1)).toEqual({ command: 'CONFIG', config: { minimum_wage_policy: 'low' } })
-    expect(sockets[0].commands()).not.toContain('CONFIG')
+    expect(sockets[0].sent.at(-1)).toEqual({ command: 'CONFIG', config: { minimum_wage_policy: 'low' } })
+    expect(sockets).toHaveLength(1)
     flush()
     expect(within(hall).getByText('Waiting for next week…')).toBeInTheDocument()
     act(() => {
-      sockets[1].receive({ type: 'CONFIG_QUEUED', actionId: 'a1', tick: 12 })
-      sockets[1].receive({
+      sockets[0].receive({ type: 'CONFIG_QUEUED', actionId: 'a1', tick: 12 })
+      sockets[0].receive({
         type: 'CONFIG_APPLIED', actionId: 'a1', requested: { minimum_wage_policy: 'low' }, applied: { minimum_wage_policy: 'low' }, rejected: {}, effectiveTick: 13,
       })
     })
@@ -133,6 +135,19 @@ describe('NextApp live', { timeout: WHOLE_SCREEN_MS }, () => {
     expect(within(hall).getByText('Year 1, week 13: A lower minimum wage.')).toBeInTheDocument()
     fireEvent.click(within(hall).getByRole('button', { name: 'Close the town hall' }))
     expect(screen.queryByRole('complementary', { name: 'Town hall' })).toBeNull()
+  })
+
+  test('an older server can run the fixed comparison without a manual policy selector', () => {
+    const { sockets } = app()
+    start()
+    connect(sockets)
+    run(sockets)
+    fireEvent.click(screen.getByRole('button', { name: 'Town hall' }))
+    const hall = screen.getByRole('complementary', { name: 'Town hall' })
+    fireEvent.click(within(hall).getByRole('button', { name: 'Town B' }))
+    expect(within(hall).getByText('Fixed rules · 0 AI calls')).toBeInTheDocument()
+    expect(within(hall).queryByRole('button', { name: 'Change from next week' })).toBeNull()
+    expect(sockets.every(socket => !socket.commands().includes('CONFIG'))).toBe(true)
   })
 
   test('the horizon: FINISH on every town, then the end panel adds a year', () => {
@@ -232,8 +247,9 @@ describe('NextApp live', { timeout: WHOLE_SCREEN_MS }, () => {
     expect(weekShown(container)).toBe('Year 1, week 12')
     fireEvent.click(screen.getByRole('button', { name: 'Town hall' }))
     const hall = screen.getByRole('complementary', { name: 'Town hall' })
-    expect(hall.querySelector('.nx-hall-note')).toHaveTextContent('The run has stopped. Start it again to change the rules.')
-    hall.querySelectorAll('.nx-levers input, .nx-levers select, .nx-levers button').forEach(control => expect(control).toBeDisabled())
+    expect(hall.querySelector('.nx-hall-note')).toHaveTextContent('The run has stopped.')
+    expect(hall.querySelector('.nx-levers')).toBeNull()
+    expect(within(hall).getByText('Rules in force')).toBeInTheDocument()
   })
 
   test('Pause and Resume reach every town', () => {
@@ -348,24 +364,23 @@ describe('NextApp live', { timeout: WHOLE_SCREEN_MS }, () => {
 
   test('paused: a change the town hall applies at once shows as the rules in force, with nothing left to send', () => {
     const { sockets } = app()
-    start()
+    fireEvent.click(screen.getByRole('button', { name: 'Free play' }))
+    start('Start the run')
     connect(sockets)
     run(sockets)
     fireEvent.click(screen.getByRole('button', { name: 'Pause' }))
     flush()
-    fireEvent.click(screen.getByRole('button', { name: 'Town hall' }))
     const hall = screen.getByRole('complementary', { name: 'Town hall' })
-    fireEvent.click(within(hall).getByRole('button', { name: 'Town B' }))
     const wage = () => within(hall).getByRole('group', { name: /^The minimum wage/ })
     const apply = () => within(hall).getByRole('button', { name: 'Change from next week' })
     fireEvent.click(within(wage()).getByRole('button', { name: 'low' }))
     fireEvent.click(apply())
-    expect(sockets[1].sent.at(-1)).toEqual({ command: 'CONFIG', config: { minimum_wage_policy: 'low' } })
+    expect(sockets[0].sent.at(-1)).toEqual({ command: 'CONFIG', config: { minimum_wage_policy: 'low' } })
     flush()
     expect(within(wage()).getByRole('button', { name: 'low' })).toHaveAttribute('aria-pressed', 'true')
     expect(apply()).toBeDisabled()
     act(() => {
-      sockets[1].receive({
+      sockets[0].receive({
         type: 'CONFIG_APPLIED', actionId: 'p1', requested: { minimum_wage_policy: 'low' }, applied: { minimum_wage_policy: 'low' }, rejected: {}, effectiveTick: 13,
       })
     })
@@ -376,7 +391,7 @@ describe('NextApp live', { timeout: WHOLE_SCREEN_MS }, () => {
     // Pressing the value in force again sends nothing.
     fireEvent.click(within(wage()).getByRole('button', { name: 'low' }))
     expect(apply()).toBeDisabled()
-    expect(sockets[1].commands().filter(command => command === 'CONFIG')).toHaveLength(1)
+    expect(sockets[0].commands().filter(command => command === 'CONFIG')).toHaveLength(1)
 
     // Losing a town after that: the fresh start will not repeat the change.
     act(() => { sockets[0].serverClose() })

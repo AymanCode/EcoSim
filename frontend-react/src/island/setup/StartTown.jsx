@@ -263,7 +263,7 @@ export default function StartTown({ onStart, onClose, onCancel, onDone, status =
     } else if (event.key === 'Escape') {
       back()
     } else if (event.key === 'Tab') {
-      const inside = [...root.current.querySelectorAll('button, input')].filter(node =>
+      const inside = [...root.current.querySelectorAll('button, input, a[href]')].filter(node =>
         !node.disabled && node.tabIndex >= 0 && !node.closest('[inert]') && node.getClientRects().length &&
         getComputedStyle(node).visibility === 'visible' && (node.type !== 'radio' || node.checked))
       const first = inside[0], last = inside.at(-1)
@@ -396,6 +396,7 @@ export default function StartTown({ onStart, onClose, onCancel, onDone, status =
             <button type="button" className="st-go" disabled={!validSize} onClick={start}>
               {!validSize && pane !== 'Households' ? 'Choose a valid household count' : invalid && validSize ? 'Check seed' : `Start ${names}`}
             </button>
+            <a className="st-gov-link" href="?view=next&governments">Compare governments, including AI ›</a>
           </>
         )}
       </div>

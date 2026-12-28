@@ -1,5 +1,6 @@
 import { useId } from 'react'
 import { COPY } from '../catalog.js'
+import { GovernmentResults } from '../government/GovernmentEvidence.jsx'
 import { verdict } from '../narration.js'
 import '../next.css'
 
@@ -10,7 +11,7 @@ const YEAR = 52
 // at an earlier week (`following` false) it folds to a slim bar, so the
 // latest verdict does not sit beside that week.
 export default function EndPanel({
-  phase, horizon, arms, tick, following = true, onFollow, onExtend, onNewExperiment,
+  phase, horizon, arms, tick, following = true, onFollow, onExtend, onNewExperiment, onInspect,
 }) {
   const titleId = useId()
   const finished = phase === 'finished'
@@ -32,6 +33,7 @@ export default function EndPanel({
     <section className="nx-endp" aria-labelledby={titleId}>
       <h2 id={titleId}>{COPY.end.up(horizon)}</h2>
       <p className="nx-endp-v">{verdict(arms, tick)}</p>
+      {onInspect && <GovernmentResults arms={arms} onInspect={onInspect} />}
       {!finished && <p className="nx-endp-wait" role="status">{COPY.end.finishing}</p>}
       <div className="nx-endp-act">
         {addYear}

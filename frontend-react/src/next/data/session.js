@@ -135,6 +135,14 @@ export function createArm({ label, color, setup } = {}) {
     firmDirectory: { byId: {}, byName: {} },
     policy: null,
     receipts: [],
+    government: null,
+    governmentComparison: false,
+    governmentStatus: null,
+    governmentHandoff: null,
+    governmentReviews: [],
+    governmentPeriods: [],
+    governmentFollowups: {},
+    governmentDecisionChanges: [],
   }
   refreshHorizon(arm)
   return arm
@@ -263,15 +271,50 @@ function ingestFrame(arm, frame) {
   if (isNumber(frame.horizonTick)) arm.horizonTick = frame.horizonTick
 }
 
+function upsert(items, value, key) {
+  return [...items.filter(item => item[key] !== value[key]), value].sort((a, b) => a[key] - b[key])
+}
+
+function ingestGovernment(arm, message) {
+  if (message.type === 'GOVERNMENT_STATUS' && isNumber(message.week)) {
+    const { week, status, calls, attempts, wait_seconds, remaining_seconds, quota, usage, message: detail } = message
+    arm.governmentStatus = { week, status, calls, attempts, wait_seconds, remaining_seconds, quota, usage, message: detail, receivedAt: performance.now() }
+    if (status === 'handoff') arm.governmentHandoff ??= week
+  } else if (message.type === 'GOVERNMENT_REVIEW' && isNumber(message.review?.week)) {
+    const review = message.review
+    arm.governmentReviews = upsert(arm.governmentReviews, review, 'week')
+    if ((arm.governmentStatus?.week ?? 0) <= review.week) arm.governmentStatus = { week: review.week, status: review.status, calls: review.calls, attempts: review.attempts, usage: review.usage, quota: review.quota, message: review.message }
+    if (review.status === 'handoff') arm.governmentHandoff ??= review.week
+    const applied = plainObject(review.applied)
+    if (isNumber(review.effective_week)) {
+      arm.governmentDecisionChanges = arm.governmentReviews.flatMap(item => isNumber(item.effective_week) ?
+        Object.entries(plainObject(item.applied)).map(([policy, value]) => ({ tick: item.effective_week, policy, value })) : [])
+    }
+    if (Object.keys(applied).length) arm.policy = { ...(arm.policy ?? arm.setup.initial_policy), ...applied }
+  } else if (message.type === 'GOVERNMENT_FOLLOWUP' && isNumber(message.week)) {
+    arm.governmentFollowups = { ...arm.governmentFollowups, [message.week]: message.followup }
+  } else if (message.type === 'GOVERNMENT_PERIOD' && isNumber(message.period?.from_week)) {
+    arm.governmentPeriods = upsert(arm.governmentPeriods, message.period, 'from_week')
+  }
+}
+
 // Folds one server message into the arm, in place, and returns the arm.
 export function ingest(arm, message) {
   if (message?.type === 'SETUP_COMPLETE') {
     const config = message.config ?? {}
     for (const key of WIRE_SETUP) if (config[key] !== undefined) arm.setup[key] = config[key]
     Object.assign(arm.profiles, message.trackedProfiles ?? {})
+    arm.governmentComparison = message.government_protocol === 1
+    arm.government = message.government ?? null
+    if (arm.governmentComparison && config.applied_policy) {
+      arm.setup.initial_policy = { ...config.applied_policy }
+      arm.policy = { ...config.applied_policy }
+    }
+  } else if (typeof message?.type === 'string' && message.type.startsWith('GOVERNMENT_')) {
+    ingestGovernment(arm, message)
   } else if (message?.type === 'TRACKED') {
     Object.assign(arm.profiles, message.profiles ?? {})
-  } else if (message?.type === 'EXTENDED') {
+  } else if (message?.type === 'EXTENDED' || (arm.governmentComparison && message?.type === 'FINISHED')) {
     if (isNumber(message.horizonTick)) arm.horizonTick = message.horizonTick
   } else if (message?.type === 'CONFIG_QUEUED' || message?.type === 'CONFIG_APPLIED') {
     ingestReceipt(arm, message)

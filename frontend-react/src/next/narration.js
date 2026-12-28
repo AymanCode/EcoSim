@@ -398,6 +398,13 @@ export function experimentQuestion(arms) {
   if (!arms?.length) return ''
   if (arms.length === 1) return `What happens in ${arms[0].label}?`
   const count = COUNT_WORDS[arms.length] ?? String(arms.length)
+  if (arms.some(arm => arm.government)) return 'How do these governments compare?'
+  if (arms.every(arm => arm.governmentComparison)) {
+    const first = rulesAt(arms[0], 0)
+    const differences = arms.slice(1).map(arm => describePolicy(rulesDiff(rulesAt(arm, 0), first)))
+    if (differences.every(change => change === NO_CHANGES)) return `What happens when ${count} towns keep the same rules?`
+    return arms.length === 2 ? `What happens with ${differences[0]}?` : `What happens when ${count} towns try different rules?`
+  }
   if (arms.length > 2) {
     const rules = arms.map(arm => describePolicy(arm.setup?.initial_policy))
     return rules.every(rule => rule === rules[0])

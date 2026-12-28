@@ -25,6 +25,8 @@
 // towns without counting as the player's pause, and `finish()`.
 import { addPendingConfig, createArm, failPendingConfig, ingest, isFrame } from '../data/session.js'
 import { setupConfigs } from './plan.js'
+import { trustedComparisonSocket } from './endpoint.js'
+import { PROVIDERS, validModel, validateProfile } from '../government/profile.js'
 
 // A town this many weeks ahead of the slowest running town gets STOP,
 // and START again once the slowest has caught up to this lead.
@@ -47,17 +49,26 @@ const isCommandReply = text => COMMAND_REPLIES.some(pattern => pattern.test(text
 
 const isNumber = value => typeof value === 'number' && Number.isFinite(value)
 
-export function createExperiment({ plan, url, experimentId, owner, WebSocketImpl, onChange, onMessage: onServerMessage }) {
+export function createExperiment({ plan, url, experimentId, owner, WebSocketImpl, onChange, onMessage: onServerMessage, credentials, onCredentialRelease, readOnlyComparisons = false, location = globalThis.location }) {
   const configs = setupConfigs(plan, { experimentId, owner })
   // Until SETUP_COMPLETE confirms it, a town's setup is the config we send.
   const arms = plan.towns.map((town, i) => createArm({ label: town.label, color: town.color, setup: configs[i] }))
   const towns = plan.towns.map(town => ({ label: town.label, status: 'connecting', lastTick: 0, notice: null }))
   const sockets = []
+  const comparison = plan.mode === 'compare' && !plan.peopleEvery
+  if (comparison && readOnlyComparisons) arms.forEach(arm => { arm.fixedComparison = true })
+  const governments = comparison ? plan.towns.map(town => town.government) : []
+  const hosted = governments.some(Boolean)
+  const generations = towns.map(() => null)
+  let setupSent = false
+  let handshakeTimer = null
   const hasSession = towns.map(() => false)
   // Whether the server has answered any town: a socket that closes after that
   // did not fail to reach it.
   const reached = () => hasSession.some(Boolean)
   const finishSent = towns.map(() => false)
+  const expectedExtensions = new Map()
+  const protectedComparison = () => generations.every(Boolean)
   let connected = false
   let started = false // START has gone to every town
   let userPaused = false
@@ -104,7 +115,7 @@ export function createExperiment({ plan, url, experimentId, owner, WebSocketImpl
     const socket = sockets[index]
     if (!socket || socket.readyState !== OPEN) return false
     try {
-      socket.send(JSON.stringify(message))
+      socket.send(JSON.stringify(generations[index] ? { ...message, generation: generations[index] } : message))
       return true
     } catch {
       return false
@@ -127,6 +138,8 @@ export function createExperiment({ plan, url, experimentId, owner, WebSocketImpl
   }
 
   function closeAll() {
+    clearTimeout(handshakeTimer)
+    if (hosted) credentials?.clear()
     for (const socket of sockets) closeSocket(socket)
   }
 
@@ -134,6 +147,7 @@ export function createExperiment({ plan, url, experimentId, owner, WebSocketImpl
     if (failed || closed) return
     failed = true
     error = { kind, town: towns[index]?.label ?? null, message }
+    if (hosted) onCredentialRelease?.()
     closeAll()
   }
 
@@ -149,14 +163,22 @@ export function createExperiment({ plan, url, experimentId, owner, WebSocketImpl
       send(i, { command: 'STOP' })
       town.status = 'stopped'
     })
+    if (hosted) {
+      onCredentialRelease?.()
+      closeAll()
+    }
   }
 
   function startAll() {
-    started = true
-    towns.forEach((town, i) => {
-      send(i, { command: 'START' })
+    clearTimeout(handshakeTimer)
+    for (const [i, town] of towns.entries()) {
+      if (!send(i, { command: 'START' })) {
+        fail(i, 'dropped', 'A town disconnected before it could start.')
+        return
+      }
       town.status = 'running'
-    })
+    }
+    started = true
   }
 
   // Keep the towns within LEAD_PAUSE weeks of each other.
@@ -206,16 +228,95 @@ export function createExperiment({ plan, url, experimentId, owner, WebSocketImpl
     }
   }
 
+  function acceptSession(index, message) {
+    if (hasSession[index]) return
+    hasSession[index] = true
+    const generation = message.government_generation
+    const safe = comparison && trustedComparisonSocket(url, location) &&
+      trustedComparisonSocket(sockets[index]?.url, location)
+    if (safe && message.government_protocol === 1 && typeof generation === 'string' && generation.trim()) {
+      generations[index] = generation
+    }
+
+    if (!hosted) {
+      if (!send(index, { command: 'SETUP', config: configs[index], ...(generations[index] && { government_protocol: 1 }) })) {
+        fail(index, 'dropped', 'Could not send town setup.')
+      }
+      return
+    }
+    if (!generations[index]) {
+      fail(index, 'compatibility', 'This server did not offer protected government protocol 1 on the same-origin /ws connection.')
+      return
+    }
+    // Every peer must support the protected protocol before any key is read or sent.
+    if (!hasSession.every(Boolean) || setupSent) return
+    if (new Set(generations).size !== towns.length) {
+      fail(index, 'compatibility', 'The server reused a government session across towns.')
+      return
+    }
+    setupSent = true
+    let connection
+    try {
+      const keys = [...(credentials?.values() ?? [])]
+      connection = governments.map(government => {
+        if (!government) return null
+        const { provider, model, wait_seconds, profile } = government
+        if (!Object.hasOwn(PROVIDERS, provider) || !validModel(model, provider) || !Number.isInteger(wait_seconds) || wait_seconds < 0 || wait_seconds > 600) throw new Error()
+        if (keys.some(key => key && model.includes(key))) throw new Error()
+        const credential = credentials?.get(provider)
+        if (typeof credential !== 'string' || !/^[!-~]{1,4096}$/.test(credential)) throw new Error()
+        return { government: { profile: validateProfile(profile, keys), provider, model, wait_seconds }, credential }
+      })
+    } catch {
+      fail(index, 'setup', 'Each AI town needs a valid goal, provider, model and linked API key.')
+      return
+    }
+    for (const [i, config] of configs.entries()) {
+      if (!send(i, { command: 'SETUP', config, government_protocol: 1, ...connection[i] })) {
+        fail(i, 'dropped', 'Could not send protected town setup.')
+        return
+      }
+    }
+  }
+
+  function accepts(index, message) {
+    if (message.type === 'SESSION') return true
+    const generation = generations[index]
+    if (generation) {
+      if (message.generation !== generation) return false
+      if (message.type === 'EXTENDED' && protectedComparison() &&
+          (!expectedExtensions.has(index) || expectedExtensions.get(index) !== message.horizonTick)) return false
+      if (message.type === 'SETUP_COMPLETE') {
+        if (message.government_protocol !== 1 || Boolean(message.government) !== Boolean(governments[index])) {
+          fail(index, 'compatibility', 'The server did not confirm the requested government.')
+          publish()
+          return false
+        }
+        if (governments[index] && (message.government.provider !== governments[index].provider || message.government.model !== governments[index].model)) {
+          fail(index, 'compatibility', 'The server confirmed a different provider or model.')
+          publish()
+          return false
+        }
+        return towns[index].status === 'connecting' && (!hosted || setupSent)
+      }
+      return towns[index].status !== 'connecting' || (message.error != null && !message.type)
+    }
+    return !String(message.type ?? '').startsWith('GOVERNMENT_') &&
+      !Object.hasOwn(message, 'generation') && (!hosted || (!message.type && message.error != null))
+  }
+
   function handleMessage(index, message) {
     const town = towns[index]
     switch (message.type) {
       case 'SESSION':
-        hasSession[index] = true
-        send(index, { command: 'SETUP', config: configs[index] })
+        acceptSession(index, message)
         break
       case 'SETUP_COMPLETE':
         if (town.status === 'connecting') town.status = 'ready'
         if (!started && towns.every(t => t.status === 'ready')) startAll()
+        break
+      case 'GOVERNMENT_REJECTED':
+        town.notice = typeof message.message === 'string' ? message.message : 'The review is no longer waiting for quota.'
         break
       case 'HORIZON_REACHED':
         if (isNumber(message.tick)) town.lastTick = Math.max(town.lastTick, message.tick)
@@ -223,9 +324,14 @@ export function createExperiment({ plan, url, experimentId, owner, WebSocketImpl
         finishIfAllAtHorizon()
         break
       case 'FINISHED':
+        if (generations[index] && isNumber(message.tick)) town.lastTick = message.tick
         town.status = 'finished'
         break
       case 'EXTENDED':
+        if (protectedComparison()) {
+          expectedExtensions.delete(index)
+          break
+        }
         // The server resumes the loop itself: no START needed.
         town.status = 'running'
         finishSent[index] = false
@@ -252,7 +358,12 @@ export function createExperiment({ plan, url, experimentId, owner, WebSocketImpl
     } catch {
       return
     }
-    if (!message || typeof message !== 'object') return
+    if (hosted && [...(credentials?.values() ?? [])].some(key => key && event.data.includes(JSON.stringify(key).slice(1, -1)))) {
+      fail(index, 'setup', 'The server returned unsafe government data.')
+      publish()
+      return
+    }
+    if (!message || typeof message !== 'object' || !accepts(index, message)) return
     onServerMessage?.(index, message)
     // The listener may have closed the run.
     if (!current(index, socket)) return
@@ -285,6 +396,15 @@ export function createExperiment({ plan, url, experimentId, owner, WebSocketImpl
     connect() {
       if (connected || failed || closed) return
       connected = true
+      if (hosted && !trustedComparisonSocket(url, location)) {
+        fail(0, 'compatibility', 'AI governments require the same-origin /ws connection over HTTPS or on loopback.')
+        publish()
+        return
+      }
+      if (hosted) handshakeTimer = setTimeout(() => {
+        fail(towns.findIndex(town => town.status === 'connecting'), 'compatibility', 'The server did not confirm protected town setup in time.')
+        publish()
+      }, 20000)
       for (let i = 0; i < towns.length; i += 1) {
         let socket
         try {
@@ -362,12 +482,44 @@ export function createExperiment({ plan, url, experimentId, owner, WebSocketImpl
 
     extend(weeks) {
       if (!usable()) return
-      towns.forEach((_, i) => send(i, { command: 'EXTEND', ticks: weeks }))
+      if (protectedComparison()) {
+        // A paused peer can have advanced a few weeks farther. Extend each
+        // town once to the same date, measured from the displayed end.
+        if (expectedExtensions.size || phase() !== 'finished') return
+        if (!Number.isInteger(weeks) || weeks < 1 || weeks > 5200) return
+        const target = Math.min(...towns.map(town => town.lastTick)) + weeks
+        if (towns.some(town => town.lastTick >= target)) return
+        userPaused = false
+        for (const [i, town] of towns.entries()) {
+          if (!send(i, { command: 'EXTEND', ticks: target - town.lastTick })) {
+            lose(i, 'dropped', 'The comparison could not extend every town.')
+            break
+          }
+          expectedExtensions.set(i, target)
+          finishSent[i] = false
+          // EXTEND starts the server loop. Commands sent before EXTENDED are
+          // ordered after EXTEND on this socket, so controls can act now.
+          town.status = 'running'
+          if (holding) {
+            send(i, { command: 'STOP' })
+            town.status = 'held'
+          }
+        }
+      } else {
+        towns.forEach((_, i) => send(i, { command: 'EXTEND', ticks: weeks }))
+      }
       publish()
     },
 
+    handoff(index, week) {
+      if (!usable() || !generations[index]) return
+      const status = arms[index]?.governmentStatus
+      if (status?.status !== 'rate_wait' || status.week !== week) return
+      send(index, { command: 'GOVERNMENT_HANDOFF', week })
+    },
+
     configure(index, levers) {
-      if (!usable()) return
+      if (!usable() || arms[index]?.fixedComparison || generations[index]) return
       if (sockets[index]?.readyState === OPEN) {
         addPendingConfig(arms[index], levers)
         send(index, { command: 'CONFIG', config: { ...levers } })

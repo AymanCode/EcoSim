@@ -639,3 +639,12 @@
   .island .st-cross svg:nth-child(2) { left: 42%; }
   .island .st-cross svg:nth-child(3) { left: 72%; }
 }
+
+.island .st-gov-link {
+  display: block;
+  padding: 6px 8px;
+  text-align: center;
+  color: #f8d594;
+  font-weight: 650;
+  text-underline-offset: 3px;
+}
