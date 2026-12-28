@@ -67,7 +67,8 @@ export function createExperiment({ plan, url, experimentId, owner, WebSocketImpl
   // did not fail to reach it.
   const reached = () => hasSession.some(Boolean)
   const finishSent = towns.map(() => false)
-  const extending = new Set()
+  const expectedExtensions = new Map()
+  const protectedComparison = () => generations.every(Boolean)
   let connected = false
   let started = false // START has gone to every town
   let userPaused = false
@@ -283,6 +284,8 @@ export function createExperiment({ plan, url, experimentId, owner, WebSocketImpl
     const generation = generations[index]
     if (generation) {
       if (message.generation !== generation) return false
+      if (message.type === 'EXTENDED' && protectedComparison() &&
+          (!expectedExtensions.has(index) || expectedExtensions.get(index) !== message.horizonTick)) return false
       if (message.type === 'SETUP_COMPLETE') {
         if (message.government_protocol !== 1 || Boolean(message.government) !== Boolean(governments[index])) {
           fail(index, 'compatibility', 'The server did not confirm the requested government.')
@@ -325,8 +328,11 @@ export function createExperiment({ plan, url, experimentId, owner, WebSocketImpl
         town.status = 'finished'
         break
       case 'EXTENDED':
+        if (protectedComparison()) {
+          expectedExtensions.delete(index)
+          break
+        }
         // The server resumes the loop itself: no START needed.
-        extending.delete(index)
         town.status = 'running'
         finishSent[index] = false
         userPaused = false
@@ -476,17 +482,27 @@ export function createExperiment({ plan, url, experimentId, owner, WebSocketImpl
 
     extend(weeks) {
       if (!usable()) return
-      if (generations.every(Boolean)) {
+      if (protectedComparison()) {
         // A paused peer can have advanced a few weeks farther. Extend each
         // town once to the same date, measured from the displayed end.
-        if (extending.size || phase() !== 'finished') return
+        if (expectedExtensions.size || phase() !== 'finished') return
+        if (!Number.isInteger(weeks) || weeks < 1 || weeks > 5200) return
         const target = Math.min(...towns.map(town => town.lastTick)) + weeks
         if (towns.some(town => town.lastTick >= target)) return
+        userPaused = false
         for (const [i, town] of towns.entries()) {
-          extending.add(i)
           if (!send(i, { command: 'EXTEND', ticks: target - town.lastTick })) {
             lose(i, 'dropped', 'The comparison could not extend every town.')
             break
+          }
+          expectedExtensions.set(i, target)
+          finishSent[i] = false
+          // EXTEND starts the server loop. Commands sent before EXTENDED are
+          // ordered after EXTEND on this socket, so controls can act now.
+          town.status = 'running'
+          if (holding) {
+            send(i, { command: 'STOP' })
+            town.status = 'held'
           }
         }
       } else {

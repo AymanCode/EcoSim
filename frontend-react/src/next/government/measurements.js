@@ -35,6 +35,7 @@ const householdRows = [
 const groupRows = group => group === 'private_grocers'
   ? [['staff', 'Workers'], ['losing_money', 'Shops losing money'], ['profit', 'Profit / week', true], ['closed', 'Closures / week', true]]
   : [...householdRows, ['rent_in_arrears', 'Behind on rent'], ['unemployed', 'Without work'],
+      ['happiness', 'Happiness'], ['mean_health', 'Health'],
       ['consumed_units', 'Food consumed / week', true], ['unfilled_affordable_orders_units', 'Unfilled units / week', true],
       ...(group === 'landlords' ? [['rental_profit', 'Rental profit / week', true]] : [])]
 

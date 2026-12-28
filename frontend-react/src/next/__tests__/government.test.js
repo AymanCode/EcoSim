@@ -12,7 +12,7 @@ const government = { provider: 'groq', model: 'openai/gpt-oss-20b', wait_seconds
 const credential = 'sentinel-provider-token-01'
 const localhost = 'ws://localhost:5173/ws'
 
-function boot({ hosted = true, url = localhost } = {}) {
+function boot({ hosted = true, url = localhost, onMessage } = {}) {
   const { FakeSocket, sockets } = fakeSocketFactory()
   const plan = {
     mode: 'compare', households: 1000, years: 1, seed: 42,
@@ -23,7 +23,7 @@ function boot({ hosted = true, url = localhost } = {}) {
   }
   const credentials = new Map([['groq', credential]])
   const release = vi.fn()
-  const experiment = createExperiment({ plan, url, experimentId: 'test-run', owner: 'test-owner', WebSocketImpl: FakeSocket, credentials, onCredentialRelease: release })
+  const experiment = createExperiment({ plan, url, experimentId: 'test-run', owner: 'test-owner', WebSocketImpl: FakeSocket, credentials, onCredentialRelease: release, onMessage })
   experiment.connect()
   sockets.forEach(socket => socket.open())
   return { experiment, sockets, plan, credentials, release }
@@ -34,6 +34,29 @@ const ready = (socket, generation, type) => socket.receive({
   type: 'SETUP_COMPLETE', government_protocol: 1, generation, government: type,
   config: { applied_policy: { ...DEFAULT_POLICY, food_credit_weekly_budget: 500 } },
 })
+
+function stoppedComparison(options) {
+  const run = boot(options)
+  const { experiment, sockets } = run
+  const [first, second] = sockets
+  session(first, 'a')
+  session(second, 'b')
+  ready(first, 'a')
+  ready(second, 'b', government)
+  first.receive({ generation: 'a', tick: 14, metrics: {}, curated: {} })
+  second.receive({ generation: 'b', tick: 16, metrics: {}, curated: {} })
+  experiment.pause()
+  experiment.finish()
+  first.receive({ type: 'FINISHED', generation: 'a', tick: 15, horizonTick: 15 })
+  second.receive({ type: 'FINISHED', generation: 'b', tick: 18, horizonTick: 18 })
+  return run
+}
+
+function acknowledgeExtension(sockets, index, horizonTick = 67) {
+  sockets[index].receive({ type: 'EXTENDED', generation: ['a', 'b'][index], tick: [15, 18][index], horizonTick })
+}
+
+const commandsSinceExtend = socket => socket.commands().slice(socket.commands().indexOf('EXTEND'))
 
 afterEach(() => vi.restoreAllMocks())
 
@@ -95,28 +118,119 @@ describe('protected government comparison', () => {
   })
 
   it('extends once from the common acknowledged finish even when the final frames lag', () => {
-    const { experiment, sockets } = boot()
-    const [first, second] = sockets
-    session(first, 'a')
-    session(second, 'b')
-    ready(first, 'a')
-    ready(second, 'b', government)
-    first.receive({ generation: 'a', tick: 14, metrics: {}, curated: {} })
-    second.receive({ generation: 'b', tick: 16, metrics: {}, curated: {} })
-    experiment.pause()
-    experiment.finish()
-    first.receive({ type: 'FINISHED', generation: 'a', tick: 15, horizonTick: 15 })
-    second.receive({ type: 'FINISHED', generation: 'b', tick: 18, horizonTick: 18 })
+    const { experiment, sockets } = stoppedComparison()
     expect(experiment.getState().liveTick).toBe(15)
     expect(experiment.getState().arms.map(a => a.horizon)).toEqual([15, 18])
     experiment.extend(52)
     experiment.extend(52)
-    second.receive({ type: 'EXTENDED', generation: 'b', tick: 18, horizonTick: 67 })
+    acknowledgeExtension(sockets, 1)
     experiment.extend(52)
-    first.receive({ type: 'EXTENDED', generation: 'a', tick: 15, horizonTick: 67 })
+    acknowledgeExtension(sockets, 0)
     expect(sockets.map(s => s.sent.filter(m => m.command === 'EXTEND').map(m => m.ticks))).toEqual([[52], [49]])
     expect(experiment.getState().arms.map(a => a.horizon)).toEqual([67, 67])
     expect(experiment.getState().phase).toBe('running')
+    sockets[1].receive({ type: 'HORIZON_REACHED', generation: 'b', tick: 67 })
+    expect(commandsSinceExtend(sockets[1])).toEqual(['EXTEND'])
+    sockets[0].receive({ type: 'HORIZON_REACHED', generation: 'a', tick: 67 })
+    expect(sockets.map(commandsSinceExtend)).toEqual([['EXTEND', 'FINISH'], ['EXTEND', 'FINISH']])
+    sockets.forEach((socket, index) => socket.receive({ type: 'FINISHED', generation: ['a', 'b'][index], tick: 67, horizonTick: 67 }))
+    expect(experiment.getState()).toMatchObject({ phase: 'finished', liveTick: 67 })
+    experiment.close()
+  })
+
+  it('drops unexpected acknowledgements before updating the arm or calling its listener', () => {
+    const onMessage = vi.fn()
+    const { experiment, sockets } = stoppedComparison({ onMessage })
+    onMessage.mockClear()
+    const finished = experiment.getState()
+    acknowledgeExtension(sockets, 1)
+    expect(experiment.getState()).toBe(finished)
+    experiment.extend(52)
+    const pending = experiment.getState()
+    acknowledgeExtension(sockets, 0, 70)
+    sockets[1].receive({ type: 'EXTENDED', generation: 'b' })
+    expect(experiment.getState()).toBe(pending)
+    expect(onMessage).not.toHaveBeenCalled()
+    acknowledgeExtension(sockets, 0)
+    const accepted = experiment.getState()
+    acknowledgeExtension(sockets, 0)
+    acknowledgeExtension(sockets, 0, 70)
+    expect(experiment.getState()).toBe(accepted)
+    expect(onMessage).toHaveBeenCalledOnce()
+    acknowledgeExtension(sockets, 1)
+    expect(experiment.getState().arms.map(arm => arm.horizon)).toEqual([67, 67])
+    experiment.close()
+  })
+
+  it.each([0, 1])('preserves Pause when town %i acknowledges first', first => {
+    const { experiment, sockets } = stoppedComparison()
+    experiment.extend(52)
+    acknowledgeExtension(sockets, first)
+    experiment.pause()
+    experiment.pause()
+    acknowledgeExtension(sockets, 1 - first)
+    expect(experiment.getState()).toMatchObject({ phase: 'paused', towns: [{ status: 'stopped' }, { status: 'stopped' }] })
+    expect(sockets.map(commandsSinceExtend)).toEqual([['EXTEND', 'STOP'], ['EXTEND', 'STOP']])
+    experiment.resume()
+    experiment.resume()
+    expect(sockets.map(commandsSinceExtend)).toEqual([['EXTEND', 'STOP', 'START'], ['EXTEND', 'STOP', 'START', 'STOP']])
+    experiment.close()
+  })
+
+  it.each([
+    ['before both acknowledgements', []],
+    ['after town A acknowledges', [0]],
+    ['after town B acknowledges', [1]],
+  ])('orders a Resume %s', (_timing, acknowledged) => {
+    const { experiment, sockets } = stoppedComparison()
+    experiment.extend(52)
+    experiment.pause()
+    acknowledged.forEach(index => acknowledgeExtension(sockets, index))
+    expect(experiment.getState().phase).toBe('paused')
+    experiment.resume()
+    for (const index of [0, 1]) {
+      if (!acknowledged.includes(index)) acknowledgeExtension(sockets, index)
+    }
+    experiment.resume()
+    expect(experiment.getState()).toMatchObject({ phase: 'running', towns: [{ status: 'running' }, { status: 'held' }] })
+    expect(sockets.map(commandsSinceExtend)).toEqual([['EXTEND', 'STOP', 'START'], ['EXTEND', 'STOP', 'START', 'STOP']])
+    experiment.close()
+  })
+
+  it.each([true, false])('preserves hold across staggered acknowledgements (held before extension: %s)', heldBeforeExtension => {
+    const { experiment, sockets } = stoppedComparison()
+    if (heldBeforeExtension) experiment.hold(true)
+    experiment.extend(52)
+    acknowledgeExtension(sockets, 1)
+    experiment.hold(true)
+    experiment.hold(true)
+    acknowledgeExtension(sockets, 0)
+    expect(experiment.getState().towns.map(town => town.status)).toEqual(['held', 'held'])
+    expect(sockets.map(commandsSinceExtend)).toEqual([['EXTEND', 'STOP'], ['EXTEND', 'STOP']])
+    experiment.hold(false)
+    expect(sockets.map(commandsSinceExtend)).toEqual([['EXTEND', 'STOP', 'START'], ['EXTEND', 'STOP']])
+    sockets[0].receive({ generation: 'a', tick: 18, metrics: {}, curated: {} })
+    expect(sockets.map(commandsSinceExtend)).toEqual([['EXTEND', 'STOP', 'START'], ['EXTEND', 'STOP', 'START']])
+    experiment.close()
+  })
+
+  it('orders Pause and Finish after both extensions before either acknowledgement', () => {
+    const { experiment, sockets } = stoppedComparison()
+    experiment.extend(52)
+    experiment.pause()
+    experiment.finish()
+    experiment.finish()
+    expect(sockets.map(commandsSinceExtend)).toEqual([['EXTEND', 'STOP', 'FINISH'], ['EXTEND', 'STOP', 'FINISH']])
+    acknowledgeExtension(sockets, 1)
+    acknowledgeExtension(sockets, 0)
+    expect(experiment.getState().towns.map(town => town.status)).toEqual(['finishing', 'finishing'])
+    experiment.resume()
+    expect(sockets.map(commandsSinceExtend)).toEqual([['EXTEND', 'STOP', 'FINISH'], ['EXTEND', 'STOP', 'FINISH']])
+    sockets.forEach((socket, index) => {
+      const tick = [15, 18][index]
+      socket.receive({ type: 'FINISHED', generation: ['a', 'b'][index], tick, horizonTick: tick })
+    })
+    expect(experiment.getState()).toMatchObject({ phase: 'finished', liveTick: 15 })
     experiment.close()
   })
 

@@ -49,6 +49,29 @@ describe('government evidence from the comparison protocol', () => {
     expect(screen.getByRole('row', { name: /All households 100 100/ })).toBeVisible()
   })
 
+  it('shows household happiness and health as percentages without filling in missing values', () => {
+    const households = { members: 80, happiness: 0.2, mean_health: 0.8 }
+    const groups = Object.fromEntries(
+      ['renters', 'landlords', 'workers', 'unemployed', 'private_grocers'].map(group => [group, households]),
+    )
+    const first = { ...arm, governmentPeriods: [{ ...report, groups }] }
+    const second = {
+      ...arm, label: 'Town B', governmentPeriods: [{
+        ...report, groups: { renters: { members: 75, happiness: 0, mean_health: null } },
+      }],
+    }
+    render(<GovernmentResults arms={[first, second]} />)
+    for (const group of ['renters', 'landlords', 'workers', 'unemployed']) {
+      fireEvent.change(screen.getByLabelText('Inspect a group'), { target: { value: group } })
+      expect(screen.getByRole('row', { name: group === 'renters' ? 'Happiness 20% 0%' : 'Happiness 20% Unobserved' })).toBeVisible()
+      expect(screen.getByRole('row', { name: 'Health 80% Unobserved' })).toBeVisible()
+      expect(screen.getByRole('row', { name: 'Happiness 75% 75%' })).toBeVisible()
+    }
+    fireEvent.change(screen.getByLabelText('Inspect a group'), { target: { value: 'private_grocers' } })
+    expect(screen.queryByRole('row', { name: /20%|80%/ })).toBeNull()
+    expect(screen.getByRole('row', { name: 'Happiness 75% 75%' })).toBeVisible()
+  })
+
   it('distinguishes choosing to hold from a failed review, with no invented policy difference', () => {
     const second = { ...arm, label: 'Town B', governmentReviews: [{ week: 15, status: 'missed', attempts: 2 }] }
     render(<GovernmentResults arms={[arm, second]} />)
