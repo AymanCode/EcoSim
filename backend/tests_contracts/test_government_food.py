@@ -218,6 +218,27 @@ def test_wage_offer_reduces_affordable_vacancies(town):
     assert plan["planned_hires_count"] == 0
 
 
+@pytest.mark.parametrize(("treasury", "expected"), [(99, 0), (100, 1)])
+def test_vacancy_quote_reserves_current_wage_floor_for_incumbent(town, treasury, expected):
+    economy, food = town
+    economy.in_warmup = False
+    economy.government.set_lever("minimum_wage_policy", "high")
+    economy.government.cash_balance = treasury
+    worker = economy.households[0].household_id
+    food.employees = [worker]
+    food.actual_wages = {worker: 36}
+    food.wage_offer = 50
+    food.cash_balance = 0
+    food.public_grocer = PublicGrocer(covered=True, ordinary_entitlement=2, protected_workers={worker})
+    plan = {"planned_layoffs_ids": [], "planned_hires_count": 1}
+    # Make the skill-adjusted replacement cost exactly $50.
+    offer = 50 / (1 + food._expected_skill_premium())
+    fund_program_vacancies(economy, food, plan, {"weekly_budget": 10}, offer)
+    assert plan["planned_hires_count"] == food.planned_hires_count == expected
+    assert plan["public_hiring_limited"] is (expected == 0)
+    assert food.actual_wages == {worker: 36}
+
+
 @pytest.mark.parametrize(("cash", "grant", "wages", "expected"), [
     (100, 50, (50, 50), 1),  # own cash pays the replacement before the expansion incumbent
     (0, 20, (0, 100), 1),  # treasury can fund a replacement without curing the incumbent's shortfall
@@ -374,19 +395,40 @@ def test_forecast_matches_settlement_after_all_current_pay_and_proportional_clai
     assert economy.payment_state["wage_claims"] == ({(food.firm_id, exited): 75} if old_extra else {})
 
 
-@pytest.mark.parametrize(("wage", "expected"), [(100, 120), (0, 0)])
-def test_forecast_preserves_signed_cash_for_legacy_current_wages(town, wage, expected):
+@pytest.mark.parametrize(("wage", "expected"), [(100, 120), (None, 0)])
+def test_forecast_preserves_signed_cash_for_fallback_current_wages(town, wage, expected):
     economy, food = town
     a = economy.households[0].household_id
-    food.employees = [a]
-    food.actual_wages = {a: wage}
+    food.employees = [a] if wage is not None else []
+    food.actual_wages = wages = {a: wage} if wage is not None else {}
     food.cash_balance = -20
     food.public_grocer = PublicGrocer(covered=True)
     economy.government.cash_balance = 50
     assert forecast_ordinary_public_payroll(economy, None) == expected
     economy.payment_book = PaymentBook(economy)
-    cover_pay(economy, {a: wage})
+    cover_pay(economy, wages)
     assert economy.last_tick_gov_public_grocer_pay == min(50, expected)
+
+
+@pytest.mark.parametrize(("distress", "active", "staged"), [(0, 45, 50), (2, 36, 50)])
+def test_forecast_prices_zero_contract_at_binding_incumbent_floor(town, distress, active, staged):
+    economy, food = town
+    worker = economy.households[0].household_id
+    food.employees = [worker]
+    food.actual_wages = {worker: 0}
+    food.cash_balance = 0
+    food.wage_offer = 45
+    food.policy_minimum_wage = economy.government.get_minimum_wage()
+    food.distress_wage_cut_state = distress
+    food.public_grocer = PublicGrocer(covered=True)
+
+    assert forecast_ordinary_public_payroll(economy, None) == active
+    assert forecast_ordinary_public_payroll(economy, None, minimum_wage=50) == staged
+    assert food.actual_wages == {worker: 0}
+    assert food.wage_offer == 45
+    assert food.distress_wage_cut_state == distress
+    food.apply_labor_outcome({})
+    assert food.actual_wages == {worker: active}
 
 
 def test_forecast_uses_first_coverage_stepback_and_private_exit_without_changing_the_roster(town):

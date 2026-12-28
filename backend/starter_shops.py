@@ -340,13 +340,24 @@ def _largest_funded_count(limit: int, affordable: Callable[[int], bool]) -> int:
     return low
 
 
+def _retained_payroll(firm: Any, leaving: set[int], minimum_wage: float, incumbent_offer: float) -> dict[int, float]:
+    # Labor outcomes apply the current offer before the next hire offer takes effect.
+    floor = incumbent_offer
+    if firm.distress_wage_cut_state == 2:
+        floor = min(floor, max(CONFIG.firms.minimum_wage_floor, minimum_wage))
+    return {
+        hid: max(firm.actual_wages.get(hid, incumbent_offer), floor)
+        for hid in firm.employees if hid not in leaving
+    }
+
+
 def fund_program_vacancies(economy: Any, firm: Any, plan: dict, program: dict | None, offer: float) -> None:
     requested = plan["planned_hires_count"]
     if not requested:
         return
     grocer = firm.public_grocer
     leaving = set(plan["planned_layoffs_ids"])
-    retained = {hid: firm.actual_wages.get(hid, firm.wage_offer) for hid in firm.employees if hid not in leaving}
+    retained = _retained_payroll(firm, leaving, economy.government.get_minimum_wage(), firm.wage_offer)
     protected = grocer.protected_workers.intersection(retained)
     cash = max(0.0, firm.cash_balance)
     treasury = economy._payment_free_treasury_cash()
@@ -455,12 +466,16 @@ def settle_program_pay(economy: Any, firm: Any, frozen_wages: dict[int, float], 
         week["expansion_support"] += expansion_support
 
 
-def forecast_ordinary_public_payroll(economy: Any, program: dict | None) -> float:
+def forecast_ordinary_public_payroll(
+    economy: Any, program: dict | None, *, minimum_wage: float | None = None,
+) -> float:
     """Next week's nominal ordinary payroll and eligible claims, net of shop cash.
 
     The caller deducts this need after earlier fiscal reservations. A candidate
     expansion budget is separate. No hiring, future sales or revenue is assumed.
     """
+    current_minimum = economy.government.get_minimum_wage()
+    minimum_wage = current_minimum if minimum_wage is None else minimum_wage
     total = 0.0
     for firm in economy.firms:
         if not is_public_grocer(economy, firm) or firm.public_grocer is None:
@@ -485,7 +500,11 @@ def forecast_ordinary_public_payroll(economy: Any, program: dict | None) -> floa
         if program is None and in_warmup:
             dropping = 0
         leaving = set(_expansion_first(firm, grocer, dropping) if separated else firm.employees[:dropping])
-        due = {hid: firm.actual_wages.get(hid, firm.wage_offer) for hid in firm.employees if hid not in leaving}
+        incumbent_offer = firm.wage_offer
+        if minimum_wage != current_minimum:
+            # Applying a changed minimum-wage policy lifts offers below its floor immediately.
+            incumbent_offer = max(incumbent_offer, minimum_wage)
+        due = _retained_payroll(firm, leaving, minimum_wage, incumbent_offer)
         cash = firm.cash_balance
         if program is not None or grocer.expansion_claims or (
             separated and any(hid not in grocer.protected_workers for hid in due)
