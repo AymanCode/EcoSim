@@ -12,7 +12,7 @@ const plans = {
 const button = (scope, name) => scope.getByRole('button', { name, exact: typeof name === 'string' })
 
 // Observe the real sockets without intercepting them. Never retain the setup envelope.
-function observe(page, credential) {
+function observe(page, credential, captureMetrics = false) {
   const towns = {}
   const problems = []
   page.on('pageerror', () => problems.push('browser error'))
@@ -22,6 +22,7 @@ function observe(page, credential) {
   page.on('websocket', socket => {
     if (!socket.url().endsWith('/ws')) return
     const town = { tick: 0, reviews: [], periods: [], statuses: [] }
+    if (captureMetrics) town.metrics = []
     socket.on('framesent', ({ payload }) => {
       const message = JSON.parse(payload)
       if (message.command !== 'SETUP') return
@@ -37,6 +38,7 @@ function observe(page, credential) {
       const message = JSON.parse(payload)
       if (message.error) problems.push('server error')
       if (message.tick != null) town.tick = message.tick
+      if (captureMetrics && message.metrics && message.tick > 0) town.metrics.push([message.tick, message.metrics])
       if (message.type === 'GOVERNMENT_PERIOD') town.periods.push(message.period)
       if (message.type === 'GOVERNMENT_STATUS') town.statuses.push([message.week, message.status])
       if (message.type === 'GOVERNMENT_REVIEW') town.reviews.push(message.review)
@@ -78,14 +80,59 @@ async function configure(page, provider, model, credential, paired = false) {
     await expect(copy).toBeHidden()
   }
   await button(page, /Give Town B Town A.s starting rules/).click()
+  await chooseWorld(page)
+  await expect(page.getByText(paired ? '6 scheduled reviews' : '3 scheduled reviews', { exact: true })).toBeVisible()
+  await button(page, 'Start the experiment').click()
+}
+
+async function chooseWorld(page) {
   const seed = page.getByRole('spinbutton', { name: 'Town number' })
   await seed.fill('42')
   await seed.blur()
   await page.getByRole('slider', { name: 'Households per town' }).press('Home')
   await button(page, '1 year').click()
-  await expect(page.getByText(paired ? '6 scheduled reviews' : '3 scheduled reviews', { exact: true })).toBeVisible()
-  await button(page, 'Start the experiment').click()
 }
+
+test('reading Town hall in Free play leaves every week equal to a fixed town', async ({ page }) => {
+  const { towns, problems } = observe(page, randomUUID(), true)
+  await page.goto('/?view=next&governments')
+  await button(page, 'Compare policies').click()
+  await button(page, 'Build my own').click()
+  await chooseWorld(page)
+  await button(page, 'Start the experiment').click()
+  await expect(button(page, 'Add a year')).toBeVisible({ timeout: 65_000 })
+  const fixed = towns['Town A']
+  expect(fixed.protected).toBe(true)
+  expect(fixed.metrics.map(([week]) => week)).toEqual(Array.from({ length: 52 }, (_, i) => i + 1))
+  expect(towns['Town B'].reviews).toEqual([])
+  expect(towns['Town B'].statuses).toEqual([])
+
+  await page.goto('/?view=next&governments')
+  await button(page, 'Build my own').click()
+  await chooseWorld(page)
+  await button(page, 'Free play').click()
+  await expect(page.getByText('Town #42', { exact: true })).toBeVisible()
+  await button(page, 'Start the run').click()
+  const hall = page.getByRole('complementary', { name: 'Town hall' })
+  await expect(button(hall, 'Change from next week')).toBeDisabled()
+  await button(hall, 'Close the town hall').click()
+  await expect(button(page, 'Town hall')).toBeFocused()
+  await expect(button(page, 'Add a year')).toBeVisible({ timeout: 65_000 })
+  const manual = towns['Town A']
+  expect(manual.protected).toBe(false)
+  for (const town of [fixed, manual]) {
+    expect(town.correctAccess).toBe(true)
+    expect(town.government).toBeUndefined()
+    expect(town.config).toMatchObject({
+      initial_policy: {}, seed: 42, num_households: 100, horizon_ticks: 52,
+      payment_sequence: 'income_first', enable_llm_government: false,
+    })
+    expect(town.statuses).toEqual([])
+    expect(town.reviews).toEqual([])
+  }
+  expect(manual.metrics).toEqual(fixed.metrics)
+  expect(problems).toEqual([])
+})
 
 test('isolates two beneficiaries, the saved type and the Town hall review history', async ({ page, context }) => {
   const credential = 'test-credential-' + randomUUID()
