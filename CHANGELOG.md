@@ -4,6 +4,12 @@ Notable changes and decisions for EcoSim, newest first. The project does not use
 
 ## Unreleased
 
+### 2026-12-27 · I added two ways to change the price and supply of food
+
+I can set a maximum price for food or ask the public grocer to make a given number of units each week at a posted price. I can use either rule on its own or both together on `income_first`. Both start off.
+
+The ceiling applies to new shops too. A shop can sell for less. It keeps the proceeds of actual sales and bears its losses. I gave the public shop a separate weekly limit for extra wage support. It still needs workers, money and production capacity. What it makes can sit unsold if shoppers choose another store.
+
 ### 2026-12-27: The shop pays for its owner's food and rent in a bad week
 
 Before, an owner who ran their own shop was paid no more than the shop had made the week before. After a losing week they got nothing, whatever was in the till, and since shopkeepers get no benefit nothing else came in. In years 3 to 10 of two towns of 1,000 people, shopkeepers went short of food in 41 weeks and ate nothing at all in 6 of them. One of them ran a shop with 57 staff and $12,700 in the till.

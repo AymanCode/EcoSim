@@ -102,6 +102,29 @@ class PaymentGoodsMarket:
             self.by_good[firm.good_name].append(firm)
         for entries in self.by_good.values():
             entries.sort(key=lambda f: (self.prices[f.firm_id], f.firm_id))
+        self.food_week = getattr(economy, "government_food_week", None)
+        if self.food_week:
+            self.observe_food_checkout()
+
+    def observe_food_checkout(self):
+        food = [f for f in self.firms if self.categories[f.firm_id] == "food"]
+        self.food_week["lowest_ask"] = min((self.prices[f.firm_id] for f in food), default=None)
+        for f in food:
+            if f.is_baseline and self.economy.government.is_baseline_firm(f.firm_id):
+                self.food_week["public_price"] = self.prices[f.firm_id]
+        for hh in self.economy.households:
+            hid = hh.household_id
+            requested = 0.0
+            for target, units in self.desired.get(hid, {}).items():
+                firms = self._targets(target)
+                if firms and self.categories[firms[0].firm_id] == "food":
+                    requested += max(0.0, float(units))
+            cash, credit = _spendable(hh), self.food_credit.get(hid, 0.0)
+            row = self.economy.government_food_households[hid]
+            row.update(checkout_cash=cash, checkout_credit=credit, requested_units=requested)
+            self.food_week["checkout_cash"] += cash
+            self.food_week["checkout_credit"] += credit
+            self.food_week["requested_units"] += requested
 
     def _targets(self, target):
         cached = self.target_cache.get(target)
@@ -317,6 +340,10 @@ class PaymentGoodsMarket:
                 category = _category(candidates[0])
                 if category == "food":
                     self.economy.food_unmet_demand += unmet
+                    if self.food_week:
+                        self.food_week["unfilled_affordable_orders_units"] += unmet
+                        row = self.economy.government_food_households[hid]
+                        row["unfilled_affordable_orders_units"] += unmet
                 elif category == "services":
                     self.economy.services_unmet_demand += unmet
                     if len(candidates) == 1:
@@ -326,6 +353,13 @@ class PaymentGoodsMarket:
                         self.economy.services_unmet_demand_by_firm[fid] = self.economy.services_unmet_demand_by_firm.get(fid, 0.0) + lost_sales
                 if len(candidates) == 1:
                     self.economy._record_firm_unmet_demand(candidates[0].firm_id, lost_sales)
+        if self.food_week:
+            self.food_week["affordable_orders_units"] = (
+                self.food_week["filled_units"] + self.food_week["unfilled_affordable_orders_units"]
+            )
+            self.food_week["unsold_units"] = sum(
+                units for fid, units in self.remaining.items() if self.categories[fid] == "food"
+            )
         return self.purchases, self.sales
 
 

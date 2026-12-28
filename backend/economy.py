@@ -78,7 +78,12 @@ from owned_bank import close_bank_week
 from payment_payroll import is_private_payroll_firm, leave_unpaid_jobs, nobody_applies
 from shopkeepers import leave_day_jobs, note_manager_pay, note_who_runs_a_shop, plan_own_work
 from payments import PaymentBook, MONEY_EPS, proportional
-from starter_shops import charge_at_least_cost, cover_pay, hire_within_means, note_food_sales, pay_the_going_wage, review_public_grocer
+from starter_shops import (
+    assign_protected_jobs, charge_at_least_cost, configured_program, cover_pay, fund_program_vacancies,
+    has_expansion_payroll, hire_within_means, note_food_sales, pay_the_going_wage, plan_program_staff,
+    plan_repeal_staff, quote_program_pay, review_public_grocer,
+)
+from food_observations import finish_food_week, note_price, open_food_week
 from service_space_investment import SERVICE_INFRASTRUCTURE_TERM_TICKS, evaluate_recurring_overflow
 from household_liquidity import (
     accessible_liquidity as household_accessible_liquidity,
@@ -240,6 +245,10 @@ class Economy:
             for field in fields(get_config()) if field.name.startswith("payment_")
         }
         self.payment_sequence = str(getattr(CONFIG, "payment_sequence", "legacy"))
+        self.observe_government = False
+        self.government_food_week = {}
+        self.government_food_households = {}
+        self._opening_food_price_changes = {}
         self.government.supports_food_credit = self.payment_sequence == "income_first"
         if self.government.supports_food_credit:
             self.government.food_credit_weekly_budget = WEEKLY_GRANT * eligible_count(len(households))
@@ -1364,8 +1373,11 @@ class Economy:
 
     def _median_posted_price(self, category: str) -> float:
         """Median price posted in a category, 0.0 when nobody posts one."""
-        prices = [float(f.price) for f in self.firms
-                  if (f.good_category or "").lower() == category and math.isfinite(f.price) and f.price > 0.0]
+        prices = [
+            self._legal_food_price(f, float(f.price)) if category == "food" else float(f.price)
+            for f in self.firms
+            if (f.good_category or "").lower() == category and math.isfinite(f.price) and f.price > 0.0
+        ]
         return float(np.median(prices)) if prices else 0.0
 
     def _owners_take_spare_cash(self) -> bool:
@@ -1523,7 +1535,7 @@ class Economy:
             for firm in self.firms:
                 if (firm.good_category or "").lower() != "food":
                     continue
-                price = float(firm.price)
+                price = self._legal_food_price(firm, float(firm.price))
                 if not (math.isfinite(price) and price > 0.0):
                     continue
                 if require_stock and not (float(firm.inventory_units) > 0.0):
@@ -2676,6 +2688,11 @@ class Economy:
     def _phase_reset_and_shocks(self, tick: _TickScratch) -> None:
         """Open the tick: payment book, warm-up flag, resets, shocks, care queue, audit before-state."""
         payment_arm = tick.payment_arm
+        if self.observe_government and self.payment_sequence == "income_first":
+            open_food_week(self)
+        elif self.government_food_week:
+            self.government_food_week = {}
+            self.government_food_households = {}
         if payment_arm:
             from payment_loans import preflight_loans
             if self.bank is not None:
@@ -2697,11 +2714,19 @@ class Economy:
         # SOLID: SRP Violation - Warm-up logic should be in a SimulationState class
         was_in_warmup = self.in_warmup
         self.in_warmup = self.current_tick < self.warmup_ticks
+        self._opening_food_price_changes.clear()
+        if (self.government.food_price_ceiling is not None or self.government.public_grocer is not None
+                or self.government_food_week):
+            for firm in self.firms:
+                self._post_opening_food_price(firm)
         if was_in_warmup and not self.in_warmup:
             self.post_warmup_cooldown = 8
             self.post_warmup_stimulus_ticks = 6
             self.post_warmup_stimulus_duration = 6
-            self._sync_warmup_expectations(self.last_tick_prices)
+            prices = self.last_tick_prices
+            if self._opening_food_price_changes:
+                prices = {**prices, **self._opening_food_price_changes}
+            self._sync_warmup_expectations(prices)
             self._reset_post_warmup_expectations()
         self._refresh_target_total_firms()
         self._reset_household_tick_visibility()
@@ -2870,6 +2895,7 @@ class Economy:
         tick.firm_price_plans = {}
         tick.firm_wage_plans = {}
         tick.firm_health_snapshots = {}
+        public_payroll_quotes = []
         firm_health_snapshot_objects: Dict[int, object] = {}
         firm_state_before = {
             firm.firm_id: {
@@ -2960,6 +2986,11 @@ class Economy:
                 minimum_wage_floor=planning_minimum_wage,
                 last_tick_unmet_units=self.last_tick_unmet_demand_by_firm.get(firm.firm_id, 0.0),
             )
+            program = configured_program(self, firm)
+            if program is not None:
+                plan_program_staff(self, firm, production_plan, program)
+            elif firm.public_grocer is not None and firm.public_grocer.ordinary_entitlement is not None:
+                plan_repeal_staff(self, firm, production_plan)
             if firm.owner_picks_staff and production_plan["planned_layoffs_ids"]:
                 # The plan says how many to let go; the owner chooses who.
                 leaving = weakest_first(firm, self.household_lookup, CONFIG.firms, firm.employees)
@@ -2969,7 +3000,10 @@ class Economy:
                 production_plan["planned_hires_count"] = 0
                 firm.planned_hires_count = firm.last_tick_planned_hires = 0
                 firm._record_hiring_block("owes_wages", wages_owed=float(firm.payment_wage_arrears))
-            hire_within_means(self, firm, production_plan)
+            if program is not None or has_expansion_payroll(firm):
+                public_payroll_quotes.append((firm, program))
+            else:
+                hire_within_means(self, firm, production_plan)
             tick.firm_production_plans[firm.firm_id] = production_plan
             if not working_capital_bridges_run:
                 self._record_working_capital_candidate_diagnostics(
@@ -3056,6 +3090,17 @@ class Economy:
         for wage_plan in tick.firm_wage_plans.values():
             if wage_plan["wage_offer_next"] < minimum_wage:
                 wage_plan["wage_offer_next"] = minimum_wage
+        for firm, program in public_payroll_quotes:
+            fund_program_vacancies(
+                self, firm, tick.firm_production_plans[firm.firm_id], program,
+                tick.firm_wage_plans[firm.firm_id]["wage_offer_next"],
+            )
+        if self.government_food_week:
+            for firm in self.firms:
+                if firm.public_grocer is not None:
+                    plan = tick.firm_production_plans[firm.firm_id]
+                    plan.setdefault("public_desired_staff", len(firm.employees)
+                                    + plan["planned_hires_count"] - len(plan["planned_layoffs_ids"]))
         baseline_ids = {firm.firm_id for firm in self.firms if firm.is_baseline}
         self._posted_wage_offers = {
             firm_id: (float(plan["wage_offer_next"]), firm_id in baseline_ids)
@@ -3168,7 +3213,10 @@ class Economy:
     def _plan_payment_consumption(self, tick: _TickScratch, *, settled_income: bool = False) -> None:
         """Move the existing decision without adding seller searches or cache refreshes."""
         credit_in_use = self.government.food_credit_policy == "on" or self.payment_state.get("food_credit")
-        args = (self.last_tick_prices, tick.category_market_snapshot,
+        prices = self.last_tick_prices
+        if self._opening_food_price_changes:
+            prices = {**prices, **self._opening_food_price_changes}
+        args = (prices, tick.category_market_snapshot,
                 tick.good_category_lookup, tick.unemployment_rate, tick.gov_benefit)
         if not self.performance_mode or self.current_tick % 5 == 0 or credit_in_use or not self._cached_consumption_plans:
             tick.household_consumption_plans = (
@@ -3360,9 +3408,30 @@ class Economy:
             planned_production_units = production_plan["planned_production_units"]
 
             # Calculate actual production based on workforce experience and skills
-            actual_production_units = self._calculate_experience_adjusted_production(
-                firm, planned_production_units
-            )
+            program = configured_program(self, firm)
+            grocer = firm.public_grocer
+            if grocer is not None and grocer.ordinary_entitlement is not None:
+                assign_protected_jobs(firm, tick.firm_labor_outcomes[firm.firm_id]["hired_households_ids"])
+            if program is None and not has_expansion_payroll(firm):
+                actual_production_units = self._calculate_experience_adjusted_production(firm, planned_production_units)
+            else:
+                funding = quote_program_pay(self, firm, tick.frozen_wages, program)
+                self.payment_book.public_production_pay[firm.firm_id] = funding
+                funded_workers = {
+                    hid: funding.paid.get(hid, 0.0) / tick.frozen_wages[hid]
+                    for hid in firm.employees if tick.frozen_wages.get(hid, 0.0) > MONEY_EPS
+                }
+                production_input = planned_production_units
+                if program is not None:
+                    frontier = firm._capacity_for_workers(math.fsum(funded_workers.values()))
+                    production_input = min(production_input, frontier)
+                actual_production_units = self._calculate_experience_adjusted_production(
+                    firm, production_input, funded_workers=funded_workers,
+                )
+                if program is not None:
+                    actual_production_units = min(planned_production_units, actual_production_units)
+                    if self.government_food_week:
+                        self.government_food_week["public_target"] = program["weekly_units"]
 
             firm.apply_production_and_costs({
                 "realized_production_units": actual_production_units,
@@ -3665,10 +3734,23 @@ class Economy:
                         )
                         household.last_wage_update_tick = self.current_tick
                 firm._invalidate_wage_bill_cache()
-            firm.apply_price_and_wage_updates(
-                firm_price_plans[firm.firm_id],
-                wage_plan
-            )
+            price_plan = firm_price_plans[firm.firm_id]
+            legal_price = None
+            if firm.good_category.lower() == "food" and (
+                self.government.food_price_ceiling is not None or self.government.public_grocer is not None
+                or self.government_food_week
+            ):
+                program = configured_program(self, firm)
+                intended = (program["unit_price"] if program is not None
+                            else max(price_plan["price_next"], firm.min_price))
+                posted = self._legal_food_price(firm, intended)
+                if program is not None or posted != intended:
+                    legal_price = posted
+                    if posted != firm.price:
+                        self._cached_consumption_plans = {}
+                if self.government_food_week:
+                    note_price(self.government_food_week, intended, posted)
+            firm.apply_price_and_wage_updates(price_plan, wage_plan, legal_food_price=legal_price)
 
             # Mirror actual worker contracts to households whose employer still matches
             for worker_id, contract_wage in firm.actual_wages.items():
@@ -3926,8 +4008,13 @@ class Economy:
         firm_production_plans = tick.firm_production_plans
         firm_labor_outcomes = tick.firm_labor_outcomes
         note_food_sales(self, per_firm_sales)
+        if self.government_food_week:
+            finish_food_week(self, tick)
+            private_food = {f.firm_id for f in self.firms if f.good_category.lower() == "food" and not f.is_baseline}
         # Phase 12: Handle firm bankruptcies and exits
         tick.bankruptcies_this_tick = self._handle_firm_exits()
+        if self.government_food_week:
+            self.government_food_week["private_exits"] = len(private_food.difference(self.firm_lookup))
         note_who_runs_a_shop(self)
         if self.last_tick_gov_exit_deficit_cover > 0.0:
             # Phase 11.7 ran before exits; count the treasury's exit-deficit
@@ -5834,10 +5921,33 @@ class Economy:
             return max(0.0, float(firm._capacity_for_workers(active_workers)))
         return max(0.0, float(firm.inventory_units))
 
+    def _legal_food_price(self, firm: FirmAgent, intended: float) -> float:
+        program = configured_program(self, firm)
+        if program is not None:
+            intended = program["unit_price"]
+        cap = self.government.food_price_ceiling
+        return intended if cap is None else min(intended, cap)
+
+    def _post_opening_food_price(self, firm: FirmAgent) -> None:
+        if firm.good_category.lower() != "food":
+            return
+        program = configured_program(self, firm)
+        intended = program["unit_price"] if program is not None else firm.price
+        posted = self._legal_food_price(firm, intended)
+        if self.government_food_week:
+            note_price(self.government_food_week, intended, posted)
+        if posted != firm.price:
+            firm.price = posted
+            self._opening_food_price_changes[firm.good_name] = posted
+            self._cached_consumption_plans = {}
+
     def _effective_market_price(self, firm: FirmAgent, available_supply: float) -> float:
         """Return the price used for market clearing."""
         price = max(0.0, float(firm.price))
-        if (firm.good_category or "").lower() != "services" or available_supply <= 0.0:
+        category = (firm.good_category or "").lower()
+        if category == "food":
+            return self._legal_food_price(firm, price)
+        if category != "services" or available_supply <= 0.0:
             return price
 
         wage_bill = max(0.0, float(firm._current_wage_bill()))
@@ -6236,7 +6346,7 @@ class Economy:
             category_market_snapshot.setdefault(category_key, []).append({
                 "firm_id": firm.firm_id,
                 "good_name": firm.good_name,
-                "price": firm.price,
+                "price": self._legal_food_price(firm, firm.price) if category_key == "food" else firm.price,
                 "quality": self._effective_firm_quality(firm),
                 "inventory": self._estimated_firm_market_supply(firm),
             })
@@ -6272,7 +6382,7 @@ class Economy:
             snapshot[category_key].append({
                 "firm_id": firm.firm_id,
                 "good_name": firm.good_name,
-                "price": firm.price,
+                "price": self._legal_food_price(firm, firm.price) if category_key == "food" else firm.price,
                 "quality": self._effective_firm_quality(firm),
                 "inventory": self._estimated_firm_market_supply(firm),
             })
@@ -6340,6 +6450,8 @@ class Economy:
 
         for _ in range(firms_to_activate):
             firm = self.queued_firms.pop(0)
+            if self.government.food_price_ceiling is not None or self.government_food_week:
+                self._post_opening_food_price(firm)
             firm.stabilization_disabled = not self.enable_firm_stabilizers
             self.firms.append(firm)
             self._note_shop_change(firm)
@@ -6726,7 +6838,8 @@ class Economy:
         return snapshots
 
     def _calculate_experience_adjusted_production(
-        self, firm: FirmAgent, planned_production_units: float
+        self, firm: FirmAgent, planned_production_units: float, *,
+        funded_workers: Optional[Dict[int, float]] = None,
     ) -> float:
         """
         Calculate actual production based on workforce experience, skills, and wellbeing.
@@ -6780,16 +6893,21 @@ class Economy:
                 service_capacity * firm.supply_shock_multiplier,
             )
 
+        # Partial payroll funds the corresponding share of each worker's time.
+        worker_count = len(workers) if funded_workers is None else math.fsum(funded_workers.values())
+        if worker_count <= 0.0:
+            return 0.0
         # Calculate average productivity multiplier for the workforce
         total_productivity_multiplier = 0.0
         total_without_years = 0.0  # the same staff if they were new to the trade
         for employee_id in workers:
+            weight = 1.0 if funded_workers is None else funded_workers.get(employee_id, 0.0)
             # Find the household
             household = self.household_lookup.get(employee_id)
             if household is None:
                 # Employee not found (shouldn't happen, but handle gracefully)
-                total_productivity_multiplier += 1.0
-                total_without_years += 1.0
+                total_productivity_multiplier += weight
+                total_without_years += weight
                 continue
 
             # Base multiplier is 1.0
@@ -6811,11 +6929,11 @@ class Economy:
             productivity_multiplier += skill_bonus + experience_bonus
             productivity_multiplier *= wellbeing_multiplier
 
-            total_productivity_multiplier += productivity_multiplier
-            total_without_years += (1.0 + skill_bonus) * wellbeing_multiplier
+            total_productivity_multiplier += productivity_multiplier * weight
+            total_without_years += (1.0 + skill_bonus) * wellbeing_multiplier * weight
 
         # Calculate average productivity multiplier
-        avg_productivity_multiplier = total_productivity_multiplier / len(workers)
+        avg_productivity_multiplier = total_productivity_multiplier / worker_count
 
         # Apply government infrastructure multiplier
         # Government infrastructure investment boosts all productivity economy-wide
@@ -6825,7 +6943,7 @@ class Economy:
 
         # Apply to planned production
         # Cap at production capacity
-        worker_capacity = firm._capacity_for_workers(len(workers))
+        worker_capacity = firm._capacity_for_workers(worker_count)
         actual_production = min(
             planned_production_units * avg_productivity_multiplier,
             firm.production_capacity_units,
@@ -6999,6 +7117,10 @@ class Economy:
                             self.payment_state["recovery_holds"][hid] = self.payment_state["recovery_holds"].get(hid, 0.0) + paid
                         claims.pop((firm.firm_id, hid), None)
                     firm.cash_balance -= sum(recovered.values())
+                    if firm.good_category.lower() == "food" and self.government_food_week:
+                        self.payment_state["food_recovery_holds"] = (
+                            self.payment_state.get("food_recovery_holds", 0.0) + sum(recovered.values())
+                        )
                     self.payment_book.exit_recovery = getattr(self.payment_book, "exit_recovery", 0.0) + sum(recovered.values())
                     self.payment_book.exit_worker_writeoff = getattr(self.payment_book, "exit_worker_writeoff", 0.0) + max(0.0, sum(due.values()) - sum(recovered.values()))
                     self._payment_settle_exit_creditors(firm, registered_by_firm.get(firm.firm_id, []))
@@ -7232,6 +7354,8 @@ class Economy:
 
     def _add_new_firm(self, firm: FirmAgent) -> None:
         """Let a funded shop open its doors."""
+        if self.government.food_price_ceiling is not None or self.government_food_week:
+            self._post_opening_food_price(firm)
         self.firms.append(firm)
         self._note_shop_change(firm)
         self.last_tick_sales_units[firm.firm_id] = 0.0

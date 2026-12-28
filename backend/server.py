@@ -242,6 +242,8 @@ class SetupConfig(BaseModel):
             raise ValueError("grocery credit requires income_first")
         if self.payment_sequence != "income_first" and "land_tax" in self.initial_policy:
             raise ValueError("the land tax requires income_first")
+        if self.payment_sequence != "income_first" and {"food_price_ceiling", "public_grocer"} & self.initial_policy.keys():
+            raise ValueError("food prices and public grocery production require income_first")
         if self.payment_renewal_strict_cap > self.payment_renewal_soft_cap:
             raise ValueError("strict renewal cap cannot exceed soft cap")
         return self
@@ -1585,6 +1587,10 @@ class SimulationManager:
             "surplus_distribution": getattr(gov, "surplus_distribution", "off"),
             "food_credit_policy": getattr(gov, "food_credit_policy", "off"),
             "food_credit_weekly_budget": getattr(gov, "food_credit_weekly_budget", 0.0),
+            **({
+                "food_price_ceiling": gov.food_price_ceiling,
+                "public_grocer": copy.deepcopy(gov.public_grocer),
+            } if getattr(self.economy, "payment_sequence", None) == "income_first" else {}),
             "minimum_wage_policy": getattr(gov, "minimum_wage_policy", "neutral"),
             "sector_subsidy_target": getattr(gov, "sector_subsidy_target", "none"),
             "sector_subsidy_level": int(getattr(gov, "sector_subsidy_level", 0)),
@@ -3356,6 +3362,8 @@ class SimulationManager:
                     checked = validate_lever_value(lever, value)
                     if lever == "land_tax" and not self.economy.government.supports_land_tax:
                         raise PolicyVectorError("the land tax requires income_first")
+                    if lever in {"food_price_ceiling", "public_grocer"} and self.economy.payment_sequence != "income_first":
+                        raise PolicyVectorError("food prices and public grocery production require income_first")
                 except PolicyVectorError as exc:
                     receipt["rejected"][lever] = str(exc)
                     del lever_updates[lever]
