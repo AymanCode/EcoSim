@@ -182,3 +182,170 @@ test('a mock protected run shows the stalled town, sends quota handoff, and open
   await expect(reviewButton).toBeFocused()
   expect(await page.evaluate(sentinel => JSON.stringify([localStorage, sessionStorage]).includes(sentinel), fakeCredential)).toBe(false)
 })
+
+test('saves a goal alone, makes a copy and keeps session exports when local storage is unavailable', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 704 })
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'localStorage', { get() { throw new Error('unavailable') } })
+  })
+  const editor = await setup(page)
+  await editor.getByLabel(objective).fill(goal)
+  await editor.getByRole('button', { name: 'Save type' }).click()
+  await expect(editor.getByRole('status')).toContainText('during this visit')
+  await editor.getByRole('button', { name: 'Saved', exact: true }).click()
+  const names = editor.getByLabel('Type name')
+  await expect(names).toHaveValue(goal)
+  await editor.getByRole('button', { name: 'Duplicate' }).click()
+  await expect(names).toHaveCount(2)
+  await names.last().fill('Renters first')
+  await names.last().press('Enter')
+  await expect(names.last()).toHaveValue('Renters first')
+  await editor.getByRole('button', { name: 'Delete' }).first().click()
+  await expect(names).toHaveValue('Renters first')
+  await page.keyboard.press('Escape')
+  await expect(editor).toBeHidden()
+  await page.getByRole('button', { name: 'Edit AI government for Town B' }).click()
+  await editor.getByRole('button', { name: 'Saved', exact: true }).click()
+  await expect(names).toHaveValue('Renters first')
+  const exporting = page.waitForEvent('download')
+  await editor.getByRole('button', { name: 'Export' }).click()
+  expect((await exporting).suggestedFilename()).toBe('Renters first.json')
+  await editor.getByRole('button', { name: 'Use type' }).click()
+  await expect(editor.getByLabel(objective)).toHaveValue(goal)
+  await expect(editor.getByLabel(objective)).toBeInViewport()
+})
+
+test('keeps all starting rules independent of copied traits and prevents a prohibited start', async ({ page }) => {
+  const editor = await setup(page)
+  await editor.getByLabel(objective).fill(goal)
+  const section = text => editor.locator('summary').filter({ hasText: text })
+  await section('Beliefs and priorities').click()
+  await editor.getByLabel('Core beliefs').fill('Let shopkeepers decide how much to make.')
+  await editor.getByLabel(/Priorities/).fill('Rent before food\nAvoid debt')
+  await section('Who comes first').click()
+  await editor.getByLabel('Renters', { exact: true }).check()
+  await section('Temperament').click()
+  await editor.getByLabel('Patience').selectOption('patient')
+  await editor.getByLabel('Risk tolerance').selectOption('bold')
+  await section('Policy bans').click()
+  await editor.getByLabel('Food price ceiling', { exact: true }).check()
+  await connect(editor)
+  await editor.getByLabel('Maximum quota wait (seconds)').fill('20')
+  await editor.getByLabel(/Use the same model/).check()
+  await editor.getByRole('button', { name: 'Copy type' }).click()
+  await editor.getByRole('button', { name: 'Compare', exact: true }).click()
+  await expect(editor).toBeHidden()
+  await page.getByRole('button', { name: 'Edit AI government for Town A' }).click()
+  const copy = page.getByRole('dialog', { name: 'Government of Town A' })
+  await expect(copy.getByLabel(objective)).toHaveValue(goal)
+  await copy.locator('summary').filter({ hasText: 'Who comes first' }).click()
+  await copy.getByLabel('Renters', { exact: true }).uncheck()
+  await copy.getByLabel('Landlords', { exact: true }).check()
+  await expect(copy.getByLabel('Patience')).toHaveValue('patient')
+  await expect(copy.getByLabel('Risk tolerance')).toHaveValue('bold')
+  await expect(copy.getByLabel('Maximum quota wait (seconds)')).toHaveValue('20')
+  await expect(copy.getByLabel(/Priorities/)).toHaveValue('Rent before food\nAvoid debt')
+  await expect(copy.getByLabel('Core beliefs')).toHaveValue('Let shopkeepers decide how much to make.')
+  await copy.getByRole('button', { name: 'Compare' }).click()
+  await expect(copy).toBeHidden()
+  const start = page.getByRole('button', { name: 'Start the experiment' })
+  await expect(start).toBeEnabled()
+  await page.getByRole('button', { name: 'Change rules for Town B' }).click()
+  await page.getByText('All starting rules', { exact: true }).click()
+  await expect(page.locator('.nx-gov-starting dt')).toHaveCount(23)
+  await page.getByRole('button', { name: 'Set a ceiling' }).click()
+  await page.getByLabel('Highest food price per unit ($)').fill('4.25')
+  await page.getByRole('button', { name: 'Set up expansion' }).click()
+  await page.getByLabel('Weekly production target (units)').fill('240')
+  await page.getByLabel('Selling price per unit ($)').fill('3.80')
+  await page.getByLabel('Weekly expansion allowance ($)').fill('400')
+  await expect(start).toBeDisabled()
+  await expect(page.getByText(/Town B .*Starting rules conflict.*Food price ceiling/)).toBeVisible()
+  await page.getByRole('button', { name: 'Edit AI government for Town B' }).click()
+  await expect(editor.getByLabel('Renters', { exact: true })).toBeChecked()
+  await expect(editor.getByLabel('Landlords', { exact: true })).not.toBeChecked()
+  await section('Policy bans').click()
+  await editor.getByLabel('Food price ceiling', { exact: true }).uncheck()
+  await editor.getByRole('button', { name: 'Compare', exact: true }).click()
+  await expect(editor).toBeHidden()
+  await expect(start).toBeEnabled()
+  await expect(page.getByLabel('Highest food price per unit ($)')).toHaveValue('4.25')
+  await expect(page.getByLabel('Weekly production target (units)')).toHaveValue('240')
+  await page.getByRole('button', { name: 'Use fixed rules for Town B' }).click()
+  await expect(page.getByLabel('Weekly expansion allowance ($)')).toHaveValue('400')
+  await page.getByRole('button', { name: 'Lift the ceiling' }).click()
+  await page.getByRole('button', { name: 'Repeal expansion' }).click()
+  await expect(start).toBeEnabled()
+})
+
+
+for (const width of [390, 1280, 320]) {
+  test(`keeps the editor modal through its last frame and restores the town button at ${width}px`, async ({ page }) => {
+    const reduced = width === 320
+    await page.setViewportSize({ width, height: 844 })
+    await page.emulateMedia({ reducedMotion: reduced ? 'reduce' : 'no-preference' })
+    await page.goto('/?view=next&governments')
+    const open = page.getByRole('button', { name: 'Choose AI government for Town A' })
+    await open.waitFor()
+    await page.evaluate(() => document.fonts.ready)
+    await open.evaluate(button => button.scrollIntoView({ block: 'center', behavior: 'instant' }))
+    await open.focus()
+    await page.evaluate(() => {
+      const trace = { frames: [], animations: [] }
+      window.transitionTrace = trace
+      const selector = '.nx-gov-dialog'
+      document.addEventListener('animationstart', event => {
+        if (event.target.matches(selector)) trace.animations.push(event.animationName)
+      })
+      let wasOpen = false
+      let after = 0
+      function frame() {
+        const dialog = document.querySelector(selector + '[open]')
+        const control = document.querySelector('[aria-label="Edit AI government for Town A"]')
+        if (dialog) {
+          wasOpen = true
+          const { x, y, width, height } = control.getBoundingClientRect()
+          const target = document.elementFromPoint(x + width / 2, y + height / 2)
+          trace.frames.push({
+            open: true, closing: dialog.classList.contains('is-leaving'),
+            inert: dialog.firstElementChild.inert,
+            shielded: target === dialog || dialog.contains(target),
+            opacity: Number(getComputedStyle(dialog).opacity),
+            content: Boolean(dialog.querySelector('textarea') && dialog.querySelector('nav')),
+          })
+        } else if (wasOpen) {
+          const rect = control.getBoundingClientRect()
+          trace.frames.push({ open: false, focused: control === document.activeElement, x: rect.x, y: rect.y })
+          after++
+        }
+        if (after < 5) requestAnimationFrame(frame)
+        else trace.done = true
+      }
+      requestAnimationFrame(frame)
+    })
+    await page.keyboard.press('Enter')
+    const editor = page.getByRole('dialog', { name: 'Government of Town A' })
+    await expect(editor).toBeVisible()
+    await expect(editor.getByRole('button', { name: /Setup/ })).toBeFocused()
+    await page.waitForFunction(() => window.transitionTrace.frames.some(frame => frame.opacity === 1))
+    await page.keyboard.press('Escape')
+    await expect(editor).toBeHidden()
+    await page.waitForFunction(() => window.transitionTrace.done)
+    const trace = await page.evaluate(() => window.transitionTrace)
+    const shown = trace.frames.filter(frame => frame.open)
+    expect(shown.every(frame => frame.shielded && frame.content)).toBe(true)
+    expect(shown.filter(frame => frame.closing).every(frame => frame.inert)).toBe(true)
+    if (reduced) {
+      expect(trace.animations).toEqual([])
+      expect(shown.every(frame => frame.opacity === 1)).toBe(true)
+    } else {
+      expect(trace.animations).toContain('nx-gov-in')
+      expect(trace.animations).toContain('nx-gov-out')
+      expect(shown.some(frame => frame.closing)).toBe(true)
+    }
+    const restored = trace.frames.slice(-5)
+    expect(restored.every(frame => !frame.open && frame.focused)).toBe(true)
+    expect(restored.every(frame => frame.x === restored[0].x && frame.y === restored[0].y)).toBe(true)
+    await expect(page.getByRole('button', { name: 'Edit AI government for Town A' })).toBeFocused()
+  })
+}

@@ -67,6 +67,37 @@ describe('government evidence from the comparison protocol', () => {
     expect(screen.queryByText('Reported quota')).toBeNull()
   })
 
+  it('distinguishes each one-week forecast from the following period’s actual spending', () => {
+    const review = {
+      week: 15, status: 'enacted', attempts: 2, effective_week: 16,
+      report: { ...report, budget: { amount_tested: 15 } },
+      decision: { changes: { wage_tax_rate: 0.19 }, evidence: ['treasury.available_now'] },
+      proposal_budget: { amount_tested: 40, components: { expansion_grant: 25 } },
+      rejections: [{ attempt: 1, code: 'insufficient_cash', proposal_budget: { shortfall_estimate: 108 } }],
+      followup: { ...report, from_week: 16, to_week: 28, weeks: 13, treasury: { spending: 517 } },
+    }
+    render(<ReviewDetails arm={{ ...arm, governmentReviews: [review] }} week={15} />)
+    for (const [heading, amount] of [
+      ['Forecast under the opening rules', '$15.00'],
+      ['Funding check for this rejected plan', '$108.00'],
+      ['Forecast with the proposed changes', '$40.00'],
+    ]) {
+      const toggle = screen.getByText(heading)
+      fireEvent.click(toggle)
+      expect(within(toggle.closest('details')).getByText(amount)).toBeVisible()
+    }
+    expect(screen.getByText('$25.00')).toBeVisible()
+    expect(screen.getByText('$517.00')).toBeVisible()
+    expect(screen.getByText('Changes applied from week 16')).toBeVisible()
+  })
+
+  it('identifies businesses when comparing independent grocers with town totals', () => {
+    render(<GovernmentResults arms={[arm, { ...arm, label: 'Town B' }]} />)
+    fireEvent.change(screen.getByLabelText('Inspect a group'), { target: { value: 'private_grocers' } })
+    expect(screen.getByText(/Independent grocers are businesses/)).toBeVisible()
+    expect(screen.queryByText(/selected households/)).toBeNull()
+  })
+
   it('shows the exact shortened request, retry addition and full observation as distinct evidence', () => {
     const review = { week: 15, status: 'held', attempts: 2, report, request_report: { read_as: 'Short legend' }, correction: 'Correct the amount.' }
     render(<ReviewDetails arm={{ ...arm, governmentReviews: [review] }} week={15} />)

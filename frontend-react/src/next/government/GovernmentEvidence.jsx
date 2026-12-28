@@ -227,7 +227,7 @@ export function ReviewDetails({ arm, week, onWeek, onClose }) {
                 <h4>Evidence cited</h4>
                 <ul>{decision.evidence?.map(path => {
                   const value = path.split('.').reduce((source, segment) => source && Object.hasOwn(source, segment) ? source[segment] : undefined, review.request_report ?? report)
-                  return <li key={path}>{path.split('.').map(caption).join(' / ')} · {format(value, path.split('.').at(-1))}</li>
+                  return <li key={path}>{path.split('.').map(caption).join(' / ')} · {format(value, path.split('.').at(-1), path.startsWith('treasury.'))}</li>
                 })}</ul>
               </section>
             )}
@@ -305,7 +305,9 @@ export function GovernmentResults({ arms, onInspect }) {
         </div>
       )}
       {periods && <>
-        {group && <p className="nx-gov-note">Groups can overlap. Town totals include the selected households.</p>}
+        {group && <p className="nx-gov-note">{group === 'private_grocers'
+          ? 'Independent grocers are businesses. Counts cover active shops and exclude the public grocer.'
+          : 'Households can belong to more than one group. They also count toward town totals.'}</p>}
         <OutcomeTable label="Town and group outcomes" columns={arms} periods={periods} group={group} />
         <Definitions legend={alignment.read_as} />
       </>}

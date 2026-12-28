@@ -155,6 +155,8 @@ describe('government types and opening rules', () => {
     expect(validateType(baseType)).not.toBe(baseType)
     for (const type of [
       { ...baseType, version: 2 },
+      { ...baseType, name: 'xoxb-placeholder-value' },
+      { ...baseType, profile: { ...baseType.profile, beliefs: 'xoxp-placeholder-value' } },
       { ...baseType, provider: 'groq' },
       { ...baseType, profile: { ...baseType.profile, endpoint: 'https://example.test' } },
       { ...baseType, profile: { ...baseType.profile, objective: 'Bearer secret-value-here' } },

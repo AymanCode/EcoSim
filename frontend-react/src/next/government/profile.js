@@ -19,7 +19,7 @@ export const FILE_LIMIT = 65536
 export const newGovernment = () => ({ profile: { objective: '' }, provider: '', model: '', wait_seconds: 60 })
 
 const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value)
-const looksSensitive = value => /(?:\b(?:sk-|gsk_|ghp_|github_pat_|AIza)[\w-]{8,}|\bBearer\s+\S+|\b(?:api[ _-]?key|credential|password|secret|token)\s*[:=]\s*\S+|https?:\/\/[^\s/]+:[^\s/]+@|-----BEGIN [A-Z ]*PRIVATE KEY-----)/i.test(value)
+const looksSensitive = value => /(?:\b(?:sk-|gsk_|ghp_|github_pat_|xox[baprs]-|AIza)[\w-]{8,}|\bBearer\s+\S+|\b(?:api[ _-]?key|credential|password|secret|token)\s*[:=]\s*\S+|https?:\/\/[^\s/]+:[^\s/]+@|-----BEGIN [A-Z ]*PRIVATE KEY-----)/i.test(value)
 function cleanText(value, limit, label, optional = false, secrets = []) {
   if (typeof value !== 'string' || (!optional && !value.trim()) || Array.from(value.trim()).length > limit) {
     throw new Error(`${label} must be ${optional ? 'at most' : 'between 1 and'} ${limit} characters.`)
