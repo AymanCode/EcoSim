@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 
 const objective = 'Keep groceries affordable for renters, even if it costs the town money.'
+const sharedObjective = 'Make food easier to afford for the group I favor.'
 const plans = {
   groq: { model: 'openai/gpt-oss-20b', width: 390, outcomes: [[15, 'enacted', 2], [28, 'handoff', 3]] },
   anthropic: { model: 'claude-haiku-5-5', width: 1366, outcomes: [[15, 'held', 1], [28, 'held', 2], [41, 'held', 3]] },
@@ -47,11 +48,11 @@ function observe(page, credential) {
   return { towns, problems }
 }
 
-async function configure(page, provider, model, credential) {
+async function configure(page, provider, model, credential, paired = false) {
   await page.goto('/?view=next&governments')
   await button(page, 'Test an AI mayor').click()
   const editor = page.getByRole('dialog', { name: 'Government of Town B' })
-  await editor.getByLabel('What should it achieve?').fill(objective)
+  await editor.getByLabel('What should it achieve?').fill(paired ? sharedObjective : objective)
   await editor.locator('summary').filter({ hasText: 'Who comes first' }).click()
   await editor.getByLabel('Renters', { exact: true }).check()
   await editor.locator('summary').filter({ hasText: 'Model and API access' }).click()
@@ -60,17 +61,94 @@ async function configure(page, provider, model, credential) {
   await editor.getByLabel(/API key/).fill(credential)
   await button(editor, 'Link shared key').click()
   await expect(editor.getByLabel(/API key/)).toHaveValue('')
+  if (paired) {
+    await button(editor, 'Save type').click()
+    await editor.getByLabel(/Use the same model/).check()
+    await button(editor, 'Copy type').click()
+  }
   await button(editor, 'Compare').click()
   await expect(editor).toBeHidden()
+  if (paired) {
+    await button(page, 'Edit AI government for Town A').click()
+    const copy = page.getByRole('dialog', { name: 'Government of Town A' })
+    await copy.locator('summary').filter({ hasText: 'Who comes first' }).click()
+    await copy.getByLabel('Renters', { exact: true }).uncheck()
+    await copy.getByLabel('Landlords', { exact: true }).check()
+    await button(copy, 'Compare').click()
+    await expect(copy).toBeHidden()
+  }
   await button(page, /Give Town B Town A.s starting rules/).click()
   const seed = page.getByRole('spinbutton', { name: 'Town number' })
   await seed.fill('42')
   await seed.blur()
   await page.getByRole('slider', { name: 'Households per town' }).press('Home')
   await button(page, '1 year').click()
-  await expect(page.getByText('3 scheduled reviews', { exact: true })).toBeVisible()
+  await expect(page.getByText(paired ? '6 scheduled reviews' : '3 scheduled reviews', { exact: true })).toBeVisible()
   await button(page, 'Start the experiment').click()
 }
+
+test('isolates two beneficiaries, the saved type and the Town hall review history', async ({ page, context }) => {
+  const credential = 'test-credential-' + randomUUID()
+  const { towns, problems } = observe(page, credential)
+  await configure(page, 'anthropic', plans.anthropic.model, credential, true)
+  const activity = page.getByRole('region', { name: 'Government activity' })
+  await expect(activity.getByText(/Waiting for the model/).first()).toBeVisible({ timeout: 30_000 })
+  await button(page, 'Pause').click()
+  await expect(button(page, 'Resume')).toBeVisible()
+
+  // Change the persisted copy from the same origin while both runs are paused.
+  const library = await context.newPage()
+  await library.goto('/?view=next&governments')
+  await button(library, 'Test an AI mayor').click()
+  const editor = library.getByRole('dialog', { name: 'Government of Town B' })
+  await button(editor, 'Saved').click()
+  const name = editor.getByLabel('Type name')
+  await expect(name).toHaveValue(sharedObjective)
+  await name.fill('Another cabinet')
+  await name.press('Enter')
+  await expect(name).toHaveValue('Another cabinet')
+  await button(editor, 'Delete').click()
+  await expect(name).toHaveCount(0)
+  await library.close()
+  await page.bringToFront()
+  await button(page, 'Resume').click()
+  await expect(page.getByRole('region', { name: 'Government comparison' })).toBeVisible({ timeout: 65_000 })
+  const a = towns['Town A']
+  const b = towns['Town B']
+  expect(a.config.initial_policy).toEqual(b.config.initial_policy)
+  expect(a.periods[0]).toEqual(b.periods[0])
+  for (const [town, group, first] of [[a, 'landlords', 'held'], [b, 'renters', 'enacted']]) {
+    expect(town.protected && town.correctAccess).toBe(true)
+    expect(town.tick).toBe(52)
+    expect(town.reviews.map(r => [r.week, r.status, r.calls])).toEqual([
+      [15, first, 1], [28, 'held', 2], [41, 'held', 3],
+    ])
+    for (const review of town.reviews) {
+      expect(review.report.government).toMatchObject({ objective: sharedObjective, favor: [group] })
+    }
+  }
+  expect(a.reviews[1].report.policy.food_price_ceiling).not.toBe(2)
+  expect(b.reviews[1].report.policy.food_price_ceiling).toBe(2)
+  expect(b.periods[1].food.highest_price).toBeLessThanOrEqual(2)
+  const toggle = button(page, 'Town hall')
+  await toggle.click()
+  const hall = page.getByRole('complementary', { name: 'Town hall' })
+  const townB = button(hall, 'Town B')
+  await townB.click()
+  await hall.getByText('All reviews (3)', { exact: true }).click()
+  const first = button(hall, 'Week 15 · Policy changes enacted')
+  await first.click()
+  const receipt = page.getByRole('dialog', { name: 'Town B government review' })
+  await expect(receipt.getByLabel('Review week')).toHaveValue('15')
+  await expect(receipt.getByText('Weeks 16–28 · 13 weeks observed')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(first).toBeFocused()
+  await expect(townB).toHaveAttribute('aria-pressed', 'true')
+  await page.keyboard.press('Escape')
+  await expect(hall).toBeHidden()
+  await expect(toggle).toBeFocused()
+  expect(problems).toEqual([])
+})
 
 for (const [provider, { width, model, outcomes }] of Object.entries(plans)) {
   test.describe(provider, () => {

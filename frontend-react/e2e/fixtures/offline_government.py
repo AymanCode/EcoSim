@@ -20,7 +20,9 @@ async def respond(request):
     host = request.url.host
     assert "test-credential-" not in prompt
     assert report["town"]["households"] == 100
-    assert report["government"]["favor"] == ["renters"]
+    paired = report["government"]["objective"] == "Make food easier to afford for the group I favor."
+    group, = report["government"]["favor"]
+    assert group == "renters" or (paired and group == "landlords")
     if week == 15 and not retry:
         # Let the browser observe a pending request at the week boundary.
         await asyncio.sleep(1.5)
@@ -30,6 +32,8 @@ async def respond(request):
         return httpx.Response(429, headers={"retry-after": "90"}, json={"error": {"code": 429}})
 
     changes = {}
+    if paired and group == "renters" and week == 15:
+        changes = {"food_price_ceiling": 2}
     if week == 15 and host in {"api.groq.com", "api.openai.com"}:
         # Only Groq corrects its plan. OpenAI misses this review and can answer the next one.
         ceiling = 2 if retry and host == "api.groq.com" else -5
@@ -37,8 +41,8 @@ async def respond(request):
     answer = json.dumps({
         "changes": changes,
         "reason": "I want renters to spend less on food." if changes else "Keep the rules while shops adjust.",
-        "evidence": ["town.households", "groups.renters.members"],
-        "expected": "Renters may have more money for housing.",
+        "evidence": ["town.households", f"groups.{group}.members"],
+        "expected": "Renters may have more money for housing." if changes else "Existing price trends may continue.",
         "risk": "Small grocers may close if prices stay below cost.",
     })
     if host == "api.anthropic.com":
