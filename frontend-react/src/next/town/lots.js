@@ -19,6 +19,8 @@
 // replay tracks observable open/closed lifetimes and stores each week's lots
 // and birth weeks. Active IDs win over archived closures; a reopened lifetime
 // takes a free lot afresh and starts at age zero.
+import { tickIndexAt } from '../data/derive.js'
+import { replayRevision } from '../data/session.js'
 import { LOT_CAPACITY } from './geometry.js'
 
 const cache = new WeakMap()
@@ -34,7 +36,10 @@ function replayHolds(state, arm, ticks) {
 function replay(arm, capacity) {
   const ticks = arm?.ticks ?? []
   let state = cache.get(ticks)
-  if (!state || state.capacity !== capacity || !replayHolds(state, arm, ticks)) state = freshState(capacity)
+  const revision = replayRevision(arm)
+  const canExtend = revision !== undefined && revision === state?.revision && state.weeks.length <= ticks.length
+  if (!state || state.capacity !== capacity || (!canExtend && !replayHolds(state, arm, ticks))) state = freshState(capacity)
+  state.revision = revision
   for (let i = state.weeks.length; i < ticks.length; i += 1) {
     const snapshot = arm.snapshots?.[ticks[i]]
     const tick = ticks[i]
@@ -100,6 +105,5 @@ export function lotAssignment(arm, capacity = LOT_CAPACITY) {
 // not change a historical lot or the first week of that earlier business.
 export function firmLifetimesAt(arm, tick, capacity = LOT_CAPACITY) {
   const weeks = replay(arm, capacity).weeks
-  for (let i = weeks.length - 1; i >= 0; i -= 1) if (weeks[i].tick <= tick) return weeks[i].lives
-  return new Map()
+  return weeks[tickIndexAt(arm, tick)]?.lives ?? new Map()
 }

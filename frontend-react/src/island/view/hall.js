@@ -64,12 +64,11 @@ import {
 } from './readings.js'
 import { onClose } from './lease.js'
 import { Folk } from './folk.js'
-import { GX } from './gl.js'
 import { Geo } from '../land/geo.js'
 import { Graph } from './graph.js'
-import { Land } from './land.js'
 import { Record } from './record.js'
 import { newsLoss, staffChange } from './staffing.js'
+import { three } from './three.js'
 import './hall.css'
 
 export let Hall = null
@@ -950,15 +949,7 @@ const build = (panelOnly) => {
   }
 
   // ---- on the island. Everything is placed against the hall itself, so it grows and shrinks with it.
-  if (panelOnly) return { open, to, PLAY, reel }
-  const { U, HALL, lands } = Land,
-    { midY } = Geo,
-    { add, mul } = GX,
-    [VAULT, BOARD] = Land.ANNEX,
-    frame = (I) => Land.hallAt(I),
-    on = (I) => sel?.hall && sel.id === I.id && !I.quiet
-  const at = (F, x, y, z) => add(add(add(F.o, F.x, x), F.y, y), F.z, z)
-  const spots = Land.annex
+  const on = (I) => sel?.hall && sel.id === I.id && !I.quiet
   const shown = (I) => {
     const D = decisionsOf(I.id)
     // The board stands in the week on screen, so a decision read ahead of that week is not on it yet.
@@ -966,6 +957,15 @@ const build = (panelOnly) => {
       ? D[pick]
       : D.filter((d) => d.t <= clock.t).at(-1) || null
   }
+  const { GX, Land } = three
+  if (panelOnly || !GX || !Land) return { open, to, PLAY, reel, budget, shown }
+  const { U, HALL, lands } = Land,
+    { midY } = Geo,
+    { add, mul } = GX,
+    [VAULT, BOARD] = Land.ANNEX,
+    frame = (I) => Land.hallAt(I)
+  const at = (F, x, y, z) => add(add(add(F.o, F.x, x), F.y, y), F.z, z)
+  const spots = Land.annex
   // which houses have a red notice: a household there owes rent, or has just lost its place
   const byHome = (I) => {
     const v = version(I.id)

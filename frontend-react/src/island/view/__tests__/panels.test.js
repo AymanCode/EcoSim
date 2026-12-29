@@ -70,9 +70,11 @@ beforeEach(async () => {
   Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get: () => 60 })
   const mods = await Promise.all([
     import('../core.js'), import('../kit.js'), import('../towns.js'), import('../lease.js'), import('../graph.js'),
-    import('../record.js'), import('../hall.js'), import('../cards.js'), import('../isle.js'),
+    import('../record.js'), import('../hall.js'), import('../cards.js'), import('../isle.js'), import('../land.js'),
+    import('../gl.js'), import('../planet.js'), import('../three.js'),
   ])
-  const [core, kit, towns, leases, graph, record, hall, cards, { Isle }] = mods
+  const [core, kit, towns, leases, graph, record, hall, cards, { Isle }, { Land }, { GX }, { Planet }, { three }] = mods
+  Object.assign(three, { Isle, Land, GX, Planet })
   X = { ...core, ...towns, ...leases, kit, hall, cards, Isle }
   town = createLiveTown({ id: 'mine', name: 'My <i>Town</i>', setup: setupOf(N, 52), people: everyoneOf(N) })
   week = 0

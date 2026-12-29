@@ -1,5 +1,6 @@
-import { Activity, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Activity, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { COPY, STAT_METRICS, STORY_METRICS, describePolicy, townTextColor } from './catalog.js'
+import { sceneArm, sessionHistory } from './data/session.js'
 import { commonTicks, rulesAt, rulesDiff } from './data/derive.js'
 import { leadSentence, moments, verdict } from './narration.js'
 import BusinessList from './components/BusinessList.jsx'
@@ -67,7 +68,7 @@ function leadMarkup(text, arms) {
 // status line for the server's notices, so a notice is announced when it
 // arrives. The town itself is drawn in its card above the columns; a single
 // town's column puts its businesses beside its households.
-function TownColumn({ arm, tick, single, live, notice, onTrack, canReshuffle }) {
+const TownColumn = memo(function TownColumn({ arm, tick, single, live, notice, onTrack, canReshuffle }) {
   const businesses = <BusinessList arm={arm} tick={tick} />
   const households = <HouseholdCards arm={arm} tick={tick} onTrack={onTrack} canReshuffle={canReshuffle} />
   const rules = describePolicy(rulesDiff(rulesAt(arm, tick)))
@@ -87,7 +88,7 @@ function TownColumn({ arm, tick, single, live, notice, onTrack, canReshuffle }) 
       {single ? <div className="nx-solo">{businesses}{households}</div> : <>{businesses}{households}</>}
     </section>
   )
-}
+})
 
 // Whether the town hall applied any change during the run.
 const changedRules = arms => arms.some(arm => (arm.receipts ?? []).some(receipt => (
@@ -202,12 +203,21 @@ export default function RunScreen({
   // Every lead, verdict and row of moments the towns can show, so their boxes
   // keep one height as the week changes (spec section 6). A live run's arms
   // can grow in place, so the weeks also follow each town's week count.
-  const ticksKey = arms.map(arm => arm.ticks.length).join(',')
   const isLive = Boolean(live)
-  const weeks = useMemo(() => commonTicks(arms), [arms, ticksKey]) // eslint-disable-line react-hooks/exhaustive-deps
-  const leadTexts = useMemo(() => [...new Set(weeks.map(week => leadSentence(arms, week)))], [arms, weeks])
-  const leadHtml = useCallback(text => leadMarkup(text, arms), [arms])
-  const verdictTexts = useMemo(() => [...new Set(weeks.map(week => verdict(arms, week)))], [arms, weeks])
+  const histories = arms.map(sessionHistory)
+  const historyStamp = histories.every(Boolean) ? JSON.stringify(arms.map((arm, i) => [
+    histories[i].id, histories[i].revision, arm.label, arm.color, arm.ticks.length, arm.ticks[0], arm.ticks.at(-1),
+  ])) : null
+  // Live publishes new wrappers even for status-only updates. The history
+  // stamp changes on new or corrected frames and on historical rule changes.
+  const historyKey = isLive && historyStamp !== null ? historyStamp : arms
+  const weeks = useMemo(() => commonTicks(arms), [historyKey, historyStamp]) // eslint-disable-line react-hooks/exhaustive-deps
+  const leadTexts = useMemo(() => [...new Set(weeks.map(week => leadSentence(arms, week)))], [historyKey, weeks]) // eslint-disable-line react-hooks/exhaustive-deps
+  const labelsKey = JSON.stringify(arms.map(({ label, color }) => [label, color]))
+  const leadHtml = useCallback(text => leadMarkup(text, arms), [labelsKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  const verdictTexts = useMemo(() => [...new Set(weeks.map(week => verdict(arms, week)))], [historyKey, weeks]) // eslint-disable-line react-hooks/exhaustive-deps
+  const chartArms = useMemo(() => [...arms], [historyKey, historyStamp]) // eslint-disable-line react-hooks/exhaustive-deps
+  const sceneArms = useMemo(() => arms.map(sceneArm), [arms, historyStamp]) // eslint-disable-line react-hooks/exhaustive-deps
   const momentRows = useMemo(() => {
     if (isLive) return []
     const rows = new Map()
@@ -217,7 +227,7 @@ export default function RunScreen({
       if (row.length && !rows.has(key)) rows.set(key, row)
     }
     return [...rows.values()]
-  }, [arms, weeks, isLive])
+  }, [historyKey, weeks, isLive]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // The numbers sheet: whether it is open, what opened it (focus goes back
   // there when the viewer closes it, else to the timeline's button), and the
@@ -359,7 +369,7 @@ export default function RunScreen({
 
               {arms.length > 2 && <Legend arms={arms} tick={tick} />}
               <section className={`lt-towns is-${arms.length}${focus ? ' is-focus' : ''}`} data-stable="towns">
-                {arms.map((arm, i) => (
+                {sceneArms.map((arm, i) => (
                   <TownCard
                     key={arm.label}
                     arm={arm}
@@ -382,7 +392,7 @@ export default function RunScreen({
               </section>
               {arms.length <= 2 && <Legend arms={arms} tick={tick} />}
               <MainStreetCard
-                arms={arms}
+                arms={sceneArms}
                 tick={tick}
                 playing={moving}
                 scrubs={scrubs}
@@ -408,7 +418,7 @@ export default function RunScreen({
 
               <div className="nx-story">
                 <StoryChart
-                  arms={arms}
+                  arms={chartArms}
                   metricKey={metricKey}
                   tick={tick}
                   horizon={horizon}
@@ -418,7 +428,7 @@ export default function RunScreen({
                 <div className="nx-side">
                   <StableText className="nx-verdict" texts={verdictTexts} stable="verdict">{verdict(arms, tick)}</StableText>
                   <div className="nx-stats">
-                    {STAT_METRICS.map(key => <StatCard key={key} metricKey={key} arms={arms} tick={tick} />)}
+                    {STAT_METRICS.map(key => <StatCard key={key} metricKey={key} arms={chartArms} tick={tick} />)}
                   </div>
                   <p className="nx-morestats" data-stable="morestats">
                     {COPY.numbers.more}{' '}
@@ -431,7 +441,7 @@ export default function RunScreen({
 
               <div className="nx-feedwrap">
                 <Feed arms={arms} tick={tick} />
-                <HowToRead arms={arms} tick={tick} />
+                <HowToRead arms={chartArms} tick={tick} />
               </div>
             </>
           )}

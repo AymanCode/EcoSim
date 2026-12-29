@@ -1,7 +1,8 @@
-import { useId, useState } from 'react'
+import { memo, useId, useMemo, useState } from 'react'
 import useMeasured from '../../charts/useMeasured.js'
 import { COPY, COUNTED_EVERY_5, METRICS, NUMBER_DERIVED_ROWS, STORY_METRICS, WARMUP_TICKS, formatEndLabel, formatMetric, formatMetricShort, townTextColor } from '../catalog.js'
-import { countedAt, countedSeriesUpTo, seriesUpTo, valueAt } from '../data/derive.js'
+import { sessionHistory } from '../data/session.js'
+import { countedAt, countedSeriesUpTo, seriesUpTo, tickIndexAt, valueAt } from '../data/derive.js'
 import { policyChangesByWeek, policyMarkerLabel, startNote, weekLabel } from '../narration.js'
 import '../next.css'
 
@@ -96,18 +97,35 @@ function splitWarmUp(points) {
   return { warm: hasWarm ? points.slice(0, firstLive + 1) : [], live: points.slice(firstLive) }
 }
 
-function pathFor(points, x, y) {
+function pathFor(points, x, y, ends) {
   let d = ''
   let open = false
   for (const point of points) {
-    if (point.value === null) {
-      open = false
-      continue
+    if (point.value === null) open = false
+    else {
+      d += (open ? 'L' : 'M') + round(x(point.tick)) + ' ' + round(y(point.value)) + ' '
+      open = true
     }
-    d += `${open ? 'L' : 'M'}${round(x(point.tick))} ${round(y(point.value))} `
-    open = true
+    if (ends) ends.push(Math.max(0, d.length - 1))
   }
   return d.trim()
+}
+
+// With fixed plot geometry, scrubbing an ordinary series only changes how
+// much of each path is drawn. Store offsets instead of whole paths per week.
+function storyPath(arm, key, x, y) {
+  const points = seriesUpTo(arm, key, Infinity)
+  const { warm, live } = splitWarmUp(points)
+  const warmEnds = [], liveEnds = []
+  const warmPath = pathFor(warm, x, y, warmEnds)
+  const livePath = pathFor(live, x, y, liveEnds)
+  const liveStart = points.length - live.length
+  return week => {
+    const through = tickIndexAt(arm, week) + 1
+    const warmEnd = warmEnds[Math.min(through, warmEnds.length) - 1] ?? 0
+    const liveEnd = liveEnds[through - liveStart - 1] ?? 0
+    return { warmD: warmPath.slice(0, warmEnd), liveD: livePath.slice(0, liveEnd) }
+  }
 }
 
 // Push labels apart to at least `gap` px, keeping them between top and bottom.
@@ -174,7 +192,7 @@ function weeklyRows(arms, metricKey, tick) {
   return weeks.map(week => ({ week, values: arms.map(arm => valueAt(arm, metricKey, week)) }))
 }
 
-function ValueTable({ arms, metricKey, tick, name, counted, inline }) {
+const ValueTable = memo(function ValueTable({ arms, metricKey, tick, name, counted, inline }) {
   let rows
   if (inline) {
     const byTown = arms.map(arm => new Map((counted ? countedSeriesUpTo : seriesUpTo)(arm, metricKey, tick).map(point => [point.tick, point.value])))
@@ -192,7 +210,7 @@ function ValueTable({ arms, metricKey, tick, name, counted, inline }) {
       </thead>
       <tbody>
         {rows.map(({ week, values }) => (
-          <tr key={week}>
+          <tr key={!inline && !counted && week % TABLE_EVERY !== 0 ? "current" : week}>
             <th scope="row">{weekLabel(week)}</th>
             {arms.map((arm, i) => <td key={arm.label}>{inline && values[i] === null ? COPY.numbers.notRecorded : formatMetric(metricKey, values[i])}</td>)}
           </tr>
@@ -201,9 +219,9 @@ function ValueTable({ arms, metricKey, tick, name, counted, inline }) {
     </table>
   )
   return inline ? <div className="nx-sr">{table}</div> : table
-}
+})
 
-export default function StoryChart({
+export default memo(function StoryChart({
   arms, metricKey, tick, horizon, onMetricChange, playing = false, metricKeys = STORY_METRICS, countedWeeks = false,
   hideEndLabels = false, inline = false, interactive = false, className = '',
 }) {
@@ -225,13 +243,32 @@ export default function StoryChart({
   const phone = !inline && W < PHONE_BELOW
   const compact = !phone && W < COMPACT_BELOW
   const endTownLabel = arm => phone ? arm.label.replace(/^Town ([A-Z])$/, '$1') : arm.label
-  const values = arms.flatMap(arm => (arm.series?.[metricKey] ?? []).filter(value => value !== null))
-  // The y-axis is set by the real weeks; warm-up values may fall outside it.
-  const liveValues = arms.flatMap(arm => (arm.series?.[metricKey] ?? [])
-    .filter((value, i) => value !== null && arm.ticks[i] > WARMUP_TICKS))
-  const scale = yScaleFor(liveValues.length ? liveValues : values, metric.format)
-  const yLabels = scale.ticks.map(value => formatMetricShort(metricKey, value))
-  const padL = Math.max(44, Math.ceil(Math.max(...yLabels.map(label => textWidth(label, 12))) + 14))
+  const ticksKey = arms.map(arm => arm.ticks.length + ':' + (sessionHistory(arm)?.rewrite ?? '')).join(',')
+  const { scale, yLabels, padL, endWidth } = useMemo(() => {
+    const values = []
+    const liveValues = []
+    for (const arm of arms) {
+      const series = arm.series?.[metricKey] ?? []
+      series.forEach((value, i) => {
+        if (value === null) return
+        values.push(value)
+        if (arm.ticks[i] > WARMUP_TICKS) liveValues.push(value)
+      })
+    }
+    // The y-axis is set by the real weeks; warm-up values may fall outside it.
+    const scale = yScaleFor(liveValues.length ? liveValues : values, metric.format)
+    const yLabels = scale.ticks.map(value => formatMetricShort(metricKey, value))
+    const padL = Math.max(44, Math.ceil(Math.max(...yLabels.map(label => textWidth(label, 12))) + 14))
+    // Reserve room for the widest label the whole recording could need.
+    let endWidth = 0
+    if (!hideEndLabels && (phone || compact)) {
+      for (const arm of arms) endWidth = Math.max(endWidth, textWidth(endTownLabel(arm), 13, true))
+      if (compact) {
+        for (const value of values) endWidth = Math.max(endWidth, textWidth(formatEndLabel(metricKey, value), 13, true))
+      }
+    }
+    return { scale, yLabels, padL, endWidth }
+  }, [arms, metricKey, ticksKey, metric.format, phone, compact, hideEndLabels]) // eslint-disable-line react-hooks/exhaustive-deps
   const endLines = item => {
     if (phone) return [endTownLabel(item.arm)]
     const value = formatEndLabel(metricKey, item.value)
@@ -247,16 +284,11 @@ export default function StoryChart({
       return { arm, value: count?.value ?? null, at: point?.tick ?? tick }
     })
     .filter(item => item.value !== null)
-  // Sized for the widest label the whole recording could need, so the plot
-  // keeps its width while the replay plays.
-  const endWidth = phone
-    ? Math.max(0, ...arms.map(arm => textWidth(endTownLabel(arm), 13, true)))
-    : compact
-    ? Math.max(0, ...arms.map(arm => textWidth(arm.label, 13, true)), ...values.map(value => textWidth(formatEndLabel(metricKey, value), 13, true)))
-    : 0
   const plotRight = W - (hideEndLabels ? 16 : phone || compact ? Math.ceil(endWidth) + 20 : PAD_RIGHT)
   const x = t => padL + (t / end) * (plotRight - padL)
   const y = v => PAD_TOP + (1 - (v - scale.lo) / (scale.hi - scale.lo || 1)) * (H - PAD_TOP - PAD_BOTTOM)
+  const paths = useMemo(() => counted || inline ? null : arms.map(arm => storyPath(arm, metricKey, x, y)),
+    [arms, metricKey, ticksKey, counted, inline, end, padL, plotRight, scale]) // eslint-disable-line react-hooks/exhaustive-deps
   const plotTop = PAD_TOP - 10
   const plotBottom = H - PAD_BOTTOM
   const clampY = value => Math.min(plotBottom, Math.max(plotTop, value))
@@ -312,24 +344,24 @@ export default function StoryChart({
 
   // Policy markers, one per town per week of change, each label in the first
   // free slot beside its line.
+  const policyMarkers = useMemo(() => arms.flatMap(arm => policyChangesByWeek(arm)
+    .map(([week, changes]) => ({ arm, week, lines: policyMarkerLabel(arm, changes) }))), [arms, ticksKey]) // eslint-disable-line react-hooks/exhaustive-deps
   const markers = []
-  arms.forEach(arm => {
-    for (const [week, changes] of policyChangesByWeek(arm, change => change.tick <= tick && change.tick <= end)) {
-      const at = x(week)
-      const lines = policyMarkerLabel(arm, changes)
-      const w = Math.max(...lines.map((line, i) => textWidth(line, 12.5, i === 0))) + 4
-      const h = lines.length * LINE_H + 2
-      const candidates = []
-      for (let top = PAD_TOP + 2; top + h <= H - PAD_BOTTOM - 4; top += h + 6) {
-        candidates.push({ x: at + 7, y: top, w, h, anchor: 'start' })
-        candidates.push({ x: at - 7 - w, y: top, w, h, anchor: 'end' })
-      }
-      const fits = candidates.filter(box => box.x >= padL - 4 && box.x + box.w <= W)
-      const spot = phone ? null : place(fits, taken)
-      if (spot) taken.push(spot)
-      markers.push({ key: `${arm.label}:${week}`, arm, at, lines, spot })
+  for (const { arm, week, lines } of policyMarkers) {
+    if (!(week <= tick && week <= end)) continue
+    const at = x(week)
+    const w = Math.max(...lines.map((line, i) => textWidth(line, 12.5, i === 0))) + 4
+    const h = lines.length * LINE_H + 2
+    const candidates = []
+    for (let top = PAD_TOP + 2; top + h <= H - PAD_BOTTOM - 4; top += h + 6) {
+      candidates.push({ x: at + 7, y: top, w, h, anchor: 'start' })
+      candidates.push({ x: at - 7 - w, y: top, w, h, anchor: 'end' })
     }
-  })
+    const fits = candidates.filter(box => box.x >= padL - 4 && box.x + box.w <= W)
+    const spot = phone ? null : place(fits, taken)
+    if (spot) taken.push(spot)
+    markers.push({ key: `${arm.label}:${week}`, arm, at, lines, spot })
+  }
 
   // Hover never reaches the not-yet-played weeks. For counted metrics the
   // crosshair uses the last actual count, just as the endpoint does.
@@ -427,11 +459,15 @@ export default function StoryChart({
             ))}
           </g>
           <g clipPath={`url(#${linesClipId})`}>
-            {arms.map(arm => {
-              const points = counted ? countedSeriesUpTo(arm, metricKey, tick) : seriesUpTo(arm, metricKey, tick)
-              const { warm, live } = splitWarmUp(points)
-              const warmD = pathFor(warm, x, y)
-              const liveD = pathFor(live, x, y)
+            {arms.map((arm, i) => {
+              let warmD, liveD
+              if (paths) ({ warmD, liveD } = paths[i](tick))
+              else {
+                const points = counted ? countedSeriesUpTo(arm, metricKey, tick) : seriesUpTo(arm, metricKey, tick)
+                const { warm, live } = splitWarmUp(points)
+                warmD = pathFor(warm, x, y)
+                liveD = pathFor(live, x, y)
+              }
               return (
                 <g key={arm.label}>
                   {warmD && <path className="nx-warmline" d={warmD} style={{ stroke: arm.color }} />}
@@ -498,4 +534,4 @@ export default function StoryChart({
       <ValueTable arms={arms} metricKey={metricKey} tick={tick} name={metric.name} counted={counted} inline={inline} />
     </div>
   )
-}
+})

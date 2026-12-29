@@ -50,17 +50,13 @@ const build = () => {
   function land(st) {
     if (lands[st]) return lands[st]
     const S = Geo.FORM[st][0] * 7,
+      steep = { halden: 3.3, verity: 4.6, quill: 4.2, brack: 4.7, salt: 3.9, home: 4.3 }[st],
       cliff = (a) =>
-        smooth(
-          -0.15,
-          0.45,
-          Math.sin(a * 1 + { halden: 3.3, verity: 4.6, quill: 4.2, brack: 4.7, salt: 3.9, home: 4.3 }[st]) +
-            0.2 * Math.sin(a * 5 + S),
-        ) * (st === 'brack' ? 0.35 : 1),
+        smooth(-0.15, 0.45, Math.sin(a * 1 + steep) + 0.2 * Math.sin(a * 5 + S)) * (st === 'brack' ? 0.35 : 1),
       rise = { halden: 1.0, verity: 0.8, quill: 0.75, brack: 0.42, salt: 0.7, home: 0.7 }[st],
       peak = { halden: [-0.95, 1.9], quill: [-1.2, 0.8], home: [-1.3, 1.0] }[st]
     const h = (x, y) => {
-      const r = Math.hypot(x, y),
+      const r = Math.sqrt(x * x + y * y),
         a = Math.atan2(y, x),
         q_ = r / outR(st, a),
         c = cliff(a),
@@ -103,14 +99,19 @@ const build = () => {
       }
       return H
     }
+    // how far a spot is from the middle of the care garden, 1 at its edge
+    const garden = (x, y) => {
+      const a = (x - CARE[0]) / CR[0],
+        b = (y - CARE[1]) / CR[1]
+      return Math.sqrt(a * a + b * b)
+    }
     const care = (x, y) => {
-      const d =
-        Math.hypot((x - CARE[0]) / CR[0], (y - CARE[1]) / CR[1]) + (fbm([x * 0.05, y * 0.05, S], 2, S) - 0.5) * 0.1
+      const d = garden(x, y) + (fbm([x * 0.05, y * 0.05, S], 2, S) - 0.5) * 0.1
       return d < 0.84 ? 0.3 : d < 1.12 ? lerp(0.3, -0.5, smooth(0.84, 1.12, d)) : -0.5 - (d - 1.12) * 3
     }
     // the care garden is an island of its own: the town's beach stops short of it
     const shore = (x, y) => {
-        const dc = Math.hypot((x - CARE[0]) / CR[0], (y - CARE[1]) / CR[1]),
+        const dc = garden(x, y),
           H = h(x, y)
         return dc < 1.26 ? Math.min(H, lerp(H, -0.4, smooth(1.26, 1.06, dc))) : H
       },
@@ -149,7 +150,9 @@ const build = () => {
     const full_ = (x, y) => {
       let H = raw(x, y)
       for (const p of pads) {
-        const d = Math.hypot(x - p.x, y - p.y)
+        const dx = x - p.x,
+          dy = y - p.y,
+          d = Math.sqrt(dx * dx + dy * dy)
         const b = p.b || 1.5
         if (d < p.r + b) H = lerp(H, p.h, smooth(p.r + b, p.r, d))
       }
@@ -167,13 +170,6 @@ const build = () => {
       A_ = 14,
       B_ = 62,
       yOf = (c, v) => v + c * clamp((B_ - Math.abs(v)) / (B_ - A_), 0, 1)
-    const vOf = (c, y) => {
-      const d = y - c
-      if (Math.abs(d) <= A_) return d
-      const m = c / (B_ - A_),
-        v = (y - m * B_) / (d > 0 ? 1 - m : 1 + m)
-      return Math.abs(v) > B_ ? y : v
-    }
     for (let i = 0; i <= N; i++)
       for (let j = 0; j <= N; j++) {
         const k = i * W + j,
@@ -181,12 +177,21 @@ const build = () => {
         hs[k] = full_(at(i), y)
       }
     const w_ = (2 * E) / N,
-      id = (i, j) => clamp(i, 0, N) * W + clamp(j, 0, N),
-      nrm = (i, j) => {
-        const g = (a, b) => Math.max(0, hs[id(a, b)]),
-          hy = (g(i, j + 1) - g(i, j - 1)) / Math.max(0.01, Y_[id(i, j + 1)] - Y_[id(i, j - 1)]),
-          hx = (g(i + 1, j) - g(i - 1, j) - hy * (Y_[id(i + 1, j)] - Y_[id(i - 1, j)])) / (2 * w_)
-        return norm([-hx / U, 1, -hy / U])
+      // writes which way the ground faces at a grid point into V, from o on
+      nrm = (i, j, o) => {
+        const row = i * W,
+          n = row + (j < N ? j + 1 : N),
+          s = row + (j > 0 ? j - 1 : 0),
+          e = (i < N ? i + 1 : N) * W + j,
+          w = (i > 0 ? i - 1 : 0) * W + j,
+          hy = (Math.max(0, hs[n]) - Math.max(0, hs[s])) / Math.max(0.01, Y_[n] - Y_[s]),
+          hx = (Math.max(0, hs[e]) - Math.max(0, hs[w]) - hy * (Y_[e] - Y_[w])) / (2 * w_),
+          x = -hx / U,
+          z = -hy / U,
+          l = Math.sqrt(x * x + 1 + z * z)
+        V[o] = x / l
+        V[o + 1] = 1 / l
+        V[o + 2] = z / l
       }
     for (let i = 0; i <= N; i++)
       for (let j = 0; j <= N; j++) {
@@ -194,63 +199,74 @@ const build = () => {
         let x = at(i),
           y = Y_[k],
           H = hs[k],
-          n_ = null
-        const q_ = Math.hypot(x, y) / outR(st, Math.atan2(y, x)),
-          dc = Math.hypot((x - CARE[0]) / CR[0], (y - CARE[1]) / CR[1])
+          // the grid point the ground faces like
+          ni = i,
+          nj = j
+        const q_ = Math.sqrt(x * x + y * y) / outR(st, Math.atan2(y, x)),
+          dc = garden(x, y)
         // the last wet corner of the grid slides onto the true water line, so the land ends in a shore and not in a row of teeth
         if (H < 0) {
-          let b = null,
-            bd = 9
+          let bd = 9
           for (let a = -1; a <= 1; a++)
             for (let c = -1; c <= 1; c++) {
               if ((!a && !c) || i + a < 0 || i + a > N || j + c < 0 || j + c > N) continue
               const q = hs[(i + a) * W + j + c]
               if (q < 0.03) continue
-              const d = (Math.hypot(a, c) * H) / (H - q)
+              const d = ((a && c ? Math.SQRT2 : 1) * H) / (H - q)
               if (d < bd) {
                 bd = d
-                b = [at(i + a), Y_[(i + a) * W + j + c]]
-                n_ = nrm(i + a, j + c)
+                ni = i + a
+                nj = j + c
               }
             }
-          if (b) {
+          if (ni !== i || nj !== j) {
+            const bx = at(ni),
+              by = Y_[ni * W + nj]
             let lo = 0,
               hi = 1
             for (let n = 0; n < 6; n++) {
               const m = (lo + hi) / 2
-              if (full_(lerp(x, b[0], m), lerp(y, b[1], m)) < 0) lo = m
+              if (full_(lerp(x, bx, m), lerp(y, by, m)) < 0) lo = m
               else hi = m
             }
-            x = lerp(x, b[0], lo)
-            y = lerp(y, b[1], lo)
+            x = lerp(x, bx, lo)
+            y = lerp(y, by, lo)
             H = -0.004
           }
         }
-        V.set(
-          [
-            x * U,
-            Math.max(0, H),
-            y * U,
-            ...(n_ || nrm(i, j)),
-            H,
-            Math.min(q_, 0.98 + Math.max(0, dc - 0.98)),
-            smooth(0.8, 0.7, dc),
-            0,
-            0,
-            0,
-            0,
-            0,
-          ],
-          k * 14,
-        )
+        const o = k * 14
+        V[o] = x * U
+        V[o + 1] = Math.max(0, H)
+        V[o + 2] = y * U
+        nrm(ni, nj, o + 3)
+        V[o + 6] = H
+        V[o + 7] = Math.min(q_, 0.98 + Math.max(0, dc - 0.98))
+        V[o + 8] = smooth(0.8, 0.7, dc) // the other five stay 0
       }
     // the same heights, read back smoothly between the grid points: people and houses stand on exactly what is drawn
+    const perE = 1 / E,
+      halfN = N / 2,
+      last = N - 0.001,
+      perAB = 1 / (B_ - A_)
     const height = (x, y) => {
-      const u = clamp(((x / E + 1) / 2) * N, 0, N - 0.001),
-        i = u | 0,
+      let u = (x * perE + 1) * halfN
+      if (u < 0) u = 0
+      else if (u > last) u = last
+      const i = u | 0,
         a = u - i,
-        v = clamp(((vOf(lerp(bend[i], bend[i + 1], a), y) / E + 1) / 2) * N, 0, N - 0.001),
-        j = v | 0,
+        c = bend[i] + (bend[i + 1] - bend[i]) * a,
+        d = y - c
+      // which row that is, on a grid that bends with the river
+      let v = d
+      if (d > A_ || d < -A_) {
+        const m = c * perAB
+        v = (y - m * B_) / (d > 0 ? 1 - m : 1 + m)
+        if (v > B_ || v < -B_) v = y
+      }
+      v = (v * perE + 1) * halfN
+      if (v < 0) v = 0
+      else if (v > last) v = last
+      const j = v | 0,
         b = v - j,
         k = i * W + j,
         p = hs[k],
@@ -260,14 +276,20 @@ const build = () => {
       return b < a ? p + (r - p) * a + (s - r) * b : p + (s - q_) * a + (q_ - p) * b
     }
     const ix = (s) => {
-      const o = []
+      const o = new Uint32Array((N / s) * (N / s) * 6)
+      let q = 0
       for (let i = 0; i < N; i += s)
         for (let j = 0; j < N; j += s) {
           const a = i * (N + 1) + j,
             b = a + s * (N + 1)
-          o.push(a, a + s, b + s, a, b + s, b)
+          o[q++] = a
+          o[q++] = a + s
+          o[q++] = b + s
+          o[q++] = a
+          o[q++] = b + s
+          o[q++] = b
         }
-      return new Uint32Array(o)
+      return o
     }
     const L = (lands[st] = {
         st,
@@ -296,7 +318,7 @@ const build = () => {
         H < (st === 'brack' ? 0.19 : 0.3) ||
         H > 2.1 ||
         Math.abs(off - wig(st, x)) < 6 ||
-        Math.hypot((x - CARE[0]) / CR[0], (y - CARE[1]) / CR[1]) < 1.62 ||
+        garden(x, y) < 1.62 ||
         Math.abs(a > Math.PI ? 9 : a - PIER - 0.06) < 0.17 ||
         L.marks.some((m) => Math.hypot(x - m.x, y - m.y) < m.r + 1.6) ||
         L.trees.some((t) => Math.hypot(x - t.x, y - t.y) < apart * (0.5 + (t.s + 0.6 + rnd(i) * 0.5) * 0.3)) ||
@@ -372,6 +394,7 @@ const build = () => {
   const degOf = (f) => ((f.id * 2.399) % 1.3) - 0.65,
     // most shops with land at once, and most that the plants can tell apart
     MAXS = 64,
+    ROW = MAXS * 4,
     ALLS = 128
   const nearX = (L) => L.map((v) => `abs(p.x-(${v.toFixed(1)}))`).reduce((a, b) => `min(${a},${b})`)
   const PLAN = `#version 300 es
@@ -1097,12 +1120,12 @@ precision highp float;void main(){}`,
     I.landV = (I.landV || 0) + 1
     for (const kind of ['Food', 'Services']) {
       const L = I.shops.filter((s) => s.f.k === kind),
-        on = L.filter((s) => s.share[k] > 0 || s.share[k1] > 0),
-        S = on.map((s) => [s.x, s.y, lerp(s.w[k], s.w[k1], u)]),
-        H = I.bank[kind],
-        AH = (I['a' + kind] ||= area(H))
+        S = [],
+        H = I.bank[kind]
+      for (const s of L) if (s.share[k] > 0 || s.share[k1] > 0) S.push([s.x, s.y, lerp(s.w[k], s.w[k1], u)])
+      let next = 0
       for (const s of L) {
-        const i = on.indexOf(s)
+        const i = s.share[k] > 0 || s.share[k1] > 0 ? next++ : -1
         s.A = lerp(s.share[k], s.share[k1], u) / 1000
         s.W = i < 0 ? null : S[i][2]
         s.P = i < 0 ? [] : Geo.cell(H, S, i)
@@ -1138,20 +1161,23 @@ precision highp float;void main(){}`,
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false)
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, MAXS, 5, gl.RGBA, gl.FLOAT, A)
   }
-  const facts_ = (V) => {
-    const A = new Float32Array(MAXS * 5 * 4)
-    ;['uS', 'uI', 'uJ', 'uG', 'uR'].forEach((k, row) => A.set(V[k], row * MAXS * 4))
-    onCard(A)
-    return A
-  }
   function paint(I, o) {
     I.paintV = (I.paintV || 0) + 1
-    const L = I.shops.filter((s) => s.P.length),
-      Fo = L.filter((s) => s.f.k === 'Food'),
-      Se = L.filter((s) => s.f.k !== 'Food'),
-      K = lands[I.st].K // only shops with land this week are handed over, each with the number its plants know it by
-    const V = { uS: [], uI: [], uJ: [], uG: [], uR: [] }
-    let nF = 0
+    const K = lands[I.st].K,
+      // five rows, one column for each shop. It belongs to this island: a close view of the ground is painted from it later.
+      A = (I.card ||= new Float32Array(5 * ROW)),
+      put4 = (row, i, a, b, c, d) => {
+        const o = row * ROW + i * 4
+        A[o] = a
+        A[o + 1] = b
+        A[o + 2] = c
+        A[o + 3] = d
+      }
+    A.fill(0)
+    // only shops with land this week are handed over, each with the number its plants know it by
+    let nF = 0,
+      nS = 0,
+      nR = 0
     I.shops.forEach((s) => {
       const food = s.f.k === 'Food',
         kind = CROP(s.f),
@@ -1163,18 +1189,21 @@ precision highp float;void main(){}`,
         B = (s.padJ = [b_[0], b_[1], b_[2] + tiny, b_[3] + tiny])
       I.facts.set([s.g, o.lens ? (lit_ >= 1 ? 1 : 0) : 0, SOLID[kind] ? 1 : 0, smooth(0.3, 0.05, I.mood)], s.slot * 4)
       if (!s.P.length) return
+      if (nS >= MAXS) return
       if (food) nF++
-      V.uS.push(s.x, s.y, s.W, KIND.indexOf(kind) + 16 * s.slot)
-      V.uI.push(...mixv(soil, rgb(['#ffffff', '#5c7a3c', '#d8b46a', '#3f5a34'][s.f.id % 4]), 0.07 * (1 - s.g)), lit_)
-      V.uJ.push(...B)
-      V.uG.push(Math.cos(deg), Math.sin(deg), Math.max(0, (s.gate || s.by) - B[1]), s.bx)
+      const c = mixv(soil, rgb(['#ffffff', '#5c7a3c', '#d8b46a', '#3f5a34'][s.f.id % 4]), 0.07 * (1 - s.g))
+      put4(0, nS, s.x, s.y, s.W, KIND.indexOf(kind) + 16 * s.slot)
+      put4(1, nS, c[0], c[1], c[2], lit_)
+      put4(2, nS, B[0], B[1], B[2], B[3])
+      put4(3, nS, Math.cos(deg), Math.sin(deg), Math.max(0, (s.gate || s.by) - B[1]), s.bx)
+      nS++
     })
-    if (I.span) V.uR.push(I.span[0] - I.span[2] * 2, I.span[1] - I.span[3] * 2, 4, 0)
-    for (const s of I.shops) if (s.shut > 0.02 && V.uR.length < 4 * MAXS) V.uR.push(s.bx, s.by, (2.6 * I.hs) / 0.6, 0)
+    if (I.span) put4(4, nR++, I.span[0] - I.span[2] * 2, I.span[1] - I.span[3] * 2, 4, 0)
+    for (const s of I.shops) if (s.shut > 0.02 && nR < MAXS) put4(4, nR++, s.bx, s.by, (2.6 * I.hs) / 0.6, 0)
     const f = Geo.FORM[I.st],
       tn = I.town,
       U_ = {
-        uN: [nF, V.uS.length / 4, V.uR.length / 4, 0],
+        uN: [nF, nS, nR, 0],
         uD: 7,
         uEnd: I.ends,
         uForm: f,
@@ -1186,7 +1215,8 @@ precision highp float;void main(){}`,
       }
     I.plan ||= new GX.Plan(1024, PLAN)
     const uMk = I.fair ? I.fair.flatMap((m) => m.paint(I.f)) : [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    I.lastPaint = [U_, facts_(V), { uMk }]
+    onCard(A)
+    I.lastPaint = [U_, A, { uMk }]
     I.plan.paint({ ...U_, uV: [0, 0, 60, 0] }, { uMk })
     if (o.win) {
       I.win ||= new GX.Plan(1024, PLAN)
@@ -1206,9 +1236,9 @@ precision highp float;void main(){}`,
   const ORDER = (() => {
     const o = []
     for (let r = 0; r < 9; r++) for (let c = -8; c <= 8; c++) o.push([c, r, Math.abs(c + (c > 0 ? -0.1 : 0)) + r * 1.5])
-    return o.sort((a, b) => a[2] - b[2])
+    return o.sort((a, b) => a[2] - b[2]).map(([c, r, v]) => [c, r, v, c + ',' + r])
   })()
-  const SQUARE = ORDER.map(([c, r]) => [c, r, Math.max(Math.abs(c), r * 1.7) * 10 + r + Math.abs(c) * 0.1]).sort(
+  const SQUARE = ORDER.map(([c, r, , at]) => [c, r, Math.max(Math.abs(c), r * 1.7) * 10 + r + Math.abs(c) * 0.1, at]).sort(
     (a, b) => a[2] - b[2],
   )
   // In a city a business grows up as well as out: the more it sells, the more storeys. One that takes 3 dollars in 10 also gets a tower. At the recorded size there is none of this.
@@ -1302,12 +1332,12 @@ precision highp float;void main(){}`,
     if (live) {
       till(I, step)
       leaders(I)
-      // nothing moved since the last look, and nothing was still moving then
-      const key = [I.landV, I.hs, I.city, now < (I.sprout || 0)].join()
-      if (!snap && !I.restless && I.workKey === key) return false
-      I.workKey = key
-      I.restless = false
     }
+    // nothing moved since the last look, and nothing was still moving then
+    const key = [I.landV, I.hs, I.city, now < (I.sprout || 0), live ? '' : step].join()
+    if (!snap && !I.restless && I.workKey === key) return false
+    I.workKey = key
+    I.restless = false
     let busy = false
     const turns = snap || I.workedV === I.landV ? 1 : turnsOf(I)
     I.workedV = I.landV
@@ -1338,11 +1368,11 @@ precision highp float;void main(){}`,
       if (!D || s.hallsFor !== mine || (n_ + I.worked) % turns === 0) {
         D = s.halls = new Set()
         s.hallsFor = mine
-        for (const [c, r] of I.city ? SQUARE : ORDER) {
+        for (const [c, r, , at] of I.city ? SQUARE : ORDER) {
           if (n >= s.target) break
           const x = s.bx + c * cw,
             y = s.by - r * rh
-          const o_ = s.bays.has(c + ',' + r) ? 0.95 : 1.35,
+          const o_ = s.bays.has(at) ? 0.95 : 1.35,
             e = cw * 0.5 + o_,
             f = rh * 0.8 + o_,
             g = rh * 0.22 + o_
@@ -1362,7 +1392,7 @@ precision highp float;void main(){}`,
               ))
           )
             continue
-          D.add(c + ',' + r)
+          D.add(at)
           n++
         }
         if (up) D.add('0,0')
@@ -1388,7 +1418,10 @@ precision highp float;void main(){}`,
           if (I.spare) s.fence = null
           continue
         }
-        if (next < 1) s.settled = false
+        if (next < 1) {
+          s.settled = false
+          if (!live) I.restless = true
+        }
         s.bays.set(k, next)
         const [c, r] = k.split(',').map(Number),
           x = s.bx + c * cw,
@@ -1597,6 +1630,83 @@ precision highp float;void main(){}`,
   // A big town that grows has its shops looked over in turns while the weeks run, a third in each picture: they move so
   // little from one to the next that nobody sees it. Once it stands still all of them are done.
   const turnsOf = (I) => (!T(I.id).recorded && I.shops.length > 24 ? 3 : 1)
+  // Everything about a shop's buildings that decides where a fence can stand, as one row of numbers. As long as nothing
+  // changed it stays the same row, so two pictures can be compared by it. A growing or retiring bay still occupies its
+  // whole floor in Solid: with `whole`, the walkway stays open until that floor is actually gone.
+  const SPOT = new Map(),
+    spotOf = (key) => {
+      let v = SPOT.get(key)
+      if (!v) SPOT.set(key, (v = key.split(',').map(Number)))
+      return v
+    },
+    NEAR = 0.4, // a fence keeps this far off the walls
+    foot = (s, whole) => {
+      const cw = (1.2 * s.m) / U,
+        rh = (1.56 * s.m) / U,
+        b = s.box,
+        d = s.deps?.length ? s.dep : null,
+        A = [
+          s.bx, s.by, b[0], b[1], b[2] + NEAR, b[3] + NEAR, whole ? 1 : 0, s.live ? 1 : 0, s.fit < 1 ? 1 : 0,
+          cw * 0.5 + NEAR, rh * 0.12 + NEAR, -rh * 0.8 - NEAR, d ? d.C : 0, d ? d.S : 0, d ? s.deps.length : 0,
+        ]
+      if (d) for (const [x, y, v] of s.deps) A.push(x, y, d.w * v + NEAR, d.d * v + NEAR)
+      for (const [key, v] of s.bays) {
+        if (!whole && v < 0.15) continue
+        const [c, r] = spotOf(key)
+        A.push(c * cw, r * rh)
+      }
+      const was = s.foot
+      if (was?.length === A.length) {
+        let i = 0
+        while (i < A.length && was[i] === A[i]) i++
+        if (i === A.length) return was
+      }
+      return (s.foot = A)
+    },
+    // the same question as under(), asked of such a row
+    onFoot = (A, x, y) => {
+      const n = 15 + A[14] * 4
+      for (let i = 15; i < n; i += 4) {
+        const dx = x - A[i],
+          dy = y - A[i + 1]
+        if (Math.abs(dx * A[12] + dy * A[13]) < A[i + 2] && Math.abs(dy * A[12] - dx * A[13]) < A[i + 3]) return true
+      }
+      if (!A[6] && (Math.abs(x - A[2]) > A[4] || Math.abs(y - A[3]) > A[5])) return false
+      for (let i = n; i < A.length; i += 2) {
+        const v = y - A[1] + A[i + 1]
+        if (Math.abs(x - A[0] - A[i]) < A[9] && v < A[10] && v > A[11]) return true
+      }
+      return false
+    },
+    // closer than d to the edge of a plot, or outside it
+    tight = (P, x, y, d) => {
+      if (!inside(P, x, y)) return true
+      const dd = d * d
+      for (let i = 0, n = P.length; i < n; i++) {
+        const a = P[i],
+          b = P[i + 1 < n ? i + 1 : 0],
+          ex = b[0] - a[0],
+          ey = b[1] - a[1],
+          u = clamp(((x - a[0]) * ex + (y - a[1]) * ey) / (ex * ex + ey * ey || 1), 0, 1),
+          gx = x - a[0] - ex * u,
+          gy = y - a[1] - ey * u
+        if (gx * gx + gy * gy < dd) return true
+      }
+      return false
+    },
+    samePlot = (P, Q) => {
+      if (P === Q) return true
+      if (P.length !== Q.length) return false
+      for (let i = 0; i < P.length; i++) if (P[i][0] !== Q[i][0] || P[i][1] !== Q[i][1]) return false
+      return true
+    },
+    sameRow = (A, B) => {
+      if (A.length !== B.length) return false
+      for (let i = 0; i < A.length; i++) if (A[i] !== B[i]) return false
+      return true
+    }
+  // one stretch of fence at a time stands here
+  const FF = { o: [0, 0, 0], x: [0, 0, 0], y: [0, 1, 0], z: [0, 0, 0] }
   // Hedges, walls and rails along each border, sliding with it. They lean with the ground, and stop for the gate, for any building in the way and for anything that stands there for good. A plot too thin to walk in has none.
   function fences(I, Q, o) {
     const { snow, far, lens } = o,
@@ -1608,9 +1718,7 @@ precision highp float;void main(){}`,
         ...(I.span ? [{ x: I.span[0], y: I.span[1], r: 3 }] : []),
       ],
       B = I.shops.filter((s) => s.bays.size),
-      // A growing or retiring bay still occupies its whole floor in Solid.
-      // Leave the walkway open until that floor is actually gone.
-      atShop = (s, x, y) => under(s, x, y, 0.4, I.spare && !s.settled)
+      feet = B.map((s) => foot(s, I.spare && !s.settled))
     I.rails = []
     I.railMap = null
     const turns = turnsOf(I)
@@ -1619,14 +1727,26 @@ precision highp float;void main(){}`,
     for (const [n_, s] of I.shops.entries()) {
       if (s.P.length < 3) continue
       const sty = s.g > 0.5 ? 3 : s.f.id % 3,
-        IN = Geo.inset(s.P, 0.8),
+        was = s.fence,
+        IN = was?.P && samePlot(was.P, s.P) ? was.edge : Geo.inset(s.P, 0.8),
         k = { keep: lens === 'biz' && s.live ? 1 : 0 },
         step = (sty === 3 ? 2.6 : 1.9) * lerp(1, z, 0.5) * (far ? 1.9 : 1),
         key = [far, sty, I.hs, s.live].join()
-      const lay = () => {
-        const near_ = B.filter(
-          (o) => Math.abs(o.box[0] - s.box[0]) < 60 && (o === s || inside(s.P, o.bx, o.by) || !o.live || o.fit < 1),
-        )
+      // the buildings that can be in the way of this fence
+      const nearby = () => {
+        const F = []
+        for (let i = 0; i < B.length; i++) {
+          const o = B[i]
+          if (Math.abs(o.box[0] - s.box[0]) < 60 && (o === s || !o.live || o.fit < 1 || inside(s.P, o.bx, o.by)))
+            F.push(feet[i])
+        }
+        return F
+      }
+      const lay = (near_) => {
+        const blocked = (x, y) => {
+          for (let i = 0; i < near_.length; i++) if (onFoot(near_[i], x, y)) return true
+          return false
+        }
         let all = 0,
           got = 0
         let L_ = []
@@ -1638,12 +1758,14 @@ precision highp float;void main(){}`,
               uy = a[1] - p[1],
               vx = b[0] - p[0],
               vy = b[1] - p[1]
-            return (ux * vx + uy * vy) / (Math.hypot(ux, uy) * Math.hypot(vx, vy) || 1) > 0.8
+            return (ux * vx + uy * vy) / (Math.sqrt(ux * ux + uy * uy) * Math.sqrt(vx * vx + vy * vy) || 1) > 0.8
           })
         for (let i = 0; i < IN.length; i++) {
           const p = IN[i],
             q = IN[(i + 1) % IN.length],
-            len = Math.hypot(q[0] - p[0], q[1] - p[1])
+            qx = q[0] - p[0],
+            qy = q[1] - p[1],
+            len = Math.sqrt(qx * qx + qy * qy)
           if (len < 0.35) continue
           const sx = (q[0] - p[0]) / len,
             sy = (q[1] - p[1]) / len
@@ -1667,17 +1789,14 @@ precision highp float;void main(){}`,
                 l = Math.min(step, t1 - a),
                 x = p[0] + sx * (a + l / 2),
                 y = p[1] + sy * (a + l / 2)
-              if (Geo.depth(s.P, x, y) < 0.55) continue
+              if (tight(s.P, x, y, 0.55)) continue
               got += l
-              if (sharp.some((p) => Math.hypot(x - p[0], y - p[1]) < 1.7)) continue
+              if (sharp.some((p) => (x - p[0]) * (x - p[0]) + (y - p[1]) * (y - p[1]) < 1.7 * 1.7)) continue
               if (
-                near_.some(
-                  (o) =>
-                    atShop(o, x, y) ||
-                    atShop(o, x - sx * l * 0.45, y - sy * l * 0.45) ||
-                    atShop(o, x + sx * l * 0.45, y + sy * l * 0.45),
-                ) ||
-                marks.some((m) => Math.hypot(m.x - x, m.y - y) < m.r)
+                blocked(x, y) ||
+                blocked(x - sx * l * 0.45, y - sy * l * 0.45) ||
+                blocked(x + sx * l * 0.45, y + sy * l * 0.45) ||
+                marks.some((m) => (m.x - x) * (m.x - x) + (m.y - y) * (m.y - y) < m.r * m.r)
               )
                 continue
               L_.push([x, y, sx, sy, l, j_])
@@ -1687,10 +1806,20 @@ precision highp float;void main(){}`,
         // where a plot ends in a narrow tip its two sides would run through each other: stop short of that
         {
           const X = new Set()
-          for (let i = 0; i < L_.length; i++)
+          for (let i = 0; i < L_.length; i++) {
+            const a = L_[i],
+              ax = a[0],
+              ay = a[1],
+              au = a[2],
+              av = a[3],
+              al = a[4]
             for (let j = 0; j < i; j++) {
-              const [ax, ay, au, av, al] = L_[i],
-                [bx, by, bu, bv, bl] = L_[j],
+              const b = L_[j],
+                bx = b[0],
+                by = b[1],
+                bu = b[2],
+                bv = b[3],
+                bl = b[4],
                 d = au * bv - av * bu
               if (
                 au * bu + av * bv < -0.8 &&
@@ -1701,7 +1830,7 @@ precision highp float;void main(){}`,
                 X.add(j)
                 continue
               }
-              if (Math.abs(d) < 0.05 || Math.hypot(ax - bx, ay - by) > 3) continue
+              if (Math.abs(d) < 0.05 || (ax - bx) * (ax - bx) + (ay - by) * (ay - by) > 9) continue
               const t = ((bx - ax) * bv - (by - ay) * bu) / d,
                 v = ((bx - ax) * av - (by - ay) * au) / d
               if (Math.abs(t) < al * 0.46 && Math.abs(v) < bl * 0.46) {
@@ -1709,27 +1838,22 @@ precision highp float;void main(){}`,
                 X.add(j)
               }
             }
+          }
           if (X.size) L_ = L_.filter((_, i) => !X.has(i))
         }
         {
           const R = [],
-            ends = ([x, y, sx, sy, l]) => [x - (sx * l) / 2, y - (sy * l) / 2, x + (sx * l) / 2, y + (sy * l) / 2]
-          for (const p of L_) {
-            const r = R[R.length - 1],
-              e = ends(p),
-              o = r && ends(r[r.length - 1])
-            if (o && Math.hypot(e[0] - o[2], e[1] - o[3]) < 1) r.push(p)
-            else R.push([p])
-          }
-          if (R.length > 1) {
-            const a = ends(R[0][0]),
-              z_ = R[R.length - 1],
-              b = ends(z_[z_.length - 1])
-            if (Math.hypot(a[0] - b[2], a[1] - b[3]) < 1) {
-              R[0] = [...z_, ...R[0]]
-              R.pop()
+            // does stretch b go on where stretch a stops
+            joins = (a, b) => {
+              const x = b[0] - (b[2] * b[4]) / 2 - a[0] - (a[2] * a[4]) / 2,
+                y = b[1] - (b[3] * b[4]) / 2 - a[1] - (a[3] * a[4]) / 2
+              return x * x + y * y < 1
             }
+          for (let i = 0; i < L_.length; i++) {
+            if (i && joins(L_[i - 1], L_[i])) R[R.length - 1].push(L_[i])
+            else R.push([L_[i]])
           }
+          if (R.length > 1 && joins(L_[L_.length - 1], L_[0])) R[0] = [...R.pop(), ...R[0]]
           L_ = R.filter((r) => r.reduce((t, p) => t + p[4], 0) > (far ? 5 : 4.2)).flat()
           if (L_.reduce((t, p) => t + p[4], 0) < all * 0.64) return []
         }
@@ -1737,25 +1861,33 @@ precision highp float;void main(){}`,
       }
       // A fast border or a shop approaching its own fence cannot wait for the
       // next scheduled rebuild: someone may be walking in the gap.
-      const was = s.fence
       if (o.moved && was?.key === key && (n_ + I.fenceV) % turns &&
           Math.abs(was.x - s.bx) + Math.abs(was.y - s.by) < 0.12 &&
           IN.length === was.edge.length && IN.every(([x, y], j) =>
             Math.abs(x - was.edge[j][0]) + Math.abs(y - was.edge[j][1]) < 0.16)) I.stale = true
-      else s.fence = { key, L: lay(), edge: IN, x: s.bx, y: s.by }
+      else {
+        const N = nearby()
+        // the same plot with the same buildings on it gets the same fence
+        if (!(was?.near && was.key === key && was.edge === IN && was.x === s.bx && was.y === s.by && was.fit === s.fit &&
+            was.board === I.board && was.span === I.span && sameRow(was.near, N)))
+          s.fence = { key, L: lay(N), edge: IN, x: s.bx, y: s.by, P: s.P, fit: s.fit, near: N, board: I.board, span: I.span }
+      }
+      const F = FF
       for (const [x, y, sx, sy, l, j] of s.fence.L) {
         const ha = Math.max(0, hgt(x - (sx * l) / 2, y - (sy * l) / 2)),
           hb = Math.max(0, hgt(x + (sx * l) / 2, y + (sy * l) / 2)),
-          w = Math.hypot(l * U, hb - ha),
-          F = {
-            o: [x * U, (ha + hb) / 2, y * U],
-            x: [sy, 0, -sx],
-            y: [0, 1, 0],
-            z: [(sx * l * U) / w, (hb - ha) / w, (sy * l * U) / w],
-          },
+          w = Math.sqrt(l * U * (l * U) + (hb - ha) * (hb - ha)),
           L = w * 1.03,
           r = rnd(j * 7 + s.f.id),
           b = I.city ? 1 : Math.min(1, (l / step) * 1.5)
+        F.o[0] = x * U
+        F.o[1] = (ha + hb) / 2
+        F.o[2] = y * U
+        F.x[0] = sy
+        F.x[2] = -sx
+        F.z[0] = (sx * l * U) / w
+        F.z[1] = (hb - ha) / w
+        F.z[2] = (sy * l * U) / w
         I.rails.push([x, y, sx, sy, l, s.slot, ((sty === 0 ? 0.075 : sty === 1 ? 0.055 : 0.03) * z) / U])
         if (sty === 0)
           Q.put(
@@ -1895,6 +2027,10 @@ precision highp float;void main(){}`,
       }
     }
   }
+  // The programs every island needs, built by the graphics card while the towns are still on their way.
+  ground.g = new GX.Ground(FRAG)
+  GX.warmPlan(PLAN)
+  plants()
   const hallScale = (I) => clamp(I.hs * 1.15, 0.42, 0.95),
     hallAt = (I) => sized(F0(I, HALL[0], midY(HALL[0]) + HALL[1], 0), hallScale(I))
   return {

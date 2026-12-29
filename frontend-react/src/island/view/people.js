@@ -742,24 +742,7 @@ const build = () => {
       bar([-0.13, 0.58, 0.2], [0.13, 0.58, 0.2], 0.01, C.metal)
       box(0, 0.505, -0.15, 0.06, 0.025, 0.13, { b: B.root, c: C.shoe, g: 'bike' })
     }
-    const vao = gl.createVertexArray(),
-      vb = gl.createBuffer(),
-      ib = gl.createBuffer()
-    gl.bindVertexArray(vao)
-    gl.bindBuffer(gl.ARRAY_BUFFER, vb)
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(P), gl.STATIC_DRAW)
-    ;[
-      [0, 3, 0],
-      [1, 3, 12],
-      [2, 4, 24],
-    ].forEach(([l, n, o]) => {
-      gl.enableVertexAttribArray(l)
-      gl.vertexAttribPointer(l, n, gl.FLOAT, false, 40, o)
-    })
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib)
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(I), gl.STATIC_DRAW)
-    gl.bindVertexArray(null)
-    return { vao, n: I.length, tris: I.length / 3 }
+    return shape(P, I)
   }
 
   // someone a few dots tall: a coat, a head and two legs, eight-sided nothing
@@ -821,24 +804,18 @@ const build = () => {
       box(s * 0.05, 0.36, 0, 0.1, 0.25, 0.12, B.thigh, C.legs, s)
       box(s * 0.05, 0.13, 0, 0.08, 0.26, 0.1, B.shin, C.legs, s)
     }
-    const vao = gl.createVertexArray(),
-      vb = gl.createBuffer(),
+    return shape(P, I)
+  }
+  const shape = (P, I) => {
+    const vb = gl.createBuffer(),
       ib = gl.createBuffer()
-    gl.bindVertexArray(vao)
+    // the list of corners would otherwise be hung onto whatever is being drawn
+    gl.bindVertexArray(null)
     gl.bindBuffer(gl.ARRAY_BUFFER, vb)
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(P), gl.STATIC_DRAW)
-    ;[
-      [0, 3, 0],
-      [1, 3, 12],
-      [2, 4, 24],
-    ].forEach(([l, n, o]) => {
-      gl.enableVertexAttribArray(l)
-      gl.vertexAttribPointer(l, n, gl.FLOAT, false, 40, o)
-    })
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib)
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(I), gl.STATIC_DRAW)
-    gl.bindVertexArray(null)
-    return { vao, n: I.length, tris: I.length / 3 }
+    return { vb, ib, n: I.length, tris: I.length / 3 }
   }
 
   const POSE = `
@@ -885,13 +862,24 @@ precision highp float;precision highp int;${POSE}
 void main(){vec3 w,n;pose(w,n);gl_Position=uVP*vec4(w,1.);}`
   const SKIN = ['#f2cba8', '#e0ac82', '#b97f57', '#8a5a3c', '#6a4330'],
     KIT = ['#fbf4e6', '#3f4a56', '#8fd3bd', '#f08a2c', '#5b4a78', '#ffd24a']
-  let Fig, Dep, lods
+  let Fig,
+    Dep,
+    dyed = false // skin and work clothes never change colour, so they are handed over once
   const boot = () => {
     if (Fig) return
     Fig = GX.program(VS, FS(GX.LIGHT))
     Dep = GX.program(DV, '#version 300 es\nprecision highp float;void main(){}')
-    lods = [mesh(1), mesh(0.5), mesh(0), speck()]
   }
+  // Each figure is made when it is first drawn. A town seen from above needs only the simplest.
+  const lods = [null, null, null, null],
+    lod = (l) => (lods[l] ||= l === 3 ? speck() : mesh([1, 0.5, 0][l])),
+    // makes the next figure nobody has asked for yet, true when all are there
+    warm = () => {
+      const l = lods.lastIndexOf(null)
+      if (l >= 0) lod(l)
+      return !lods.includes(null)
+    }
+  const TALL = { uH: 1 }
   // A crowd: 16 numbers that change every frame, 17 plus a bit field that rarely do.
   class Crowd {
     constructor(n) {
@@ -906,6 +894,8 @@ void main(){vec3 w,n;pose(w,n);gl_Position=uVP*vec4(w,1.);}`
       this.m = new Uint32Array(n)
       this.dirty = true
       if (this.db) for (const b of [this.db, this.cb, this.mb]) gl.deleteBuffer(b)
+      if (this.vaos) for (const v of this.vaos) if (v) gl.deleteVertexArray(v)
+      this.vaos = [null, null, null, null] // how to read this crowd, for each figure
       this.db = gl.createBuffer()
       this.cb = gl.createBuffer()
       this.mb = gl.createBuffer()
@@ -936,7 +926,19 @@ void main(){vec3 w,n;pose(w,n);gl_Position=uVP*vec4(w,1.);}`
       return this
     }
     bind(l) {
-      gl.bindVertexArray(lods[l].vao)
+      if (this.vaos[l]) return gl.bindVertexArray(this.vaos[l])
+      const { vb, ib } = lod(l)
+      gl.bindVertexArray((this.vaos[l] = gl.createVertexArray()))
+      gl.bindBuffer(gl.ARRAY_BUFFER, vb)
+      for (const [i, n, o] of [
+        [0, 3, 0],
+        [1, 3, 12],
+        [2, 4, 24],
+      ]) {
+        gl.enableVertexAttribArray(i)
+        gl.vertexAttribPointer(i, n, gl.FLOAT, false, 40, o)
+      }
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib)
       gl.bindBuffer(gl.ARRAY_BUFFER, this.db)
       for (let i = 0; i < 4; i++) {
         gl.enableVertexAttribArray(3 + i)
@@ -958,13 +960,16 @@ void main(){vec3 w,n;pose(w,n);gl_Position=uVP*vec4(w,1.);}`
       if (!this.n) return
       const p = shadow ? Dep : Fig
       gl.useProgram(p.p)
-      p.set({ ...U, uH: h })
-      if (!shadow) {
+      TALL.uH = h
+      p.set(U)
+      p.set(TALL)
+      if (!shadow && !dyed) {
+        dyed = true
         gl.uniform3fv(gl.getUniformLocation(p.p, 'uSkin'), SKIN.flatMap(GX.rgb))
         gl.uniform3fv(gl.getUniformLocation(p.p, 'uKit'), KIT.flatMap(GX.rgb))
       }
       this.bind(l)
-      gl.drawElementsInstanced(gl.TRIANGLES, lods[l].n, gl.UNSIGNED_SHORT, 0, this.n)
+      gl.drawElementsInstanced(gl.TRIANGLES, lod(l).n, gl.UNSIGNED_SHORT, 0, this.n)
       gl.bindVertexArray(null)
     }
   }
@@ -1034,14 +1039,17 @@ void main(){vec3 w,n;pose(w,n);gl_Position=uVP*vec4(w,1.);}`
       C.m[i] = on.reduce((m, n) => m | BIT[n], 0) | carry
       C.dirty = true
     }
+  // the graphics card builds the programs while the towns are still on their way
+  boot()
   return {
     Crowd,
     dress,
     wears,
     BIT,
     boot,
+    warm,
     get tris() {
-      return lods.map((l) => l.tris)
+      return lods.map((_, l) => lod(l).tris)
     },
   }
 }

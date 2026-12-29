@@ -3,6 +3,8 @@
 // home if it is free, then newcomers probe from their ID's hash. Simultaneous
 // arrivals resolve in identity order, independent of the sample's order.
 // Each week's answer is separate, so later arrivals cannot move earlier pins.
+import { tickIndexAt } from '../data/derive.js'
+import { replayRevision } from '../data/session.js'
 import { comparePersonIds, PERSON_HOUSE_CAPACITY, personHouseStart } from './geometry.js'
 
 const cache = new WeakMap()
@@ -24,7 +26,10 @@ function replayHolds(state, arm, ticks) {
 function replay(arm) {
   const ticks = arm?.ticks ?? []
   let state = cache.get(ticks)
-  if (!state || !replayHolds(state, arm, ticks)) state = freshState()
+  const revision = replayRevision(arm)
+  const canExtend = revision !== undefined && revision === state?.revision && state.weeks.length <= ticks.length
+  if (!state || (!canExtend && !replayHolds(state, arm, ticks))) state = freshState()
+  state.revision = revision
   for (let i = state.weeks.length; i < ticks.length; i += 1) {
     const tick = ticks[i], snapshot = arm.snapshots?.[tick], ids = idsAt(snapshot)
     const occurrences = new Map()
@@ -78,6 +83,5 @@ function replay(arm) {
 // weeks; appends extend it, while splices, removals and rewrites rebuild it.
 export function householdHousesAt(arm, tick) {
   const weeks = replay(arm)
-  for (let i = weeks.length - 1; i >= 0; i -= 1) if (weeks[i].tick <= tick) return weeks[i].houses
-  return []
+  return weeks[tickIndexAt(arm, tick)]?.houses ?? []
 }

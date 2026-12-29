@@ -308,7 +308,11 @@ export default function EcoSimUI() {
             setFirmStats(data.firm_stats);
           }
           if (data.logs && data.logs.length > 0) {
-            setLogs(prev => [...prev.slice(-300), ...data.logs]);
+            setLogs(prev => {
+              const next = prev.slice(-300);
+              for (const log of data.logs) next.push(log);
+              return next;
+            });
           }
         } else if (data.error) {
           console.error("Simulation error:", data.error);

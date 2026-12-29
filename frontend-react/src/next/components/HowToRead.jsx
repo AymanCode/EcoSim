@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { memo, useMemo } from 'react'
 import { COPY, describePolicy, householdsPerHouse } from '../catalog.js'
 import { commonTicks, rulesAt, rulesDiff, valueAt } from '../data/derive.js'
 import StableText from './StableText.jsx'
@@ -23,7 +23,7 @@ function notesAt(arms, tick) {
   })
 }
 
-export default function HowToRead({ arms = [], tick = 1 }) {
+export default memo(function HowToRead({ arms = [], tick = 1 }) {
   const notes = notesAt(arms, tick)
   // Include every historical policy description before a scrub can show it.
   // Live arms grow in place; their week count invalidates the reservation.
@@ -48,4 +48,4 @@ export default function HowToRead({ arms = [], tick = 1 }) {
       </ul>
     </section>
   )
-}
+})

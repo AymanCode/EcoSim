@@ -26,7 +26,7 @@ export function createCells(bank) {
       const a = 2 * (ox - x), b = 2 * (oy - y), c = ox * ox + oy * oy - x * x - y * y + w[i] - w[j]
       const { X, Y, L } = from
       let cuts = false
-      for (let v = 0; v < n; v++) if (a * X[v] + b * Y[v] > c) { cuts = true; break }
+      for (let v = 0; v < n; v++) if (!(a * X[v] + b * Y[v] <= c)) { cuts = true; break }
       if (!cuts) continue
       let m = 0, px = X[0], py = Y[0], u = a * px + b * py - c
       for (let v = 0; v < n; v++) {
@@ -64,16 +64,20 @@ export function createCells(bank) {
         const j = P.L[v]
         if (j < 0) continue
         const e = v + 1 === P.n ? 0 : v + 1
-        const g = Math.hypot(P.X[e] - P.X[v], P.Y[e] - P.Y[v]) / (2 * Math.hypot(S[j][0] - S[i][0], S[j][1] - S[i][1]) * full)
+        const ex = P.X[e] - P.X[v], ey = P.Y[e] - P.Y[v]
+        const sx = S[j][0] - S[i][0], sy = S[j][1] - S[i][1]
+        const g = Math.sqrt(ex * ex + ey * ey) / (2 * Math.sqrt(sx * sx + sy * sy) * full)
         // Both neighbours measure the same fence, so each adds half.
-        H[i * n + i] += g / 2; H[j * n + j] += g / 2; H[i * n + j] -= g / 2; H[j * n + i] -= g / 2
+        const half = g * 0.5
+        H[i * n + i] += half; H[j * n + j] += half; H[i * n + j] -= half; H[j * n + i] -= half
       }
     }
   }
 
   // Newton step with the first shop's weight held still. H comes from `measure`, so what is left is positive definite.
-  function step(H, gap, n) {
-    const m = n - 1, M = new Float64Array(m * m), d = new Float64Array(n)
+  function step(H, gap, n, M, d) {
+    const m = n - 1
+    d[0] = 0
     for (let r = 0; r < m; r++) for (let c = 0; c <= r; c++) {
       let s = H[(r + 1) * n + c + 1] + (r === c ? 1e-12 : 0)
       for (let q = 0; q < c; q++) s -= M[r * m + q] * M[c * m + q]
@@ -94,39 +98,61 @@ export function createCells(bank) {
     return d
   }
 
-  const smallest = A => { let m = Infinity; for (const a of A) m = Math.min(m, a); return m }
-  const furthest = (A, want) => { let m = 0; for (let i = 0; i < want.length; i++) m = Math.max(m, Math.abs(A[i] - want[i])); return m }
+  const smallest = A => {
+    let m = Infinity
+    for (let i = 0; i < A.length; i++) {
+      const v = A[i]
+      if (!Number.isFinite(v)) return NaN
+      if (v < m) m = v
+    }
+    return m
+  }
+  const furthest = (A, want) => {
+    let m = 0
+    for (let i = 0; i < want.length; i++) {
+      const d = Math.abs(A[i] - want[i])
+      if (!Number.isFinite(d)) return Infinity
+      if (d > m) m = d
+    }
+    return m
+  }
 
   // Weights that give shop i the share want[i]. Starting weights must leave nobody without land; if they do, it starts
   // again from equal weights, where everyone owns at least the ground under their own point. Pauses after every round.
   function* solve(S, start, want, near, close = 1e-5) {
-    const n = S.length
-    let w = Float64Array.from(start), A = new Float64Array(n), next = new Float64Array(n)
-    const H = new Float64Array(n * n)
+    const n = S.length, m = Math.max(0, n - 1)
+    let w = Float64Array.from(start), cand = new Float64Array(n), A = new Float64Array(n), next = new Float64Array(n)
+    const H = new Float64Array(n * n), M = new Float64Array(m * m), dBuf = new Float64Array(n), gap = new Float64Array(n)
     measure(S, w, near, A, H)
     if (!(smallest(A) > 1e-7)) { w.fill(0); measure(S, w, near, A, H) }
     // Never let anyone shrink below this on the way: that is what keeps every step safe.
     const least = Math.min(smallest(A), smallest(want)) / 2
     let off = furthest(A, want), rounds = 0
     for (; rounds < 60 && off > close; rounds++) {
-      const d = step(H, want.map((v, i) => v - A[i]), n)
+      for (let i = 0; i < n; i++) gap[i] = want[i] - A[i]
+      const d = step(H, gap, n, M, dBuf)
       if (!d) break
       let t = 1, moved = false
-      for (let half = 0; half < 24; half++, t /= 2) {
-        const v = w.map((x, i) => x + d[i] * t)
-        measure(S, v, near, next)
+      for (let half = 0; half < 24; half++, t *= 0.5) {
+        for (let i = 0; i < n; i++) cand[i] = w[i] + d[i] * t
+        measure(S, cand, near, next)
         if (smallest(next) < least) continue
         const e = furthest(next, want)
-        if (e > (1 - t / 4) * off) continue
-        w = v; off = e; moved = true
+        if (e > (1 - t * 0.25) * off) continue
+        const tmp = w; w = cand; cand = tmp
+        off = e; moved = true
         break
       }
       if (!moved) break
       measure(S, w, near, A, H)
       yield
     }
-    const middle = w.reduce((a, b) => a + b, 0) / n
-    return { w: w.map(v => v - middle), off, rounds }
+    let sum = 0
+    for (let i = 0; i < n; i++) sum += w[i]
+    const middle = sum / n
+    const out = new Float64Array(n)
+    for (let i = 0; i < n; i++) out[i] = w[i] - middle
+    return { w: out, off, rounds }
   }
 
   const patches = (S, w, near) => S.map((_, i) => {

@@ -86,16 +86,20 @@ const asked = new Map()
 // Resolves once the town is in the registry. A failed fetch is asked for again next time.
 export function need(id) {
   if (T(id)) return Promise.resolve(T(id))
-  if (!asked.has(id))
+  if (!asked.has(id)) {
+    const preload = globalThis.__ecosimIslandPreload
+    const pending = preload?.get(id)
+    if (pending) preload.delete(id)
+    const load = pending || fetch(`${import.meta.env.BASE_URL}island/${id}.json`).then((r) => {
+      if (!r.ok) throw new Error(`The island ${id} answered ${r.status}`)
+      return r.json()
+    })
     asked.set(
       id,
-      fetch(`${import.meta.env.BASE_URL}island/${id}.json`)
-        .then((r) => {
-          if (!r.ok) throw new Error(`The island ${id} answered ${r.status}`)
-          return r.json()
-        })
+      load
         .then((file) => towns.add(fromFile(file)))
         .finally(() => asked.delete(id)),
     )
+  }
   return asked.get(id)
 }

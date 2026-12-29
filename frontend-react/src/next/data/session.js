@@ -29,8 +29,8 @@
 // `profiles` and `firmDirectory` keep their identity from frame to frame (a
 // late or repeated week is spliced into place). The live controller publishes
 // shallow copies of each arm, so every copy shares these same objects. Treat
-// them as append-only and shared: never edit them outside `ingest`, and memoise
-// a reader on `arm.ticks.length` (or the latest tick), never on their identity.
+// them as shared: never edit them outside `ingest`, and memoise
+// a reader on the frame revision when it needs to see corrections, or on `arm.ticks.length` (or the latest tick), never on their identity.
 // Only `receipts` and `policy` are replaced when they change.
 
 // A tick frame is the only server message with both `tick` and `metrics`.
@@ -43,19 +43,47 @@ export function isFrame(message) {
 export function parseSession(text) {
   let header = null
   const messages = []
-  const lines = String(text ?? '').split(/\r?\n/)
-  lines.forEach((line, index) => {
-    if (!line.trim()) return
+  const source = String(text ?? '')
+  let start = 0
+  let index = 0
+  while (start < source.length) {
+    const newline = source.indexOf('\n', start)
+    const end = newline < 0 ? source.length : newline
+    const line = source.slice(start, end)
+    start = end + 1
+    index += 1
+    if (line[0] !== '{' && !line.trim()) continue
     let record
     try {
       record = JSON.parse(line)
     } catch (error) {
-      throw new Error(`Recorded session line ${index + 1} is not valid JSON: ${error.message}`, { cause: error })
+      throw new Error(`Recorded session line ${index} is not valid JSON: ${error.message}`, { cause: error })
     }
     if (record?.kind === 'header') header = record
     else if (record?.kind === 'message' && record.message) messages.push(record.message)
-  })
+  }
   return { header, messages }
+}
+
+// The run screen can trust these histories to be written only by ingest.
+const histories = new WeakMap()
+const replayViews = new WeakSet()
+let nextHistoryId = 0
+
+export function sessionHistory(arm) {
+  const history = histories.get(arm?.ticks)
+  return history?.series === arm?.series && history?.snapshots === arm?.snapshots ? history : undefined
+}
+
+export function sceneArm(arm) {
+  if (!sessionHistory(arm)) return arm
+  const view = { ...arm }
+  replayViews.add(view)
+  return view
+}
+
+export function replayRevision(arm) {
+  return replayViews.has(arm) ? sessionHistory(arm)?.rewrite : undefined
 }
 
 const isNumber = value => typeof value === 'number' && Number.isFinite(value)
@@ -144,6 +172,7 @@ export function createArm({ label, color, setup } = {}) {
     governmentFollowups: {},
     governmentDecisionChanges: [],
   }
+  histories.set(arm.ticks, { id: nextHistoryId++, series: arm.series, snapshots: arm.snapshots, rewrite: 0, revision: 0 })
   refreshHorizon(arm)
   return arm
 }
@@ -214,16 +243,32 @@ function ingestReceipt(arm, message) {
   if (Object.keys(applied).length) arm.policy = { ...(arm.policy ?? arm.setup?.initial_policy ?? {}), ...applied }
 }
 
+function insertAtFrameWeek(items, tick, additions) {
+  if (!additions.length) return
+  if (!items.length || items[items.length - 1].tick <= tick) items.push(...additions)
+  else items.splice(upperBound(items, tick, item => item.tick), 0, ...additions)
+}
+
 function ingestFrame(arm, frame) {
   const tick = frame.tick
   const curated = frame.curated ?? {}
-  const at = upperBound(arm.ticks, tick) - 1
-  const repeated = at >= 0 && arm.ticks[at] === tick
+  const { ticks, series } = arm
+  const append = !ticks.length || tick > ticks[ticks.length - 1]
+  const at = append ? ticks.length - 1 : upperBound(ticks, tick) - 1
+  const repeated = !append && at >= 0 && ticks[at] === tick
+  const history = sessionHistory(arm)
+  if (history) {
+    history.revision += 1
+    if (!append) history.rewrite += 1
+  }
 
   for (const key of Object.keys(curated)) {
-    if (!arm.series[key]) arm.series[key] = arm.ticks.map(() => null)
+    if (!series[key]) series[key] = new Array(ticks.length).fill(null)
   }
-  if (repeated) {
+  if (append) {
+    ticks.push(tick)
+    for (const key of Object.keys(series)) series[key].push(numberOrNull(curated[key]))
+  } else if (repeated) {
     for (const key of Object.keys(arm.series)) arm.series[key][at] = numberOrNull(curated[key])
     // A repeated tick (a legacy RESET replay) keeps its latest frame only.
     arm.events = arm.events.filter(event => event.tick !== tick)
@@ -265,8 +310,8 @@ function ingestFrame(arm, frame) {
       if (parsed) changes.push({ id: event.id, tick: event.tick ?? tick, ...parsed })
     }
   }
-  arm.events.splice(upperBound(arm.events, tick, event => event.tick), 0, ...events)
-  arm.policyChanges.splice(upperBound(arm.policyChanges, tick, change => change.tick), 0, ...changes)
+  insertAtFrameWeek(arm.events, tick, events)
+  insertAtFrameWeek(arm.policyChanges, tick, changes)
 
   if (isNumber(frame.horizonTick)) arm.horizonTick = frame.horizonTick
 }
@@ -322,6 +367,10 @@ export function ingest(arm, message) {
     ingestFrame(arm, message)
   } else {
     return arm
+  }
+  if (message.type === 'SETUP_COMPLETE' || message.type === 'GOVERNMENT_REVIEW') {
+    const history = sessionHistory(arm)
+    if (history) history.revision += 1
   }
   refreshHorizon(arm)
   return arm

@@ -1,38 +1,58 @@
-import { useId } from 'react'
+import { memo, useId, useMemo } from 'react'
 import { COPY, METRICS, WARMUP_TICKS, formatMetric } from '../catalog.js'
+import { sessionHistory } from '../data/session.js'
 import { compareAt, seriesUpTo } from '../data/derive.js'
 import '../next.css'
 
 const VIEW_W = 200
 const VIEW_H = 36
 
-const toPath = (points, x, y) => points
-  .map((point, i) => `${i ? 'L' : 'M'}${x(point.tick).toFixed(1)} ${y(point.value).toFixed(1)}`)
-  .join(' ')
+function toPath(points, start, end, x, y) {
+  let path = ''
+  for (let i = start; i < end; i += 1) {
+    const { tick, value } = points[i]
+    path += (i === start ? 'M' : ' L') + x(tick).toFixed(1) + ' ' + y(value).toFixed(1)
+  }
+  return path || null
+}
 
 // One sparkline per town through `tick`, all on one scale so heights compare.
 // The scale comes from the real weeks; the warm-up weeks are drawn dashed
 // inside a "setting up" band (`band`, a percent of the width, or null).
 function sparklines(arms, metricKey, tick) {
   const lines = arms.map(arm => seriesUpTo(arm, metricKey, tick).filter(point => point.value !== null))
-  const points = lines.flat()
-  if (!points.length) return { paths: lines.map(() => null), band: null }
-  const live = points.filter(point => point.tick > WARMUP_TICKS)
-  const values = (live.length ? live : points).map(point => point.value)
-  const ticks = points.map(point => point.tick)
-  const lo = Math.min(...values)
-  const hi = Math.max(...values)
-  const t0 = Math.min(...ticks)
-  const t1 = Math.max(...ticks)
+  let t0 = Infinity
+  let t1 = -Infinity
+  let low = Infinity
+  let high = -Infinity
+  let liveLow = Infinity
+  let liveHigh = -Infinity
+  for (const line of lines) {
+    for (const { tick, value } of line) {
+      t0 = Math.min(t0, tick)
+      t1 = Math.max(t1, tick)
+      if (tick > WARMUP_TICKS) {
+        liveLow = Math.min(liveLow, value)
+        liveHigh = Math.max(liveHigh, value)
+      } else {
+        low = Math.min(low, value)
+        high = Math.max(high, value)
+      }
+    }
+  }
+  if (t0 === Infinity) return { paths: lines.map(() => null), band: null }
+  const lo = t1 > WARMUP_TICKS ? liveLow : low
+  const hi = t1 > WARMUP_TICKS ? liveHigh : high
   const x = t => (t1 > t0 ? 2 + ((t - t0) / (t1 - t0)) * (VIEW_W - 4) : VIEW_W / 2)
   const y = v => (hi > lo ? 4 + (1 - (v - lo) / (hi - lo)) * (VIEW_H - 8) : VIEW_H / 2)
   const paths = lines.map(line => {
     if (!line.length) return null
     const firstLive = line.findIndex(point => point.tick > WARMUP_TICKS)
-    const hasWarm = line[0].tick <= WARMUP_TICKS
-    const warm = firstLive < 0 ? line : hasWarm ? line.slice(0, firstLive + 1) : []
-    const real = firstLive < 0 ? [] : line.slice(firstLive)
-    return { warm: warm.length ? toPath(warm, x, y) : null, live: real.length ? toPath(real, x, y) : null }
+    const warmEnd = firstLive < 0 ? line.length : firstLive > 0 ? firstLive + 1 : 0
+    return {
+      warm: toPath(line, 0, warmEnd, x, y),
+      live: firstLive < 0 ? null : toPath(line, firstLive, line.length, x, y),
+    }
   })
   let band = null
   if (t0 <= WARMUP_TICKS) band = t1 <= WARMUP_TICKS ? 100 : Math.round((x(WARMUP_TICKS) / VIEW_W) * 1000) / 10
@@ -41,11 +61,12 @@ function sparklines(arms, metricKey, tick) {
 
 // The values row keeps room for one line per town, so values
 // that wrap in some weeks never resize the card (spec section 6).
-export default function StatCard({ metricKey, arms, tick }) {
+export default memo(function StatCard({ metricKey, arms, tick }) {
   const clipId = `nx-mini-${useId().replace(/:/g, '')}`
   const metric = METRICS[metricKey] ?? { name: metricKey, meaning: '' }
   const rows = compareAt(arms, metricKey, tick)
-  const { paths, band } = sparklines(arms, metricKey, tick)
+  const ticksKey = arms.map(arm => arm.ticks.length + ':' + (sessionHistory(arm)?.rewrite ?? '')).join(',')
+  const { paths, band } = useMemo(() => sparklines(arms, metricKey, tick), [arms, metricKey, tick, ticksKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div className="nx-stat" data-stable={`stat:${metricKey}`}>
@@ -79,4 +100,4 @@ export default function StatCard({ metricKey, arms, tick }) {
       <p className="def">{metric.meaning}</p>
     </div>
   )
-}
+})

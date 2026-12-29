@@ -1,12 +1,12 @@
 // The five little worlds: ground, streets, homes, shops and landmarks. One high street runs right round each world.
 // North side of the street: food. South side: services. A shop's frontage is its share of its trade, so a giant wraps over the horizon.
 import { GX } from './gl.js'
-import { RM, clamp, easeOut, lerp } from './core.js'
+import { RM, clamp, easeOut, lerp, snowOf } from './core.js'
 import { SICK, mixh, rnd } from './kit.js'
 import { T } from './towns.js'
 
 export let Planet = null
-export const snowOf = (m) => Math.pow(clamp(1.02 - m, 0, 1), 1.9)
+export { snowOf }
 export const bootPlanet = () => (Planet = build())
 const build = () => {
   const R = 10,

@@ -212,10 +212,18 @@ export default function NumbersSheet({ id, arms, tick, onClose, live, playing = 
           const headingId = `nx-number-group-${uid}-${group.id}`
           return <section key={group.id} className="nx-number-group" aria-labelledby={headingId}>
             <div className="nx-number-group-heading"><h3 id={headingId}>{copy.title}</h3><p>{copy.blurb}</p></div>
-            {ownRows.map(row => <div key={row.key} className={`nx-row-motion${layout[row.key]?.promoted ? ' is-promoted' : ''}${focusOwner?.kind === 'row' && focusOwner.key === row.key ? ' has-focus' : ''}`} data-metric={row.key} data-state={layout[row.key]?.phase} aria-hidden={!(focusOwner?.kind === 'row' && focusOwner.key === row.key) && ['folded', 'leaving-entry', 'entering-entry'].includes(layout[row.key]?.phase)} inert={!(focusOwner?.kind === 'row' && focusOwner.key === row.key) && ['folded', 'leaving-entry', 'entering-entry'].includes(layout[row.key]?.phase)}>
-              <div className="nx-row-motion-inner"><NumberRow id={rowId(row.key)} row={row} arms={arms} tick={tick} open={Boolean(expanded[row.key])} onToggle={() => setExpanded(all => ({ ...all, [row.key]: !all[row.key] }))}>
-              <RowVisual row={row} arms={arms} tick={tick} playing={playing} />
-            </NumberRow></div></div>)}
+            {ownRows.map(row => {
+              const phase = layout[row.key]?.phase
+              const folded = ['folded', 'leaving-entry', 'entering-entry'].includes(phase)
+              const focused = focusOwner?.kind === 'row' && focusOwner.key === row.key
+              return <div key={row.key} className={`nx-row-motion${layout[row.key]?.promoted ? ' is-promoted' : ''}${focused ? ' has-focus' : ''}`} data-metric={row.key} data-state={phase} aria-hidden={!focused && folded} inert={!focused && folded}>
+                <div className="nx-row-motion-inner">
+                  <NumberRow id={rowId(row.key)} visible={!folded} row={row} arms={arms} tick={tick} open={Boolean(expanded[row.key])} onToggle={() => setExpanded(all => ({ ...all, [row.key]: !all[row.key] }))}>
+                    <RowVisual row={row} arms={arms} tick={tick} playing={playing} />
+                  </NumberRow>
+                </div>
+              </div>
+            })}
             {arms.length > 1 && !warming && <FoldLines arms={arms} rows={ownRows} tick={tick} onJump={jump} layout={layout} focusedKey={focusOwner?.kind === 'entry' ? focusOwner.key : null} />}
             {group.rules && <RulesLine arms={arms} tick={tick} />}
           </section>

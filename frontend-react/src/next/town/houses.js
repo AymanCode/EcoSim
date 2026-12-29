@@ -2,6 +2,8 @@
 // a fixed rank from the town's seed (the same shuffle the old town drawing
 // used): the lowest ranks lose their homes first, the next look for work, so
 // when a figure moves only the houses at the edge change.
+import { tickIndexAt } from '../data/derive.js'
+import { replayRevision } from '../data/session.js'
 import { HOUSES, mulberry32 } from './geometry.js'
 
 const clamp = (value, lo, hi) => Math.min(hi, Math.max(lo, value))
@@ -51,11 +53,14 @@ export function houseWeeks(arm, tick, rank) {
     homeless: figure(arm, 'homelessHouseholds', i),
     total: figure(arm, 'householdsTotal', i),
   })
-  let keep = 0
+  const revision = replayRevision(arm)
+  let keep = revision !== undefined && revision === state.revision && rows.length <= ticks.length ? rows.length : 0
   while (keep < rows.length && keep < ticks.length) {
     const row = rows[keep]
-    const now = inputsAt(keep)
-    if (row.tick !== ticks[keep] || !Object.is(row.out, now.out) || !Object.is(row.homeless, now.homeless) || !Object.is(row.total, now.total)) break
+    if (row.tick !== ticks[keep]
+      || !Object.is(row.out, figure(arm, 'peopleOutOfWorkPer100', keep))
+      || !Object.is(row.homeless, figure(arm, 'homelessHouseholds', keep))
+      || !Object.is(row.total, figure(arm, 'householdsTotal', keep))) break
     keep += 1
   }
   rows.length = keep
@@ -70,8 +75,8 @@ export function houseWeeks(arm, tick, rank) {
       weeks: states.map((s, h) => (prev && prev.states[h] === s ? prev.weeks[h] + 1 : 1)),
     })
   }
+  state.revision = revision
   if (ticks.length) runs.set(ticks, state)
-  let index = -1
-  for (let i = ticks.length - 1; i >= 0; i -= 1) if (ticks[i] <= tick) { index = i; break }
+  const index = tickIndexAt(arm, tick)
   return index < 0 ? new Array(HOUSES).fill(1) : rows[index].weeks
 }

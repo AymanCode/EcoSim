@@ -11,7 +11,10 @@ export default function useMeasured() {
     const node = ref.current
     if (!node) return undefined
 
-    const update = (nextWidth = node.getBoundingClientRect().width, nextHeight = node.getBoundingClientRect().height) => {
+    const update = (nextWidth, nextHeight) => {
+      const rect = nextWidth == null || nextHeight == null ? node.getBoundingClientRect() : null
+      nextWidth ??= rect?.width
+      nextHeight ??= rect?.height
       const width = Math.max(0, Math.floor(nextWidth))
       const height = Math.max(0, Math.floor(nextHeight))
       setSize(prev => (Math.abs(prev.width - width) > 1 || Math.abs(prev.height - height) > 1) ? { width, height } : prev)

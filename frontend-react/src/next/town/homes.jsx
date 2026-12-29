@@ -74,13 +74,17 @@ export const House = memo(function House({ index, state, long }) {
       <polygon className="lt-rf" points={s.rf} />
       <polygon className="lt-snow" points={s.snow} />
       <polygon className="lt-win" points={s.win} />
-      <g className="lt-flowers">
-        {s.flowers.map((f, i) => <circle key={i} cx={f.cx} cy={f.cy} r={0.95} fill={f.fill} />)}
-      </g>
-      <g className="lt-weeds">
-        <ellipse cx={s.weeds.cx} cy={s.weeds.cy} rx={4.5} ry={1.8} fill="#A79B6A" />
-        {s.weeds.d.map((d, i) => <path key={i} d={d} stroke="#7D7A3E" strokeWidth={0.7} fill="none" />)}
-      </g>
+      {state === 'work' && (
+        <g className="lt-flowers">
+          {s.flowers.map((f, i) => <circle key={i} cx={f.cx} cy={f.cy} r={0.95} fill={f.fill} />)}
+        </g>
+      )}
+      {state === 'look' && long && (
+        <g className="lt-weeds">
+          <ellipse cx={s.weeds.cx} cy={s.weeds.cy} rx={4.5} ry={1.8} fill="#A79B6A" />
+          {s.weeds.d.map((d, i) => <path key={i} d={d} stroke="#7D7A3E" strokeWidth={0.7} fill="none" />)}
+        </g>
+      )}
       <g className="lt-sale">
         <Line a={[s.sale.x, s.sale.y]} b={[s.sale.x, s.sale.y - 9]} stroke="#8D7A62" strokeWidth={0.9} />
         <rect x={r1(s.sale.x - 6)} y={r1(s.sale.y - 13)} width={12} height={5.5} rx={0.8} fill="#C8483B" />

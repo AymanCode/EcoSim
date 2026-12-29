@@ -45,17 +45,41 @@ export function ambientOf(root, places) {
     hooks: [],
     lights: [],
     flicker: null,
+    working: null,
+    shopsSig: null,
+    shopsDirty: true,
   }
 }
 
 // After each week: the chimneys that smoke (working homes), and the flags,
 // balloons, hooks and struggling shops' lights the week drew.
-export function collectAmbient(a, world, houses) {
-  a.smoke = [[], [], []]
-  houses.forEach((house, index) => {
-    if (house.state !== 'work') return
-    a.chimneys.get(index)?.forEach((circle, i) => a.smoke[i % 3].push(circle))
-  })
+export function collectAmbient(a, world, { houses, shops }, moving) {
+  let working = ''
+  for (const house of houses) working += house.state === 'work' ? '1' : '0'
+  if (working !== a.working) {
+    a.working = working
+    a.smoke = [[], [], []]
+    for (const [index, circles] of a.chimneys) {
+      if (working[index] === '1') circles.forEach((circle, i) => a.smoke[i % 3].push(circle))
+    }
+  }
+
+  // Construction replaces the windows group, and a shop can lose its
+  // balloons without changing state. Track both along with the DOM keys.
+  let shopsSig = ''
+  for (const { id, lot, state, stage, fresh, isNew } of shops) {
+    shopsSig += `${id}:${lot}:${state}:${stage}:${fresh}:${isNew}|`
+  }
+  if (shopsSig !== a.shopsSig) {
+    a.shopsSig = shopsSig
+    a.shopsDirty = true
+  }
+  if (moving || a.lights.length) collectShopAmbient(a, world)
+}
+
+export function collectShopAmbient(a, world) {
+  if (!a.shopsDirty) return
+  a.shopsDirty = false
   a.flags = []
   a.balloons = []
   a.hooks = []

@@ -26,7 +26,7 @@
 // frame, but the world layer's colours (grass, shade, glows) only every
 // WORLD_PAINT_MS, so the world layer is not redrawn for them every frame.
 import { useLayoutEffect, useRef } from 'react'
-import { ambientOf, collectAmbient, restAmbient, stepAmbient } from './ambient.js'
+import { ambientOf, collectAmbient, collectShopAmbient, restAmbient, stepAmbient } from './ambient.js'
 import { clearCoins, launchCoins, poolsOf, stepCoins } from './coins.js'
 import { settleHeights, stepHeights, syncHeights } from './heights.js'
 import { clearMoments, momentsUnderWay, popWeek, stepMoments, watchRing } from './moments.js'
@@ -53,6 +53,7 @@ function sceneOf(root, places) {
     ambient: ambientOf(root, places),
     flash: { node: root.querySelector('[data-flash]'), t0: null },
     ring: { node: null, t0: null },
+    ringWeek: null,
     mood: null, moodShown: null, moodTarget: null, season: null, worldAt: 0,
     now: 0,
     settling: false,
@@ -130,6 +131,7 @@ export default function useSceneMotion(rootRef, { model, places, playing = false
       }
       if (moving) {
         s.now += dt * 1000
+        collectShopAmbient(s.ambient, s.world)
         stepAmbient(s.ambient, s.now, dt)
         for (const car of s.cars) places.moveCar(s, car, dt)
         for (const walker of s.walkers) places.moveWalker(s, walker, dt)
@@ -213,7 +215,7 @@ export default function useSceneMotion(rootRef, { model, places, playing = false
     s.moodTarget = model.mood
     if (s.mood == null || !moving || shownAgain) {
       s.mood = model.mood
-      paintMood(s, true)
+      if (s.moodShown !== s.mood || newSeason || shownAgain) paintMood(s, true)
     } else if (newSeason) {
       paintMood(s, true)
     }
@@ -222,8 +224,11 @@ export default function useSceneMotion(rootRef, { model, places, playing = false
     syncHeights(s, model.shops, stepped)
     if (stepped) popWeek(s, model)
     else if (prev.tick !== model.tick) clearMoving(s)
-    collectAmbient(s.ambient, s.world, model.houses)
-    watchRing(s, s.world, moving)
-    s.wake()
+    collectAmbient(s.ambient, s.world, model, moving)
+    // A ring first drawn while paused should stand still when play resumes.
+    const ringWeek = model.hall?.changedTick
+    if (moving || s.ring.node) watchRing(s, s.world, moving && s.ringWeek !== ringWeek)
+    s.ringWeek = ringWeek
+    if (moving || s.mood !== s.moodTarget) s.wake()
   }, [model, playing, hidden, scrubs, ended])
 }
