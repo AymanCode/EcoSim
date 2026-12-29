@@ -12,31 +12,52 @@ import { useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 export default function StableText({ as: Tag = 'p', className, texts, stable, markup, children }) {
   const boxRef = useRef(null)
   const heights = useRef(new Map())
+  const minHeight = useRef('')
   // The latest measure, for the resize and font listeners registered once.
   const measureRef = useRef(null)
 
-  const measure = useCallback(() => {
+  const measure = useCallback(measuredWidth => {
     const box = boxRef.current
     if (!box || !box.parentNode) return
-    const width = box.getBoundingClientRect().width
-    const probe = box.cloneNode(false)
-    probe.removeAttribute('data-stable')
-    Object.assign(probe.style, { position: 'absolute', visibility: 'hidden', left: '-10000px', top: '0', width: `${width}px`, minHeight: '0', height: 'auto' })
-    box.parentNode.appendChild(probe)
+    const width = measuredWidth ?? box.getBoundingClientRect().width
+    const widthKey = Math.round(width * 10) / 10
+    const missing = []
     let tallest = 0
     for (const text of texts ?? []) {
-      const key = `${Math.round(width * 10) / 10}|${text}`
-      let height = heights.current.get(key)
-      if (height == null) {
+      const key = `${widthKey}|${text}`
+      const height = heights.current.get(key)
+      if (height == null) missing.push([key, text])
+      else if (height > tallest) tallest = height
+    }
+    if (missing.length) {
+      // Append all uncached probes in one batch, then read all heights in one
+      // layout pass instead of interleaving writes and reflows per candidate.
+      const base = box.cloneNode(false)
+      base.removeAttribute('data-stable')
+      Object.assign(base.style, { position: 'absolute', visibility: 'hidden', left: '-10000px', top: '0', width: `${width}px`, minHeight: '0', height: 'auto' })
+      const fragment = document.createDocumentFragment()
+      const probes = new Array(missing.length)
+      for (let i = 0; i < missing.length; i++) {
+        const probe = i === 0 ? base : base.cloneNode(false)
+        const text = missing[i][1]
         if (markup) probe.innerHTML = markup(text)
         else probe.textContent = text
-        height = probe.getBoundingClientRect().height
-        heights.current.set(key, height)
+        probes[i] = probe
+        fragment.appendChild(probe)
       }
-      if (height > tallest) tallest = height
+      box.parentNode.appendChild(fragment)
+      for (let i = 0; i < missing.length; i++) {
+        const height = probes[i].getBoundingClientRect().height
+        heights.current.set(missing[i][0], height)
+        if (height > tallest) tallest = height
+      }
+      for (let i = 0; i < probes.length; i++) probes[i].remove()
     }
-    probe.remove()
-    box.style.minHeight = tallest ? `${Math.ceil(tallest)}px` : ''
+    const nextHeight = tallest ? `${Math.ceil(tallest)}px` : ''
+    if (minHeight.current !== nextHeight) {
+      box.style.minHeight = nextHeight
+      minHeight.current = nextHeight
+    }
   }, [texts, markup])
 
   useLayoutEffect(() => {
@@ -50,7 +71,7 @@ export default function StableText({ as: Tag = 'p', className, texts, stable, ma
     let lastWidth = -1
     const observer = new ResizeObserver(() => {
       const width = box.getBoundingClientRect().width
-      if (width !== lastWidth) { lastWidth = width; measureRef.current?.() }
+      if (width !== lastWidth) { lastWidth = width; measureRef.current?.(width) }
     })
     observer.observe(box)
     return () => observer.disconnect()

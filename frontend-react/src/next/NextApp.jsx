@@ -16,13 +16,35 @@ import './next.css'
 const DEMO_FILES = ['town-a.jsonl', 'town-b.jsonl']
 const DEMO_IDLE = { status: 'idle', arms: null, reason: null }
 
-async function loadTown(file, index) {
+const parsedPreloads = new WeakMap()
+
+function loadTown(file, index) {
   const url = `${import.meta.env.BASE_URL}demo/${file}`
-  const response = await fetch(url)
-  if (!response.ok) throw new Error(`${url} answered ${response.status}`)
-  const arm = buildArm(parseSession(await response.text()), { label: COPY.app.townLabel(index), color: TOWN_COLORS[index] })
-  if (!arm.ticks.length) throw new Error(`${url} has no recorded weeks`)
-  return arm
+  const preload = globalThis.__ecosimDemoPreload
+  const pending = preload?.get(file)
+  if (pending) {
+    const cached = parsedPreloads.get(pending)
+    if (cached) return cached
+  }
+  const req = (pending
+    ? pending
+    : fetch(url).then(response => {
+      if (!response.ok) throw new Error(`${url} answered ${response.status}`)
+      return response.text()
+    })
+  ).then(text => {
+    const arm = buildArm(parseSession(text), { label: COPY.app.townLabel(index), color: TOWN_COLORS[index] })
+    if (!arm.ticks.length) throw new Error(`${url} has no recorded weeks`)
+    return arm
+  })
+  if (pending) {
+    parsedPreloads.set(pending, req)
+    req.catch(() => {
+      parsedPreloads.delete(pending)
+      if (preload?.get(file) === pending) preload.delete(file)
+    })
+  }
+  return req
 }
 
 // The recorded demo on the Run screen, with its own replay clock;

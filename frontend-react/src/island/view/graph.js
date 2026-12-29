@@ -1,7 +1,7 @@
 // The graphs that open with a card. All of them read the same way: years along the bottom, a white line for the moment you are looking at with its date on it, solid before it, faint from there to the newest week, which is the right-hand edge. The big number on the card is the value at the white line, so there is no scale to read.
 import { RM, clamp, clock, easeOut, lerp, money, ramp, route, stepF, stepOf, weekAt, when, yearWeek } from './core.js'
 import { GONE, LOOKING, NOT_WORKING, UNABLE } from '../codes.js'
-import { Planet } from './planet.js'
+import { three } from './three.js'
 import { endOf, lastOf, niceTop, readAt, snug as snug_ } from './scale.js'
 import { HEALTH_COLORS, SICK, TEMP, app, disc, hp, mixh, moodWord, pair, rr, upd, wide } from './kit.js'
 import { T } from './towns.js'
@@ -647,7 +647,7 @@ const build = () => {
             .slice(0, /^(Mill|Old|Elm)$/.test(f.n.split(' ')[0]) ? 2 : 1)
             .join(' '),
     hue = (id, f) => {
-      const b = app.brand ? app.brand(id, f) : Planet.brand(id, f)
+      const b = app.brand ? app.brand(id, f) : three.Planet.brand(id, f)
       return f.b ? '#b9b2a4' : lum(b.awn) > 0.7 ? '#6cb2c6' : b.awn
     },
     bright = (c) => {

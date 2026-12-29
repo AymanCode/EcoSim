@@ -34,9 +34,16 @@ export const useTickHistory = (tick, values, max = 250) => {
       setHistory((prev) => {
         const next = { ...prev };
         for (const [k, v] of Object.entries(currentValues)) {
-          const arr = next[k] ? [...next[k]] : [];
-          arr.push({ tick, value: v });
-          next[k] = arr.length > max ? arr.slice(-max) : arr;
+          const previous = prev[k] ?? [];
+          // Keep the tail before copying so a full history only allocates once.
+          // Math.trunc also gives slice's original fractional-limit behavior.
+          const limit = Math.trunc(max);
+          const start = previous.length + 1 > max && limit > 0
+            ? Math.max(0, previous.length - limit + 1)
+            : 0;
+          const points = previous.slice(start);
+          points.push({ tick, value: v });
+          next[k] = max < 0 ? points.slice(-max) : points;
         }
         return next;
       });

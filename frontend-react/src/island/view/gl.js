@@ -1,7 +1,7 @@
 // One small 3D painter shared by Small worlds and Whose land. No library: WebGL2, a handful of unit shapes, soft sun shadows.
 import { RM } from './core.js'
 import { cv, now } from './kit.js'
-import { onClose } from './lease.js'
+import { on, onClose, watchSize } from './lease.js'
 
 export let GX = null
 export const bootGX = () => {
@@ -36,20 +36,25 @@ const build = () => {
       return [a[0] / l, a[1] / l, a[2] / l]
     },
     mixv = (a, b, u) => [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u]
-  const _c = {},
-    rgb = (h) =>
-      typeof h !== 'string'
-        ? h
-        : (_c[h] ||=
-            h[0] === '#'
-              ? [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255)
-              : h
-                  .match(/[\d.]+/g)
-                  .slice(0, 3)
-                  .map((v) => v / 255))
+  const _c = new Map(),
+    rgb = (h) => {
+      if (typeof h !== 'string') return h
+      let c = _c.get(h)
+      if (!c) {
+        if (h[0] === '#') {
+          const v = parseInt(h.slice(1, 7), 16)
+          c = [(v >> 16) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255]
+        } else
+          c = h
+            .match(/[\d.]+/g)
+            .slice(0, 3)
+            .map((v) => v / 255)
+        _c.set(h, c)
+      }
+      return c
+    }
   // 4x4, column major
-  const mm = (a, b) => {
-      const o = new F32(16)
+  const mm = (a, b, o = new F32(16)) => {
       for (let c = 0; c < 4; c++)
         for (let r = 0; r < 4; r++) {
           let s = 0
@@ -67,8 +72,20 @@ const build = () => {
         w,
       ]
     }
-  const basis = (x, y, z, o) =>
-    new F32([x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -dot(x, o), -dot(y, o), -dot(z, o), 1])
+  // The same 16 numbers are written over each time, so the result is only good until the next call.
+  const bas_ = new F32(16)
+  const basis = (x, y, z, o) => {
+    for (let i = 0; i < 3; i++) {
+      bas_[i * 4] = x[i]
+      bas_[i * 4 + 1] = y[i]
+      bas_[i * 4 + 2] = z[i]
+    }
+    bas_[12] = -dot(x, o)
+    bas_[13] = -dot(y, o)
+    bas_[14] = -dot(z, o)
+    bas_[15] = 1
+    return bas_
+  }
   // rotations as quaternions [x,y,z,w]
   const quat = (ax, a) => {
       const s = Math.sin(a / 2),
@@ -386,6 +403,7 @@ precision highp float;in vec2 q;out vec4 o;uniform vec3 uEye,uX,uY,uZ,uAir,uSun,
     }
     gl.linkProgram(p)
     let u = null
+    const list = [] // the same, in a row: [name, place, type]
     const ask = () => {
       if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
         for (const h of parts)
@@ -397,6 +415,7 @@ precision highp float;in vec2 q;out vec4 o;uniform vec3 uEye,uX,uY,uZ,uAir,uSun,
       for (let i = 0; i < n; i++) {
         const a = gl.getActiveUniform(p, i)
         u[a.name] = [gl.getUniformLocation(p, a.name), a.type]
+        list.push([a.name, ...u[a.name]])
       }
     }
     return {
@@ -409,28 +428,28 @@ precision highp float;in vec2 q;out vec4 o;uniform vec3 uEye,uX,uY,uZ,uAir,uSun,
       done: () => !!u || !later || gl.getProgramParameter(p, later.COMPLETION_STATUS_KHR),
       set(o) {
         if (!u) ask()
-        for (const k in o) {
-          const z = u[k]
-          if (!z) continue
-          const v = o[k]
-          switch (z[1]) {
+        for (let i = 0; i < list.length; i++) {
+          const z = list[i],
+            v = o[z[0]]
+          if (v === undefined) continue
+          switch (z[2]) {
             case gl.FLOAT:
-              gl.uniform1f(z[0], v)
+              gl.uniform1f(z[1], v)
               break
             case gl.FLOAT_VEC2:
-              gl.uniform2fv(z[0], v)
+              gl.uniform2fv(z[1], v)
               break
             case gl.FLOAT_VEC3:
-              gl.uniform3fv(z[0], v)
+              gl.uniform3fv(z[1], v)
               break
             case gl.FLOAT_VEC4:
-              gl.uniform4fv(z[0], v)
+              gl.uniform4fv(z[1], v)
               break
             case gl.FLOAT_MAT4:
-              gl.uniformMatrix4fv(z[0], false, v)
+              gl.uniformMatrix4fv(z[1], false, v)
               break
             default:
-              gl.uniform1i(z[0], v)
+              gl.uniform1i(z[1], v)
           }
         }
       },
@@ -486,63 +505,102 @@ precision highp float;in vec2 q;out vec4 o;uniform vec3 uEye,uX,uY,uZ,uAir,uSun,
       const a = m.a,
         i = m.n++ * N,
         { x, y, z, o } = F,
-        c = Math.cos(ry),
-        s = Math.sin(ry)
-      let ax = c,
-        ay = 0,
-        az = -s,
-        bx = 0,
-        by = 1,
-        bz = 0,
-        cx = s,
-        cy = 0,
-        cz = c
-      if (opt?.rx) {
-        const u = Math.cos(opt.rx),
-          v = Math.sin(opt.rx),
-          nx = bx * u + cx * v,
-          ny = by * u + cy * v,
-          nz = bz * u + cz * v
-        cx = cx * u - bx * v
-        cy = cy * u - by * v
-        cz = cz * u - bz * v
-        bx = nx
-        by = ny
-        bz = nz
+        X0 = x[0],
+        X1 = x[1],
+        X2 = x[2],
+        Y0 = y[0],
+        Y1 = y[1],
+        Y2 = y[2],
+        Z0 = z[0],
+        Z1 = z[1],
+        Z2 = z[2],
+        rx = opt ? opt.rx : 0,
+        rz = opt ? opt.rz : 0
+      a[i + 3] = o[0] + X0 * px + Y0 * py + Z0 * pz
+      a[i + 7] = o[1] + X1 * px + Y1 * py + Z1 * pz
+      a[i + 11] = o[2] + X2 * px + Y2 * py + Z2 * pz
+      if (!ry && !rx && !rz) {
+        // most things stand straight
+        a[i] = X0 * sx
+        a[i + 1] = Y0 * sy
+        a[i + 2] = Z0 * sz
+        a[i + 4] = X1 * sx
+        a[i + 5] = Y1 * sy
+        a[i + 6] = Z1 * sz
+        a[i + 8] = X2 * sx
+        a[i + 9] = Y2 * sy
+        a[i + 10] = Z2 * sz
+      } else {
+        const c = Math.cos(ry),
+          s = Math.sin(ry)
+        let ax = c,
+          ay = 0,
+          az = -s,
+          bx = 0,
+          by = 1,
+          bz = 0,
+          cx = s,
+          cy = 0,
+          cz = c
+        if (rx) {
+          const u = Math.cos(rx),
+            v = Math.sin(rx),
+            nx = bx * u + cx * v,
+            ny = by * u + cy * v,
+            nz = bz * u + cz * v
+          cx = cx * u - bx * v
+          cy = cy * u - by * v
+          cz = cz * u - bz * v
+          bx = nx
+          by = ny
+          bz = nz
+        }
+        if (rz) {
+          const u = Math.cos(rz),
+            v = Math.sin(rz),
+            nx = ax * u + bx * v,
+            ny = ay * u + by * v,
+            nz = az * u + bz * v
+          bx = bx * u - ax * v
+          by = by * u - ay * v
+          bz = bz * u - az * v
+          ax = nx
+          ay = ny
+          az = nz
+        }
+        a[i] = (X0 * ax + Y0 * ay + Z0 * az) * sx
+        a[i + 1] = (X0 * bx + Y0 * by + Z0 * bz) * sy
+        a[i + 2] = (X0 * cx + Y0 * cy + Z0 * cz) * sz
+        a[i + 4] = (X1 * ax + Y1 * ay + Z1 * az) * sx
+        a[i + 5] = (X1 * bx + Y1 * by + Z1 * bz) * sy
+        a[i + 6] = (X1 * cx + Y1 * cy + Z1 * cz) * sz
+        a[i + 8] = (X2 * ax + Y2 * ay + Z2 * az) * sx
+        a[i + 9] = (X2 * bx + Y2 * by + Z2 * bz) * sy
+        a[i + 10] = (X2 * cx + Y2 * cy + Z2 * cz) * sz
       }
-      if (opt?.rz) {
-        const u = Math.cos(opt.rz),
-          v = Math.sin(opt.rz),
-          nx = ax * u + bx * v,
-          ny = ay * u + by * v,
-          nz = az * u + bz * v
-        bx = bx * u - ax * v
-        by = by * u - ay * v
-        bz = bz * u - az * v
-        ax = nx
-        ay = ny
-        az = nz
+      const q = i + 12
+      if (!opt) {
+        const C = rgb(col)
+        a[q] = C[0]
+        a[q + 1] = C[1]
+        a[q + 2] = C[2]
+        a[q + 3] = 0
+        a[q + 4] = this.keep ?? 0
+        a[q + 5] = 1
+        a[q + 6] = 0
+        a[q + 7] = 1
+      } else {
+        const uv = opt.uv,
+          C = uv || rgb(col)
+        a[q] = C[0]
+        a[q + 1] = C[1]
+        a[q + 2] = C[2]
+        a[q + 3] = uv ? C[3] : opt.e || 0
+        a[q + 4] = uv ? opt.e || 0 : (opt.keep ?? this.keep ?? 0)
+        a[q + 5] = uv ? (opt.keep ?? this.keep ?? 0) : (opt.a ?? 1)
+        a[q + 6] = opt.sway || 0
+        a[q + 7] = opt.w ?? opt.a ?? 1
       }
-      for (let r = 0; r < 3; r++) {
-        const X = x[r],
-          Y = y[r],
-          Z = z[r],
-          q = i + r * 4
-        a[q] = (X * ax + Y * ay + Z * az) * sx
-        a[q + 1] = (X * bx + Y * by + Z * bz) * sy
-        a[q + 2] = (X * cx + Y * cy + Z * cz) * sz
-        a[q + 3] = o[r] + X * px + Y * py + Z * pz
-      }
-      const C = opt?.uv || rgb(col),
-        q = i + 12
-      a[q] = C[0]
-      a[q + 1] = C[1]
-      a[q + 2] = C[2]
-      a[q + 3] = opt?.uv ? C[3] : opt?.e || 0
-      a[q + 4] = opt?.uv ? opt.e || 0 : (opt?.keep ?? this.keep ?? 0)
-      a[q + 5] = opt?.uv ? (opt.keep ?? this.keep ?? 0) : (opt?.a ?? 1)
-      a[q + 6] = opt?.sway || 0
-      a[q + 7] = opt?.w ?? opt?.a ?? 1
       if (N === 24) {
         a[q + 8] = o[0]
         a[q + 9] = o[1]
@@ -672,11 +730,20 @@ ${frag}`,
   let W = 1,
     H = 1,
     D = 1,
-    quality = 1
+    quality = 1,
+    turned = true // the window has another size than the one read last
+  const turn_ = () => (turned = true)
+  on(window, 'resize', turn_)
+  watchSize(canvas, turn_)
+  const P_ = new F32(16) // for the camera, written over each time
   const size = () => {
     D = Math.min(devicePixelRatio || 1, 2) * quality
-    W = innerWidth
-    H = innerHeight
+    // asking the page for its size makes it lay out everything that changed, so it is only asked when it has to be
+    if (turned || W <= 1 || H <= 1) {
+      W = innerWidth
+      H = innerHeight
+      turned = false
+    }
     const w = Math.round(W * D),
       h = Math.round(H * D)
     if (canvas.width !== w || canvas.height !== h) {
@@ -693,7 +760,7 @@ ${frag}`,
       f = c.s * c.d,
       n = c.near || Math.max(0.4, c.d * 0.08),
       far = c.d + (c.far || 40),
-      P = new F32(16)
+      P = P_
     P[0] = (2 * f) / W
     P[5] = (2 * f) / H
     P[8] = -((2 * c.ax) / W - 1)
@@ -796,17 +863,21 @@ ${frag}`,
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, t, 0)
     gl.drawBuffers([gl.NONE])
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
-    return { t, f, n, key: null }
+    return { t, f, n, key: null, M: new F32(16) }
   }
   // Two pictures painted in one go by a full-screen formula: what the ground looks like, and whose it is.
   class Plan {
-    constructor(n, frag) {
-      this.n = n
+    // starts building the program, so it is ready by the time the first ground is painted
+    static warm(frag) {
       Plan.p ||= prog(
         `#version 300 es
 precision highp float;layout(location=0)in vec3 aP;out vec2 vQ;void main(){vQ=vec2(aP.x*2.,aP.y*2.-1.);gl_Position=vec4(vQ,0.,1.);}`,
         frag,
       )
+    }
+    constructor(n, frag) {
+      this.n = n
+      Plan.warm(frag)
       const mk = (mip) => {
         const t = gl.createTexture()
         gl.bindTexture(gl.TEXTURE_2D, t)
@@ -835,7 +906,8 @@ precision highp float;layout(location=0)in vec3 aP;out vec2 vQ;void main(){vQ=ve
       gl.useProgram(Plan.p.p)
       gl.activeTexture(gl.TEXTURE4)
       gl.bindTexture(gl.TEXTURE_2D, noiseTex)
-      Plan.p.set({ ...U, uNz: 4 })
+      Plan.p.set(U)
+      Plan.p.set(NZ)
       for (const k in V) {
         const u = Plan.p.u[k + '[0]']
         if (u && V[k].length) gl.uniform4fv(u[0], V[k])
@@ -848,29 +920,39 @@ precision highp float;layout(location=0)in vec3 aP;out vec2 vQ;void main(){vQ=ve
       gl.viewport(0, 0, canvas.width, canvas.height)
     }
   }
-  const I4x4 = new F32([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1])
+  const I4x4 = new F32([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]),
+    NZ = { uNz: 4 },
+    A_ = { uA: 1 },
+    // where the sun looks from, written over for each scene
+    SP = new F32(16),
+    SM_ = new F32(16)
   const scene = (s) => {
     const { cam, light: l } = s,
       M = s.M || I4x4,
-      x = norm(cross([0, 1, 0.01], l.sun)),
-      y = cross(l.sun, x),
-      r = s.shR || 12,
-      ce = s.shC || [0, 0, 0],
-      ds = s.shD || 40,
-      SP = new F32(16)
-    SP[0] = SP[5] = 1 / r
-    SP[10] = -2 / ds
-    SP[14] = -1
-    SP[15] = 1
-    let SM = mm(SP, basis(x, y, l.sun, add(ce, l.sun, ds / 2)))
-    const sh = s.shade,
+      movers = s.movers,
+      extra = s.extra,
+      sh = s.shade,
       on = !!sh && s.shadow !== false,
-      live = on && !s.still && sh.live
+      live = on && !s.still && sh.live,
+      kept_ = on && sh.key === s.shKey && sh.key != null
+    let SM = SM_
+    if (kept_) SM = sh.M
+    else {
+      const x = norm(cross([0, 1, 0.01], l.sun)),
+        y = cross(l.sun, x),
+        r = s.shR || 12,
+        ce = s.shC || [0, 0, 0],
+        ds = s.shD || 40
+      SP[0] = SP[5] = 1 / r
+      SP[10] = -2 / ds
+      SP[14] = -1
+      SP[15] = 1
+      mm(SP, basis(x, y, l.sun, add(ce, l.sun, ds / 2)), SM)
+    }
     if (on) {
-      if (sh.key === s.shKey && sh.key != null) SM = sh.M
-      else {
+      if (!kept_) {
         sh.key = s.shKey
-        sh.M = SM
+        sh.M.set(SM)
         gl.bindFramebuffer(gl.FRAMEBUFFER, sh.f)
         gl.disable(gl.SCISSOR_TEST)
         gl.viewport(0, 0, sh.n, sh.n)
@@ -882,7 +964,7 @@ precision highp float;layout(location=0)in vec3 aP;out vec2 vQ;void main(){vQ=ve
         gl.useProgram(Dep.p)
         Dep.set({ uVP: SM, uM: M })
         for (const b of s.bags) if (!b.noShadow) b.draw()
-        for (const d of s.extra || []) d({ uVP: SM, uT: now % 1000 }, true)
+        if (extra) for (const d of extra) d({ uVP: SM, uT: now % 1000 }, true)
         gl.bindFramebuffer(gl.FRAMEBUFFER, null)
         gl.viewport(0, 0, canvas.width, canvas.height)
       }
@@ -900,14 +982,19 @@ precision highp float;layout(location=0)in vec3 aP;out vec2 vQ;void main(){vQ=ve
         gl.disable(gl.CULL_FACE)
         gl.useProgram(Dep.p)
         Dep.set({ uVP: SM, uM: M })
-        for (const b of s.movers || []) if (typeof b !== 'function' && !b.noShadow) b.draw()
-        for (const d of s.movers || []) if (typeof d === 'function') d({ uVP: SM, uT: now % 1000 }, true)
+        if (movers) {
+          for (const b of movers) if (typeof b !== 'function' && !b.noShadow) b.draw()
+          for (const d of movers) if (typeof d === 'function') d({ uVP: SM, uT: now % 1000 }, true)
+        }
         gl.bindFramebuffer(gl.FRAMEBUFFER, null)
         gl.viewport(0, 0, canvas.width, canvas.height)
       }
     }
     if (s.clip) {
-      const [a, b, c_, d] = s.clip.map((v) => Math.round(v * D))
+      const a = Math.round(s.clip[0] * D),
+        b = Math.round(s.clip[1] * D),
+        c_ = Math.round(s.clip[2] * D),
+        d = Math.round(s.clip[3] * D)
       gl.enable(gl.SCISSOR_TEST)
       gl.scissor(a, canvas.height - d, Math.max(0, c_ - a), Math.max(0, d - b))
     } else gl.disable(gl.SCISSOR_TEST)
@@ -963,20 +1050,22 @@ precision highp float;layout(location=0)in vec3 aP;out vec2 vQ;void main(){vQ=ve
       gl.useProgram(s.ground.p.p)
       gl.enable(gl.BLEND)
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
-      s.ground.p.set({ ...U, uA: s.a ?? 1, ...s.gu })
+      A_.uA = s.a ?? 1
+      s.ground.p.set(U)
+      s.ground.p.set(A_)
+      if (s.gu) s.ground.p.set(s.gu)
       s.mesh.draw(s.lod || 0)
       if (fade) gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA)
       else gl.disable(gl.BLEND)
     }
-    {
-      const B = [...s.bags, ...(s.movers || []).filter((b) => typeof b !== 'function')]
-      if (B.length) {
-        gl.useProgram(Obj.p)
-        Obj.set(U)
-        for (const b of B) b.draw()
-      }
+    if (s.bags.length || movers?.some((b) => typeof b !== 'function')) {
+      gl.useProgram(Obj.p)
+      Obj.set(U)
+      for (const b of s.bags) b.draw()
+      if (movers) for (const b of movers) if (typeof b !== 'function') b.draw()
     }
-    for (const d of [...(s.extra || []), ...(s.movers || []).filter((b) => typeof b === 'function')]) d(U, false)
+    if (extra) for (const d of extra) d(U, false)
+    if (movers) for (const d of movers) if (typeof d === 'function') d(U, false)
     if (s.sprites) {
       gl.enable(gl.BLEND)
       gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
@@ -1003,6 +1092,7 @@ precision highp float;layout(location=0)in vec3 aP;out vec2 vQ;void main(){vQ=ve
     program: prog,
     shade,
     Plan,
+    warmPlan: Plan.warm,
     VSobj: VS,
     FSobj: FS,
     noiseTex,

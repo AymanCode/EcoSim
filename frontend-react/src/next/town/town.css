@@ -110,9 +110,9 @@
 /* A tap on the drawing does not flash the whole box (the box listens for
    clicks for the place cards), and a quick double click selects no text. */
 .nx .lt-canvas { position: relative; -webkit-tap-highlight-color: transparent }
-.nx .lt-stage { position: relative; isolation: isolate; -webkit-user-select: none; user-select: none }
+.nx .lt-stage { position: relative; isolation: isolate; contain: layout style; -webkit-user-select: none; user-select: none }
 .nx .lt-stage > svg { display: block; width: 100%; height: auto }
-.nx .lt-stage > .lt-scene { position: relative; z-index: 1 }
+.nx .lt-stage > .lt-scene { position: relative; z-index: 1; contain: layout style }
 .nx .lt-stage > .lt-layer { position: absolute; inset: 0; height: 100%; pointer-events: none; will-change: transform }
 .nx .lt-stage > .lt-back { z-index: 0 }
 .nx .lt-stage > .lt-motion { z-index: 2 }

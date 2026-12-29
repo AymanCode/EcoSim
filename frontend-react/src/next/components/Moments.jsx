@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import { COPY } from '../catalog.js'
 import { moments } from '../narration.js'
 import '../next.css'
@@ -20,7 +21,7 @@ function Chips({ list }) {
 // grid cell with this week's chips (spec section 6). With no rows it is one
 // chip row tall. Live runs instead hold three fixed slots before any events
 // arrive. Their room is bounded, independent of the history received.
-export default function Moments({ arms, tick, rows = [], live = false }) {
+export default memo(function Moments({ arms, tick, rows = [], live = false }) {
   const list = moments(arms, tick)
   return (
     <div
@@ -38,4 +39,4 @@ export default function Moments({ arms, tick, rows = [], live = false }) {
       </div>}
     </div>
   )
-}
+})

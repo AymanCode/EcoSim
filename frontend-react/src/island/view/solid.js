@@ -15,12 +15,36 @@ const build = () => {
     C = 1.5,
     W = 88,
     PAD = 0.55
-  const box = (x, y, w, d, yaw = 0, k = '', o = -1) => ({ x, y, w, d, c: Math.cos(yaw), s: Math.sin(yaw), k, o }),
-    disc = (x, y, r, k = '', o = -1) => ({ x, y, w: r, d: -1, c: 1, s: 0, k, o })
+  const box = (x, y, w, d, yaw = 0, k = '', o = -1) => ({ x, y, w, d, c: Math.cos(yaw), s: Math.sin(yaw), k, o, n: 0 }),
+    disc = (x, y, r, k = '', o = -1) => ({ x, y, w: r, d: -1, c: 1, s: 0, k, o, n: 0 })
   const cell = (x, y) => clamp(Math.floor((y + E) / C), 0, W - 1) * W + clamp(Math.floor((x + E) / C), 0, W - 1)
-  const grid = (L) => {
+  // Every square keeps a list of the things in it. Thousands of walkers ask what is near them in every picture, and reading
+  // six numbers out of each thing is what that costs, so the numbers are also written out in one row: `num` has twelve for
+  // each thing (where it is now, then where it came from), and `items` the things of square q from start[q] to start[q + 1].
+  // The rows of the grid this one takes the place of are used again.
+  const NUM = 12
+  const grid = (L, old) => {
     const G = new Array(W * W)
-    for (const b of L) {
+    let all = 0
+    const num = (G.num = old?.num?.length >= L.length * NUM ? old.num : new Float64Array(Math.ceil(L.length * 1.25) * NUM))
+    G.all = L
+    for (let n = 0; n < L.length; n++) {
+      const b = L[n],
+        a = b.from || b,
+        t = n * NUM
+      b.n = n
+      num[t] = b.x
+      num[t + 1] = b.y
+      num[t + 2] = b.c
+      num[t + 3] = b.s
+      num[t + 4] = b.w
+      num[t + 5] = b.d
+      num[t + 6] = a.x
+      num[t + 7] = a.y
+      num[t + 8] = a.c
+      num[t + 9] = a.s
+      num[t + 10] = a.w
+      num[t + 11] = a.d
       const X = b.d < 0 ? b.w : Math.abs(b.w * b.c) + Math.abs(b.d * b.s),
         Y = b.d < 0 ? b.w : Math.abs(b.w * b.s) + Math.abs(b.d * b.c)
       for (
@@ -33,8 +57,20 @@ const build = () => {
           i <= clamp(Math.floor((b.x + X + PAD + E) / C), 0, W - 1);
           i++
         )
-          (G[j * W + i] ||= []).push(b)
+        {
+          ;(G[j * W + i] ||= []).push(b)
+          all++
+        }
     }
+    const start = (G.start = old?.start || new Int32Array(W * W + 1)),
+      items = (G.items = old?.items?.length >= all ? old.items : new Int32Array(Math.ceil(all * 1.25)))
+    all = 0
+    for (let q = 0; q < W * W; q++) {
+      start[q] = all
+      const B = G[q]
+      if (B) for (let i = 0; i < B.length; i++) items[all++] = B[i].n
+    }
+    start[W * W] = all
     return G
   }
 
@@ -387,7 +423,7 @@ const build = () => {
     if (z.key !== I.key || z.topV !== I.topV) {
       z.key = I.key
       z.topV = I.topV
-      z.A = grid(still(I))
+      z.A = grid(still(I), z.A)
       z.v++
     }
     z.moved = z.fkey !== I.farmV
@@ -395,16 +431,17 @@ const build = () => {
       z.fkey = I.farmV
       const L = trade(I)
       if (I.spare) moving(z, L, I.berths)
-      z.B = grid(L)
+      z.B = grid(L, z.B)
       z.v++
     }
     if (z.ckey !== I.ckey) {
       z.ckey = I.ckey
-      z.D = grid(beds(I))
+      z.D = grid(beds(I), z.D)
+      z.v++
     }
     if (I.field?.done && z.f !== I.field) {
       z.f = I.field
-      z.Y = grid(I.yardL || [])
+      z.Y = grid(I.yardL || [], z.Y)
       z.v++
     }
     I.plans = 3
@@ -418,14 +455,19 @@ const build = () => {
   }
   // how deep a round body stands in one thing, and which way is out. Answers in O.
   const O = { p: 0, x: 0, y: 0 }
-  function into(b, x, y, r) {
-    const dx = x - b.x,
-      dy = y - b.y
+  // `num` and `t`: the row of a grid and where this thing starts in it
+  function into(num, t, x, y, r) {
+    const dx = x - num[t],
+      dy = y - num[t + 1],
+      w = num[t + 4],
+      h = num[t + 5]
     O.p = 0
-    if (b.d < 0) {
-      const d = Math.hypot(dx, dy)
-      if (d >= b.w + r) return 0
-      O.p = b.w + r - d
+    if (h < 0) {
+      const R = w + r,
+        d2 = dx * dx + dy * dy
+      if (d2 >= R * R) return 0
+      const d = Math.sqrt(d2)
+      O.p = R - d
       if (d < 1e-6) {
         O.x = 1
         O.y = 0
@@ -435,16 +477,19 @@ const build = () => {
       }
       return O.p
     }
-    const lx = dx * b.c - dy * b.s,
-      ly = dx * b.s + dy * b.c,
-      ax = Math.abs(lx) - b.w,
-      ay = Math.abs(ly) - b.d
+    const c = num[t + 2],
+      s = num[t + 3],
+      lx = dx * c - dy * s,
+      ly = dx * s + dy * c,
+      ax = Math.abs(lx) - w,
+      ay = Math.abs(ly) - h
     if (ax >= r || ay >= r) return 0
     let nx = 0,
       ny = 0
     if (ax > 0 && ay > 0) {
-      const d = Math.hypot(ax, ay)
-      if (d >= r) return 0
+      const d2 = ax * ax + ay * ay
+      if (d2 >= r * r) return 0
+      const d = Math.sqrt(d2)
       O.p = r - d
       nx = (Math.sign(lx) * ax) / d
       ny = (Math.sign(ly) * ay) / d
@@ -455,70 +500,77 @@ const build = () => {
       O.p = r - ay
       ny = ly < 0 ? -1 : 1
     }
-    O.x = nx * b.c + ny * b.s
-    O.y = ny * b.c - nx * b.s
+    O.x = nx * c + ny * s
+    O.y = ny * c - nx * s
     return O.p
   }
-  const each = (I, x, y, r, me, f) => {
-    const z = I.solid,
-      q = cell(x, y)
-    if (!z) return false
-    for (const G of [z.A, z.B, z.D]) {
-      const L = G[q]
-      if (L) for (const b of L) if (!(b.k === 'bed' && b.o === me) && into(b, x, y, r) > 1e-4 && f(b)) return true
+  // the first thing in square q of one grid that a round body stands in. A bed is no obstacle to whoever lies in it,
+  // and what stands in a yard only counts while it is shown.
+  const BEDS = 1,
+    YARD = 2
+  const first = (G, q, x, y, r, kind, I, me) => {
+    const start = G.start
+    if (!start) return null
+    const { num, items } = G
+    for (let i = start[q], end = start[q + 1]; i < end; i++) {
+      const n = items[i]
+      if (kind === BEDS && G.all[n].o === me) continue
+      if (into(num, n * NUM, x, y, r) > 1e-4 && (kind !== YARD || shown(I, G.all[n]))) return G.all[n]
     }
-    if (z.Y?.[q])
-      for (const b of z.Y[q])
-        if (into(b, x, y, r) > 1e-4 && shown(I, b)) {
-          into(b, x, y, r)
-          if (f(b)) return true
-        }
-    return false
+    return null
   }
-  const yes = () => true,
-    hit = (I, x, y, r, me = -1) => each(I, x, y, r, me, yes)
-  const what = (I, x, y, r) => {
-    let k = ''
-    each(I, x, y, r, -1, (b) => {
-      k = b.k
-      return true
-    })
-    return k
+  const touched = (I, x, y, r, me) => {
+    const z = I.solid
+    if (!z) return null
+    const q = cell(x, y)
+    return (
+      first(z.A, q, x, y, r, 0, I, me) ||
+      first(z.B, q, x, y, r, 0, I, me) ||
+      first(z.D, q, x, y, r, BEDS, I, me) ||
+      (z.Y && first(z.Y, q, x, y, r, YARD, I, me))
+    )
   }
+  const hit = (I, x, y, r, me = -1) => !!touched(I, x, y, r, me),
+    what = (I, x, y, r) => touched(I, x, y, r, -1)?.k ?? ''
 
   // Clip one visible step in the moving wall's coordinates. The last face entered
   // is the one that stopped us, even when the whole fence passed in one frame.
   function slide(I, p, x, y, dt) {
     const z = I.solid, body = I.p / U, r = body * (0.11 + p.side * 0.06)
-    const q = cell(p.x, p.y)
-    let candidates = z.B[q]
-    if (!candidates) return
+    const G = z.B, start = G.start, num = G.num, items = G.items, from = z.moved ? 6 : 0
+    if (!start) return
+    let q = cell(p.x, p.y)
+    if (start[q] === start[q + 1]) return
     const startX = p.x, startY = p.y
     let lastX = 0, lastY = 0
     for (let pass = 0; pass < 3; pass++) {
       let nx = 0, ny = 0, push = 0, along = 0
-      for (const b of candidates) {
-        if (b.d < 0 || (p.ghost && b.k === 'shop' && p.sill?.s.slot === b.o)) continue
-        const a = (z.moved && b.from) || b
-        const u = (x - a.x) * a.c - (y - a.y) * a.s, v = (x - a.x) * a.s + (y - a.y) * a.c
-        const h = (p.x - b.x) * b.c - (p.y - b.y) * b.s, k = (p.x - b.x) * b.s + (p.y - b.y) * b.c
-        const w = b.w + r, d = b.d + r
-        if ((h >= w && u >= a.w) || (h <= -w && u <= -a.w) ||
-            (k >= d && v >= a.d) || (k <= -d && v <= -a.d)) continue
-        const du = Math.abs(u) - a.w, dv = Math.abs(v) - a.d
+      const X0 = p.x, Y0 = p.y
+      for (let i = start[q], end = start[q + 1]; i < end; i++) {
+        const n = items[i], t = n * NUM, bd = num[t + 5]
+        if (bd < 0 || (p.ghost && ownDoor(p, G.all[n]))) continue
+        const bw = num[t + 4], bc = num[t + 2], bs = num[t + 3]
+        const f = t + from, ac = num[f + 2], as = num[f + 3], aw = num[f + 4], ad = num[f + 5]
+        const x0 = x - num[f], y0 = y - num[f + 1], x1 = X0 - num[t], y1 = Y0 - num[t + 1]
+        const u = x0 * ac - y0 * as, v = x0 * as + y0 * ac
+        const h = x1 * bc - y1 * bs, k = x1 * bs + y1 * bc
+        const w = bw + r, d = bd + r
+        if ((h >= w && u >= aw) || (h <= -w && u <= -aw) ||
+            (k >= d && v >= ad) || (k <= -d && v <= -ad)) continue
+        const du = Math.abs(u) - aw, dv = Math.abs(v) - ad
         if (du < 0 && dv < 0 && (Math.abs(h) >= w || Math.abs(k) >= d)) continue
         // Time of arrival at each face. A corner which has already passed is clear.
-        const tx = du < 0 ? -1 : du / (du + (w - Math.sign(u) * h) * a.w / b.w)
-        const ty = dv < 0 ? -1 : dv / (dv + (d - Math.sign(v) * k) * a.d / b.d)
+        const tx = du < 0 ? -1 : du / (du + (w - Math.sign(u) * h) * aw / bw)
+        const ty = dv < 0 ? -1 : dv / (dv + (d - Math.sign(v) * k) * ad / bd)
         const across = tx === ty ? du > dv : tx > ty
         const sign = Math.sign(across ? u : v) || 1
         const depth = across ? w - sign * h : d - sign * k
         if (depth <= push + 1e-6) continue
-        const t = Math.max(tx, ty, 0)
-        if (across ? Math.abs(lerp(v / a.d, k / b.d, t)) > 1 + r / b.d :
-          Math.abs(lerp(u / a.w, h / b.w, t)) > 1 + r / b.w) continue
-        nx = sign * (across ? b.c : b.s)
-        ny = sign * (across ? -b.s : b.c)
+        const when = Math.max(tx, ty, 0)
+        if (across ? Math.abs(lerp(v / ad, k / bd, when)) > 1 + r / bd :
+          Math.abs(lerp(u / aw, h / bw, when)) > 1 + r / bw) continue
+        nx = sign * (across ? bc : bs)
+        ny = sign * (across ? -bs : bc)
         // A newly built wall may surround a worker. Walk out instead of snapping out.
         push = tx < 0 && ty < 0 ? Math.min(depth, dt * body * 5) : depth
         // Make progress toward the nearer end instead of piling up on a moving face.
@@ -546,16 +598,18 @@ const build = () => {
       p.y = Y
       lastX = nx
       lastY = ny
-      candidates = z.B[cell(X, Y)]
-      if (!candidates) return
+      q = cell(X, Y)
+      if (start[q] === start[q + 1]) return
     }
   }
+  // the shop whose doorway they are in the middle of
+  const ownDoor = (p, b) => b.k === 'shop' && p.sill?.s.slot === b.o
   // Two faces may close the space between them, especially where an edge
   // has just split. Find a short step round the corner, checking the whole
   // step against both panels in their moving coordinate systems.
   function corner(z, p, x, y, X, Y, r) {
-    const near = z.B[cell(x, y)]
-    if (!near) return
+    const G = z.B, start = G.start, near = cell(x, y)
+    if (start[near] === start[near + 1]) return
     const angle = Math.atan2(p.y - Y, p.x - X)
     for (let radius = 0.04; radius < 0.9; radius *= 1.55) {
       for (let j = 0; j < 24; j++) {
@@ -563,9 +617,9 @@ const build = () => {
         const u = radius > 0.6 ? x + 0.59 * Math.cos(a) : X + radius * Math.cos(a)
         const v = radius > 0.6 ? y + 0.59 * Math.sin(a) : Y + radius * Math.sin(a)
         if ((u - x) ** 2 + (v - y) ** 2 > 0.6 ** 2) continue
-        if (!clearStep(near, z.moved, p, x, y, u, v, r)) continue
-        const end = z.B[cell(u, v)]
-        if (end && end !== near && !clearStep(end, z.moved, p, x, y, u, v, r)) continue
+        if (!clearStep(G, near, z.moved, p, x, y, u, v, r)) continue
+        const end = cell(u, v)
+        if (end !== near && !clearStep(G, end, z.moved, p, x, y, u, v, r)) continue
         p.x = u
         p.y = v
         return
@@ -573,26 +627,29 @@ const build = () => {
     }
     // If the gap is closing faster than we can leave, follow the tangent of
     // the first wall instead of letting the other one force us through it.
-    const dx = p.x - x, dy = p.y - y, d = Math.hypot(dx, dy)
+    const dx = p.x - x, dy = p.y - y, d = Math.sqrt(dx * dx + dy * dy)
     if (d < 1e-6) return
     const free = Math.sqrt(Math.max(0, 0.55 ** 2 - d * d))
     for (const k of [1, -1]) {
       const u = p.x - k * dy / d * free, v = p.y + k * dx / d * free
-      if (!clearStep(near, z.moved, p, x, y, u, v, 0)) continue
+      if (!clearStep(G, near, z.moved, p, x, y, u, v, 0)) continue
       p.x = u
       p.y = v
       return
     }
   }
-  function clearStep(list, moved, p, x, y, X, Y, r) {
-    for (const b of list) {
-      if (b.d < 0 || (p.ghost && b.k === 'shop' && p.sill?.s.slot === b.o)) continue
-      const a = (moved && b.from) || b
-      const u = ((x - a.x) * a.c - (y - a.y) * a.s) / a.w
-      const v = ((x - a.x) * a.s + (y - a.y) * a.c) / a.d
-      const h = ((X - b.x) * b.c - (Y - b.y) * b.s) / b.w
-      const k = ((X - b.x) * b.s + (Y - b.y) * b.c) / b.d
-      if (Math.abs(h) < 1 + r / b.w && Math.abs(k) < 1 + r / b.d) return false
+  function clearStep(G, q, moved, p, x, y, X, Y, r) {
+    const { start, num, items } = G, from = moved ? 6 : 0
+    for (let i = start[q], end = start[q + 1]; i < end; i++) {
+      const n = items[i], t = n * NUM, f = t + from, bw = num[t + 4], bd = num[t + 5]
+      if (bd < 0 || (p.ghost && ownDoor(p, G.all[n]))) continue
+      const x0 = x - num[f], y0 = y - num[f + 1], ac = num[f + 2], as = num[f + 3]
+      const x1 = X - num[t], y1 = Y - num[t + 1], bc = num[t + 2], bs = num[t + 3]
+      const u = (x0 * ac - y0 * as) / num[f + 4]
+      const v = (x0 * as + y0 * ac) / num[f + 5]
+      const h = (x1 * bc - y1 * bs) / bw
+      const k = (x1 * bs + y1 * bc) / bd
+      if (Math.abs(h) < 1 + r / bw && Math.abs(k) < 1 + r / bd) return false
       if ((h >= 1 && u >= 1) || (h <= -1 && u <= -1) || (k >= 1 && v >= 1) || (k <= -1 && v <= -1)) continue
       if (Math.abs(u) < 1 && Math.abs(v) < 1) continue
       // Separating axis perpendicular to the step.
@@ -600,27 +657,39 @@ const build = () => {
     }
     return true
   }
+  // the deepest anything in square q of one grid reaches into a round body, kept in DP while it is deeper than what is there
+  const DP = { p: 0, x: 0, y: 0 }
+  const deepest = (G, q, x, y, r, kind, I, me) => {
+    const start = G.start
+    if (!start) return
+    const { num, items } = G
+    for (let i = start[q], end = start[q + 1]; i < end; i++) {
+      const n = items[i]
+      if (kind === BEDS && G.all[n].o === me) continue
+      const d = into(num, n * NUM, x, y, r)
+      if (d > 1e-4 && (kind !== YARD || shown(I, G.all[n])) && d > DP.p) {
+        DP.p = d
+        DP.x = O.x
+        DP.y = O.y
+      }
+    }
+  }
   // the nearest spot where a body of this size stands clear of everything
   function push(I, x, y, r, me = -1) {
-    let px = 0,
-      py = 0,
-      pp = 0
-    const f = (b) => {
-      if (O.p > pp) {
-        pp = O.p
-        px = O.x
-        py = O.y
-      }
-      return false
-    }
+    const z = I.solid
+    if (!z) return [x, y]
     let X = x,
       Y = y
     for (let t = 0; t < 5; t++) {
-      pp = 0
-      each(I, X, Y, r, me, f)
-      if (!pp) return [X, Y]
-      X += px * (pp + 0.004)
-      Y += py * (pp + 0.004)
+      const q = cell(X, Y)
+      DP.p = 0
+      deepest(z.A, q, X, Y, r, 0, I, me)
+      deepest(z.B, q, X, Y, r, 0, I, me)
+      deepest(z.D, q, X, Y, r, BEDS, I, me)
+      if (z.Y) deepest(z.Y, q, X, Y, r, YARD, I, me)
+      if (!DP.p) return [X, Y]
+      X += DP.x * (DP.p + 0.004)
+      Y += DP.y * (DP.p + 0.004)
     }
     if (!hit(I, X, Y, r * 0.9, me)) return [X, Y]
     for (let d = 0.3; d < 6; d += 0.3)
@@ -664,8 +733,9 @@ const build = () => {
   // can somebody walk straight from here to there
   function clear(I, x0, y0, x1, y1, r, me = -1) {
     if (!I.solid) return true
-    const d = Math.hypot(x1 - x0, y1 - y0),
-      n = Math.ceil(d / 0.24)
+    const dx = x1 - x0,
+      dy = y1 - y0,
+      n = Math.ceil(Math.sqrt(dx * dx + dy * dy) / 0.24)
     for (let i = 1; i < n; i++) {
       const x = lerp(x0, x1, i / n),
         y = lerp(y0, y1, i / n)
@@ -704,7 +774,9 @@ const build = () => {
             if (Math.max(Math.abs(i), Math.abs(j)) !== k) continue
             const o = q + j * N + i
             if (!(o > 0 && o < N * N && free(I, o, r))) continue
-            const d = Math.hypot(((o % N) + 0.5) * S - E - x, (Math.floor(o / N) + 0.5) * S - E - y)
+            const dx = ((o % N) + 0.5) * S - E - x,
+              dy = (Math.floor(o / N) + 0.5) * S - E - y,
+              d = Math.sqrt(dx * dx + dy * dy)
             if (d < bd) {
               bd = d
               b = o
@@ -720,6 +792,42 @@ const build = () => {
     seen = new Uint32Array(N * N)
   let run = 0
   const NB = [1, -1, N, -N, N + 1, N - 1, 1 - N, -N - 1]
+  // the spots still to look at, the most promising first: how far each way would be, and which spot. Used again for every search.
+  const HF = [],
+    HQ = []
+  let heap = 0
+  const queue = (q, f) => {
+      let i = heap++
+      while (i) {
+        const k = (i - 1) >> 1
+        if (HF[k] <= f) break
+        HF[i] = HF[k]
+        HQ[i] = HQ[k]
+        i = k
+      }
+      HF[i] = f
+      HQ[i] = q
+    },
+    next = () => {
+      const o = HQ[0],
+        f = HF[--heap],
+        q = HQ[heap]
+      if (heap) {
+        let i = 0
+        for (;;) {
+          let k = 2 * i + 1
+          if (k >= heap) break
+          if (k + 1 < heap && HF[k + 1] < HF[k]) k++
+          if (HF[k] >= f) break
+          HF[i] = HF[k]
+          HQ[i] = HQ[k]
+          i = k
+        }
+        HF[i] = f
+        HQ[i] = q
+      }
+      return o
+    }
   function path(I, x0, y0, x1, y1, r, me = -1, cap = 3200) {
     if (!I.solid) return null
     const a = near_(I, x0, y0, r),
@@ -728,48 +836,20 @@ const build = () => {
     run += 2
     const bx = b % N,
       by = Math.floor(b / N),
-      H = [],
       hu = (q) => {
         const u = Math.abs((q % N) - bx),
           v = Math.abs(Math.floor(q / N) - by)
         return u > v ? u + 0.414 * v : v + 0.414 * u
-      },
-      put = (q, f) => {
-        let i = H.length
-        H.push([f, q])
-        while (i) {
-          const k = (i - 1) >> 1
-          if (H[k][0] <= f) break
-          H[i] = H[k]
-          i = k
-        }
-        H[i] = [f, q]
-      },
-      pop = () => {
-        const o = H[0],
-          l = H.pop()
-        if (H.length) {
-          let i = 0
-          for (;;) {
-            let k = 2 * i + 1
-            if (k >= H.length) break
-            if (k + 1 < H.length && H[k + 1][0] < H[k][0]) k++
-            if (H[k][0] >= l[0]) break
-            H[i] = H[k]
-            i = k
-          }
-          H[i] = l
-        }
-        return o[1]
       }
+    heap = 0
     gs[a] = 0
     from[a] = -1
     seen[a] = run
-    put(a, hu(a))
+    queue(a, hu(a))
     let n = 0,
       ok = false
-    while (H.length && n++ < cap) {
-      const q = pop()
+    while (heap && n++ < cap) {
+      const q = next()
       if (seen[q] === run + 1) continue
       seen[q] = run + 1
       if (q === b) {
@@ -789,7 +869,7 @@ const build = () => {
           gs[o] = g
           from[o] = q
           seen[o] = run
-          put(o, g + hu(o))
+          queue(o, g + hu(o))
         }
       }
     }

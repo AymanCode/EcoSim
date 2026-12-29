@@ -266,7 +266,8 @@ precision highp float;layout(location=0)in vec3 aP;layout(location=2)in vec4 i0;
 precision highp float;void main(){}`,
       )
     },
-    ID = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1])
+    ID = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]),
+    WHOLE = new Float32Array(4)
   // have the city's programs built ahead of the first picture, true when they are
   const ahead = () => {
     make()
@@ -281,7 +282,7 @@ precision highp float;void main(){}`,
       gl.activeTexture(gl.TEXTURE6)
       gl.bindTexture(gl.TEXTURE_2D, I.litT)
     }
-    p.set({ ...V, uM: ID, uCut: [0, 0, 0, 0], uLit: 6, uQ: q || 0 })
+    p.set({ ...V, uM: ID, uCut: WHOLE, uLit: 6, uQ: q || 0 })
     I.blocks.draw()
   }
 
@@ -587,9 +588,11 @@ precision highp float;void main(){}`,
   const inYard = (s, x, y, g = 0) => {
     if (!s.deps?.length) return false
     const { C, S, w, d } = s.dep
-    for (const [a, b, v] of s.deps) {
-      const dx = x - a,
-        dy = y - b
+    for (let i = 0, n = s.deps.length; i < n; i++) {
+      const D = s.deps[i],
+        v = D[2],
+        dx = x - D[0],
+        dy = y - D[1]
       if (Math.abs(dx * C + dy * S) < w * v + g && Math.abs(dy * C - dx * S) < d * v + g) return true
     }
     return false
@@ -813,7 +816,10 @@ precision highp float;void main(){}`,
       len = 6,
       car = 1.55,
       lo = a + 1,
-      hi = b - 1 - 0
+      hi = b - 1 - 0,
+      x_ = GX.norm([1, 0, -0.12]),
+      y_ = [0, 1, 0],
+      z_ = GX.norm([0.12, 0, 1])
     for (const e of [-1, 1]) {
       const span = hi - lo - len * car,
         T_ = span / 4.2 + 5,
@@ -826,9 +832,9 @@ precision highp float;void main(){}`,
           p = railAt(I, x),
           F = {
             o: [p[0], p[1] + 0.02, p[2] + e * 0.075],
-            x: GX.norm([1, 0, -0.12]),
-            y: [0, 1, 0],
-            z: GX.norm([0.12, 0, 1]),
+            x: x_,
+            y: y_,
+            z: z_,
           },
           end = i === 0 || i === len - 1
         B.put(
@@ -955,23 +961,23 @@ precision highp float;void main(){}`,
     viaduct(I, Q)
     harbour(I, Q)
   }
-  // small boats by the dozen, and three great ships far slower than they are
+  // how much further out a lane runs because of one thing in its way
+  const bend = (st, n, a, k, gap, a0, far, w0, w1) => {
+    const d = Math.abs(((((a - a0 + Math.PI) % TAU) + TAU) % TAU) - Math.PI),
+      w = 1 - P_.smooth(w0, w0 + w1, d)
+    return w > 0 ? Math.max(0, far + n * gap - outR(st, a0) * k) * w : 0
+  }
   // Shipping lanes, one outside the other, that bend out round the pier and the care island. Everybody in a lane sails the same way, so nobody meets.
   const lane = (st, n, a, k, gap) => {
-    let r = outR(st, a) * k
-    const D = Math.hypot(...CARE),
-      A = Math.atan2(CARE[1], CARE[0]),
-      C = Math.max(...CR)
-    for (const [a0, far, w0, w1] of [
-      [PIER, outR(st, PIER) + 19.8, 0.13, 0.34],
-      [A, D + C + 5, Math.asin(C / D) + 0.1, 0.5],
-    ]) {
-      const d = Math.abs(((((a - a0 + Math.PI) % TAU) + TAU) % TAU) - Math.PI),
-        w = 1 - P_.smooth(w0, w0 + w1, d)
-      if (w > 0) r += Math.max(0, far + n * gap - outR(st, a0) * k) * w
-    }
+    const off = Math.sqrt(CARE[0] * CARE[0] + CARE[1] * CARE[1]), // where the care island lies, and how wide it is
+      wide = Math.max(CR[0], CR[1])
+    const r =
+      outR(st, a) * k +
+      bend(st, n, a, k, gap, PIER, outR(st, PIER) + 19.8, 0.13, 0.34) +
+      bend(st, n, a, k, gap, Math.atan2(CARE[1], CARE[0]), off + wide + 5, Math.asin(wide / off) + 0.1, 0.5)
     return [Math.cos(a) * r, Math.sin(a) * r]
   }
+  // small boats by the dozen, and three great ships far slower than they are
   // `aside` takes a spot at sea and gives the one a small boat may use, clear of the words on the water
   function sea(I, B, t, aside = (p) => p) {
     const c = I.city || 0,
@@ -991,17 +997,17 @@ precision highp float;void main(){}`,
         k = c ? 1.2 + n * 0.075 : 1.36 + n * 0.14,
         [x, y] = aside(lane(st, n, a, k, gap)),
         [u, v] = aside(lane(st, n, a + dir * 0.02, k, gap)),
-        l = Math.hypot(u - x, v - y) || 1,
+        l = Math.sqrt((u - x) ** 2 + (v - y) ** 2) || 1,
         dx = (u - x) / l,
         dy = (v - y) / l,
-        F = sized({ o: [x * U, 0, y * U], x: [dy, 0, -dx], y: [0, 1, 0], z: [dx, 0, dy] }, z),
-        P = (kd, ...q) => B.put(kd, F, ...q)
-      P('box', 0, -0.05, 0, 0.22, 0.16, 0.62, '#7a5236')
-      P('hip', 0, -0.05, 0.36, 0.21, 0.16, 0.24, '#7a5236')
+        F = sized({ o: [x * U, 0, y * U], x: [dy, 0, -dx], y: [0, 1, 0], z: [dx, 0, dy] }, z)
+      B.put('box', F, 0, -0.05, 0, 0.22, 0.16, 0.62, '#7a5236')
+      B.put('hip', F, 0, -0.05, 0.36, 0.21, 0.16, 0.24, '#7a5236')
       if (i % 3 !== 2) {
-        if (!c) P('cyl', 0, 0.08, 0.02, 0.025, 0.9, 0.025, '#efe6d3')
-        P(
+        if (!c) B.put('cyl', F, 0, 0.08, 0.02, 0.025, 0.9, 0.025, '#efe6d3')
+        B.put(
           'roof',
+          F,
           0,
           c ? 0.12 : 0.2,
           -0.12,
@@ -1012,8 +1018,8 @@ precision highp float;void main(){}`,
           0,
           { rz: 0.16 },
         )
-        P('roof', 0, c ? 0.14 : 0.22, 0.17, 0.02, c ? 0.52 : 0.46, 0.24, '#fff6e2', 0, { rz: 0.16 })
-      } else P('box', 0, 0.1, -0.05, 0.16, 0.14, 0.2, '#f4efe4')
+        B.put('roof', F, 0, c ? 0.14 : 0.22, 0.17, 0.02, c ? 0.52 : 0.46, 0.24, '#fff6e2', 0, { rz: 0.16 })
+      } else B.put('box', F, 0, 0.1, -0.05, 0.16, 0.14, 0.2, '#f4efe4')
     }
     if (grand(I))
       for (let i = 0; i < 3; i++) {

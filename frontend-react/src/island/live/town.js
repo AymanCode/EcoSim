@@ -91,6 +91,7 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
   let last = null // the people figures of the newest reading, not rounded
   let lastDecision = null
   let flowBytes = 0
+  let savings = new Float64Array(0) // everyone's savings of one reading, only while they are being sorted
   let tellsCrew = false // the server says when there is a crew, so a week without one is a real none
 
   // Shops far apart in the server's numbering can get the same name; the later one is told apart by a number.
@@ -240,10 +241,10 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
     town.ai.push({ t, s: t, why: '', ok: !refused, ch, short: '', mine: true })
   }
 
-  function addShops(k, rows) {
-    const now = new Map(rows.map(row => [row.id, row]))
+  // `open` is the same rows by shop id.
+  function addShops(k, rows, open) {
     // The frame lists the richest first; new shops join in the order they were founded.
-    for (const row of [...rows].sort((a, b) => a.id - b.id)) {
+    for (const row of rows.filter(one => !position.has(one.id)).sort((a, b) => a.id - b.id)) {
       if (position.has(row.id)) continue
       if (town.firms.length >= NOT_WORKING) throw new Error('Too many shops for one town')
       position.set(row.id, town.firms.length)
@@ -252,7 +253,7 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
       })
     }
     for (const shop of town.firms) {
-      const row = now.get(shop.id)
+      const row = open.get(shop.id)
       if (!row) {
         for (const key of FIRM_ROWS) shop[key].push(0)
         shop.z += 'x'
@@ -272,7 +273,7 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
   function addPeople(k, people, jobless) {
     const { folk, n, steps } = town
     const { J, E, M, C, W, O, X, R } = folk
-    const savings = new Float64Array(n)
+    if (savings.length < n) savings = new Float64Array(n)
     let here = 0
     let working = 0
     let unable = 0
@@ -344,14 +345,15 @@ export function createLiveTown({ id, name, rule = '', setup, people, form = 'hom
     if (k >= town.steps) throw new Error(`Week ${tick} is past the town's last week, ${town.horizon}`)
     work() // the reading before this one, if its land is still being worked out
     // Nothing is written until the whole reading makes sense.
-    const known = new Set(rows.map(row => row.id))
+    // Only the shops of this week: `position` also has every shop that has closed.
+    const open = new Map(rows.map(row => [row.id, row]))
     for (let i = 0; i < people.count; i += 1) {
       const firm = people.firm[i]
-      if (people.work[i] === 0 && !known.has(firm)) {
+      if (people.work[i] === 0 && !open.has(firm)) {
         throw new Error(`PEOPLE week ${tick}: person ${town.folk.ids[i]} works for shop ${firm}, which is not open`)
       }
     }
-    addShops(k, rows)
+    addShops(k, rows, open)
     keepFlows(k, people.flows)
     const now = addPeople(k, people, jobless)
     const before = last ?? now

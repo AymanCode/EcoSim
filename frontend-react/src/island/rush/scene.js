@@ -55,6 +55,16 @@ export function scene(town, portrait, mini) {
   let base, band, reading, last, camera
   const signs = []
   const moods = []
+  // Used again for every picture, so a day of commuting leaves little to clean up.
+  // `draw` hands out one of the states: read it before the next picture.
+  const states = [],
+    lit = [],
+    atWork = new Map(),
+    lowAtWork = new Map(),
+    groups = [],
+    bearers = [],
+    markX = [],
+    markY = []
   return {
     marked(x, y) {
       const h = pickHealth(signs, x, y) || pickMood(moods, x, y)
@@ -74,10 +84,13 @@ export function scene(town, portrait, mini) {
         reading = read(k, selected?.h, selected?.f)
       }
       const { shops, people } = reading
-      const states = people.map((p) => commute(p, day))
-      const index = people.findIndex((p) => p.h === selected?.h)
+      let index = -1
+      for (let i = 0; i < people.length; i++) {
+        commute(people[i], day, (states[i] ||= {}))
+        if (index < 0 && people[i].h === selected?.h) index = i
+      }
       const me = people[index]
-      const a = states[index]
+      const a = me && states[index]
       const shopHere = shops.find((s) => s.f === selected?.f)
       const aim = me
         ? inside && me.home
@@ -147,14 +160,15 @@ export function scene(town, portrait, mini) {
       const outside = (cx, cy, pad) =>
         cx < x0 - pad || cx > x1 + pad || cy < y0 - pad || cy > y1 + pad
       const night = dark(day)
-      const lit = []
-      people.forEach(({ home, h }, i) => {
+      lit.length = 0
+      for (let i = 0; i < people.length; i++) {
+        const { home, h } = people[i]
         // The window glow extends 17 units from a point 7 below home.
-        if (!home || outside(home.x, home.y, 26)) return
+        if (!home || outside(home.x, home.y, 26)) continue
         house(c, home, snow)
         if (states[i].at === 'home' && night > 0) lit.push(people[i])
         hit('house', { h }, home.x, home.y, 12)
-      })
+      }
       hit('hall', { hall: 1 }, map.hall.x, map.hall.y, 27)
       for (const { lot, a, f } of shops) {
         // Shop glows still use the full list in lights().
@@ -176,9 +190,7 @@ export function scene(town, portrait, mini) {
         traveller(c, a, p.h, k, z, p.health)
         hit('person', { h: p.h }, a.x, a.y - (a.mode === 2 ? 0 : z * 0.38), 9)
       }
-      people.forEach((p, i) => {
-        if (p !== me) drawPerson(p, i)
-      })
+      for (let i = 0; i < people.length; i++) if (i !== index) drawPerson(people[i], i)
       lights(c, map, day, lit, shops, margin)
       if (me) drawPerson(me, index)
       if (aim) {
@@ -187,9 +199,10 @@ export function scene(town, portrait, mini) {
       }
       // Keep the same symbol above a doorstep, pedestrian, bicycle or car,
       // even under the night tint. Co-workers share a mark per health state.
-      const atWork = new Map()
-      const lowAtWork = new Map()
-      const health = []
+      atWork.clear()
+      lowAtWork.clear()
+      let sites = 0,
+        others = 0
       function mark(p, px, py, mood = false) {
         if (mood) lowMoodMark(c, px, py, radius)
         else healthMark(c, p.health, px, py, radius)
@@ -199,24 +212,31 @@ export function scene(town, portrait, mini) {
           (mood ? moods : signs).push({ x: sx, y: sy, h: p.h, state: p.health, radius: radius * scale })
       }
       const radius = (mini ? clamp(scale * 7, 1.65, 3) : clamp(scale * 7, 4, 7)) / scale
-      people.forEach((p, i) => {
-        const a = states[i]
+      for (let i = 0; i < people.length; i++) {
+        const p = people[i],
+          a = states[i]
         if (a.at === 'work') {
-          const group = atWork.get(p.lot) || new Map()
+          let group = atWork.get(p.lot)
+          if (!group) {
+            group = groups[sites++] ||= new Map()
+            group.clear()
+            atWork.set(p.lot, group)
+          }
           if (!group.has(p.health) || p === me) group.set(p.health, p)
           if (p.h.m[k] < 40 && (!lowAtWork.has(p.lot) || p === me)) lowAtWork.set(p.lot, p)
-          atWork.set(p.lot, group)
-          return
+          continue
         }
         const { x, y } = target(p, a)
-        if (outside(x, y, z + radius * 2)) return
+        if (outside(x, y, z + radius * 2)) continue
         const lift = a.at === 'home' ? 3 : (a.mode === 2 ? z * 0.5 : z) + radius
         if (p.h.m[k] < 40) mark(p, x + radius * 2.5, y - lift, true)
-        health.push([p, x, y - lift])
-      })
+        bearers[others] = p
+        markX[others] = x
+        markY[others++] = y - lift
+      }
       // Paint in hit order. A nearby chevron must never obscure a health mark.
       for (const [lot, p] of lowAtWork) mark(p, lot.cx, lot.cy - 8 - radius * 2.5, true)
-      for (const [p, x, y] of health) mark(p, x, y)
+      for (let i = 0; i < others; i++) mark(bearers[i], markX[i], markY[i])
       for (const [lot, states] of atWork) {
         let x = lot.cx - (states.size - 1) * radius * 1.25
         for (const p of states.values()) {

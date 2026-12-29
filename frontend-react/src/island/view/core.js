@@ -19,7 +19,8 @@ export const el = (tag, cls, html) => {
   return e
 }
 export const clamp = (v, a, b) => (v < a ? a : v > b ? b : v),
-  lerp = (a, b, u) => a + (b - a) * u
+  lerp = (a, b, u) => a + (b - a) * u,
+  snowOf = (m) => Math.pow(clamp(1.02 - m, 0, 1), 1.9)
 export const ease = (u) => (u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2),
   easeOut = (u) => 1 - Math.pow(1 - u, 4)
 // Names and words that come from a player, a model or the server are put on the page as text, never as markup.
@@ -422,7 +423,7 @@ export function timebar(host) {
     }
   document.fonts?.ready.then(() => {
     wides.clear()
-    wt = -1
+    resetLayout()
   })
   btn.onclick = () => clock.toggle()
   lv.onclick = () => clock.follow()
@@ -455,8 +456,17 @@ export function timebar(host) {
   })
   let was = null,
     wt = -1,
-    wl = -1
-  watchSize(trk, () => (wt = -1))
+    wl = -1,
+    trkW = -1,
+    pillHalf = -1,
+    yearsW = null
+  const resetLayout = () => {
+    wt = -1
+    trkW = -1
+    pillHalf = -1
+    yearsW = null
+  }
+  watchSize(trk, resetLayout)
   return {
     draw() {
       const now = performance.now(),
@@ -466,7 +476,7 @@ export function timebar(host) {
         years.forEach((n) => n.remove())
         $('.fill', host).insertAdjacentHTML('afterend', years_())
         years = $$('.trk span', host)
-        wt = -1
+        resetLayout()
       }
       if (clock.last !== long) {
         const d = clock.last - long
@@ -503,23 +513,26 @@ export function timebar(host) {
           const q = yearWeek(clock.t)
           const date = `Year ${q.y}, week ${q.w}`
           const s = date + (setting ? ' · setting up' : '')
-          if (pill.textContent !== s) pill.textContent = s
+          if (pill.textContent !== s) {
+            pill.textContent = s
+            pillHalf = -1
+          }
           trk.setAttribute('aria-valuenow', Math.floor(clock.t) + 1)
           const decision = visible.find((d) => d.t === Math.floor(clock.t))
           trk.setAttribute('aria-valuetext', date + (setting ? ', setting up' : '') + (decision ? ', town hall decision' + (decision.kept ? ', no rule changed' : '') : ''))
         }
-        // Read all the label widths before moving anything. Reading after
-        // changing the track forced another layout on every animation frame.
+        // Cache track and year-label widths between resizes and re-measure the
+        // pill only when its text changes, avoiding layout reads on every frame.
         const p = pc(clock.t),
-          w = trk.clientWidth,
-          h = pill.offsetWidth / 2,
+          w = trkW > 0 ? trkW : (trkW = trk.clientWidth),
+          h = pillHalf >= 0 ? pillHalf : (pillHalf = pill.offsetWidth / 2),
           x = clamp((p / 100) * w, h, Math.max(h, w - h)),
           // What the first weeks are is said while one of them, or the first a recording has, is on screen.
           note = weeks && (setting || (weeks.gone && clock.t < from + 1)) ? fits(weeks.say, w - x - h - 8) : null,
           beside = x + h + 5,
           yw = (52 / (long + 1)) * w,
           every = Math.ceil(years.length / 5),
-          wide = years.map((n) => n.offsetWidth),
+          wide = yearsW && yearsW.length === years.length ? yearsW : (yearsW = years.map((n) => n.offsetWidth)),
           hidden = (i) => {
             const a = i * yw,
               b = a + wide[i]

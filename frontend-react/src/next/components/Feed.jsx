@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import { COPY } from '../catalog.js'
 import { eventIndexAt, tickIndexAt } from '../data/derive.js'
 import { firmDisplayName } from '../names.js'
@@ -41,7 +42,7 @@ function linesFor(arm, tick, limit) {
 // town cannot crowd the others out. The list keeps room for `limit` rows, each
 // one line of when and two of what (the full sentence in its title), so the
 // page does not move as weeks add or drop lines (spec section 6).
-export default function Feed({ arms, tick, limit = 8 }) {
+export default memo(function Feed({ arms, tick, limit = 8 }) {
   const rows = arms
     .flatMap((arm, order) => linesFor(arm, tick, limit).map((line, rank) => ({ arm, line, order, rank })))
     .sort((a, b) => (b.line.tick - a.line.tick) || (a.rank - b.rank) || (a.order - b.order))
@@ -79,4 +80,4 @@ export default function Feed({ arms, tick, limit = 8 }) {
       </div>
     </section>
   )
-}
+})

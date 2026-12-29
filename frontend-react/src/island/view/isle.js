@@ -95,7 +95,7 @@ import { Planet } from './planet.js'
 import { Record } from './record.js'
 import { Solid } from './solid.js'
 import { createSigns } from './signs.js'
-import { on, onClose, watchSize } from './lease.js'
+import { later, on, onClose, watchSize } from './lease.js'
 import { player } from './player.js'
 
 export let Isle = null
@@ -316,12 +316,38 @@ export function bootIsle(onReady) {
       want = old ? Land.WAS : t,
       was = I.lt,
       first = I.fr++ < 1
-    I.lt =
-      first || RM
-        ? want
-        : Math.abs(want - was) < 0.02
+    // During smooth playback of recorded towns in Places (!full) or large
+    // crowds (>2500), pace border/works/fence/plan/shadow rebuilds to ~16 Hz
+    // while walkers, boats, clouds and camera keep running at full 60 fps.
+    // Paused, scrubbed, reduced-motion, interactive hover/select, and live
+    // growing towns still update immediately.
+    const smoothPlay =
+      !first &&
+      !RM &&
+      !old &&
+      clock.on &&
+      !sel &&
+      !touched &&
+      T(I.id).recorded &&
+      (!full || I.n > 2500) &&
+      Math.abs(want - was) < 0.5 &&
+      Math.abs(want - I.goal) <= 0.5
+    const paceLand = smoothPlay && now - (I.ltAt ?? -1) < 0.06
+    let workDt = dt
+    if (paceLand) {
+      I.lt = was
+      I.ltDt = (I.ltDt || 0) + dt
+    } else {
+      workDt = smoothPlay ? dt + (I.ltDt || 0) : dt
+      I.ltDt = 0
+      I.lt =
+        first || RM
           ? want
-          : near(was, want, dt, clock.on && Math.abs(want - was) < 3 ? 9 : 5)
+          : Math.abs(want - was) < 0.02
+            ? want
+            : near(was, want, workDt, clock.on && Math.abs(want - was) < 3 ? 9 : 5)
+      I.ltAt = now
+    }
     // A jump along the timeline is a jump. While the weeks just run on, no fence may skip ahead.
     if (first || old || Math.abs(want - I.goal) > 0.5) I.leap = true
     else if (Math.abs(want - was) < 0.5) I.leap = false
@@ -337,7 +363,7 @@ export function bootIsle(onReady) {
         s.bays.clear()
         s.target = 0
       }
-    const busy = Land.works(I, dt, first || RM) || first
+    const busy = paceLand ? false : Land.works(I, workDt, first || RM) || first
     if (moved || busy) City.yards(I)
     const lens = full ? lensNow() : '',
       me = full ? here(I) : null,
@@ -915,8 +941,37 @@ export function bootIsle(onReady) {
       P(F, 'box', 0, 1.35, 0, 1.4, 0.12, 0.3, '#8b5a3c')
     }
   }
+  // Who the van may be carrying. Only somebody too ill to work ever sends for it, and it stays until it has faded, so
+  // looking through the sick finds every van without looking at ten thousand people. Kept up in every picture.
+  function ward(I) {
+    const S = I.folk,
+      J = I.now.J,
+      N = J.length,
+      asks = (p) => p.want === 2 || p.ride === 2 || p.vs > 0
+    let W = I.ward
+    const add_ = (i) => {
+      if (W.on[i]) return
+      W.on[i] = 1
+      W.L.push(i)
+    }
+    if (W?.S !== S) {
+      W = I.ward = { S, on: new Uint8Array(S.length), L: [] }
+      for (const p of S) if (asks(p)) add_(p.i)
+    }
+    for (let n = 0; n < N; n++)
+      if (J[n] === UNABLE || J[n] === GONE) for (let i = n; i < S.length; i += N) add_(i)
+    let m = 0
+    for (const i of W.L) {
+      const j = J[i % N]
+      if (j === UNABLE || j === GONE || asks(S[i])) W.L[m++] = i
+      else W.on[i] = 0
+    }
+    W.L.length = m
+    return W.L
+  }
   function moving(I, cam, k, full) {
-    const B = I.live.clear(),
+    const sick = ward(I),
+      B = I.live.clear(),
       t = RM ? 3 : now,
       st = I.st,
       z = landK(I),
@@ -1007,24 +1062,24 @@ export function bootIsle(onReady) {
       }
     }
     // the small white van that carries people who fall ill
-    for (const p of I.folk)
-      if (p.vs > 0.05) {
-        const F = Land.sized(at3([p.x * U, p.z, p.y * U], p.yaw), (I.p / 0.43) * 0.95 * p.vs),
-          kp = { keep: lensNow() === 'health' ? 1 : 0 }
-        P(F, 'box', 0, 0.07, -0.08, 0.34, 0.34, 0.56, '#fbf8f0', 0, kp)
-        P(F, 'box', 0, 0.07, 0.28, 0.32, 0.2, 0.2, '#fbf8f0', 0, kp)
-        P(F, 'box', 0, 0.25, 0.24, 0.29, 0.13, 0.1, '#33424d', 0, kp)
-        P(F, 'box', 0, 0.2, -0.08, 0.35, 0.06, 0.57, SICK, 0, kp)
-        P(F, 'box', 0, 0.41, -0.05, 0.16, 0.012, 0.05, '#e2607f', 0, kp)
-        P(F, 'box', 0, 0.41, -0.05, 0.05, 0.013, 0.16, '#e2607f', 0, kp)
-        for (const [a, c] of [
-          [-0.15, 0.22],
-          [0.15, 0.22],
-          [-0.15, -0.24],
-          [0.15, -0.24],
-        ])
-          P(F, 'box', a, 0, c, 0.05, 0.13, 0.13, '#1f1c22', 0, kp)
-      }
+    for (const i of sick.filter((i) => I.folk[i].vs > 0.05).sort((a, b) => a - b)) {
+      const p = I.folk[i]
+      const F = Land.sized(at3([p.x * U, p.z, p.y * U], p.yaw), (I.p / 0.43) * 0.95 * p.vs),
+        kp = { keep: lensNow() === 'health' ? 1 : 0 }
+      P(F, 'box', 0, 0.07, -0.08, 0.34, 0.34, 0.56, '#fbf8f0', 0, kp)
+      P(F, 'box', 0, 0.07, 0.28, 0.32, 0.2, 0.2, '#fbf8f0', 0, kp)
+      P(F, 'box', 0, 0.25, 0.24, 0.29, 0.13, 0.1, '#33424d', 0, kp)
+      P(F, 'box', 0, 0.2, -0.08, 0.35, 0.06, 0.57, SICK, 0, kp)
+      P(F, 'box', 0, 0.41, -0.05, 0.16, 0.012, 0.05, '#e2607f', 0, kp)
+      P(F, 'box', 0, 0.41, -0.05, 0.05, 0.013, 0.16, '#e2607f', 0, kp)
+      for (const [a, c] of [
+        [-0.15, 0.22],
+        [0.15, 0.22],
+        [-0.15, -0.24],
+        [0.15, -0.24],
+      ])
+        P(F, 'box', a, 0, c, 0.05, 0.13, 0.13, '#1f1c22', 0, kp)
+    }
     if (split() && I.id !== 'L_fixed')
       I.deeds > 0.02 &&
         decisionsOf(I.id)
@@ -1099,13 +1154,31 @@ export function bootIsle(onReady) {
   }
   // a bed for everyone lying in the care garden, there from the moment they arrive
   function cots(I, lens) {
+    const tk = T(I.id).k
+    if (I.unableF !== I.folk || I.unableK !== I.kk || I.unableN !== I.n || I.unableTK !== tk) {
+      const J = I.now.J,
+        list = []
+      for (let i = 0, len = I.folk.length; i < len; i++) {
+        const p = I.folk[i]
+        if (J[p.n] === UNABLE) list.push(p)
+      }
+      I.unable = list
+      I.unableF = I.folk
+      I.unableK = I.kk
+      I.unableN = I.n
+      I.unableTK = tk
+    }
+    const list = I.unable,
+      J = I.now.J
     let n = 0,
       s = 0
-    for (const p of I.folk)
-      if (p.st === 'lie' && I.now.J[p.n] === UNABLE && p.size > 0.02) {
+    for (let i = 0, len = list.length; i < len; i++) {
+      const p = list[i]
+      if (p.st === 'lie' && J[p.n] === UNABLE && p.size > 0.02) {
         n++
         s += p.i * 7 + (p.size < 1 ? now : 0)
       }
+    }
     const key = n + '|' + s + lens
     if (key === I.ckey) return
     I.ckey = key
@@ -1114,8 +1187,9 @@ export function bootIsle(onReady) {
       k = { keep: lens === 'health' ? 1 : 0 },
       quilt = { ...k, e: k.keep ? 1.85 : 0 },
       z = I.p
-    for (const p of I.folk)
-      if (p.st === 'lie' && I.now.J[p.n] === UNABLE && p.size > 0.02) {
+    for (let i = 0, len = list.length; i < len; i++) {
+      const p = list[i]
+      if (p.st === 'lie' && J[p.n] === UNABLE && p.size > 0.02) {
         const F = at3([p.x * U, Math.max(0, lands[I.st].height(p.x, p.y)), p.y * U]),
           u = p.size,
           w = z * I.bedK * u
@@ -1126,6 +1200,7 @@ export function bootIsle(onReady) {
         B.put('ball', F, 0, 0.3 * z * u, 0.12 * w, 0.4 * w, 0.17 * z * u, 0.62 * w, SICK, 0, quilt)
         B.put('box', F, 0, 0.3 * z * u, -0.14 * w, 0.5 * w, 0.06 * z * u, 0.1 * w, '#fff3f6', 0, k)
       }
+    }
     B.send()
   }
 
@@ -1762,6 +1837,13 @@ export function bootIsle(onReady) {
     Object.assign(c, { clip: z.clip, hero: z.hero, far: z.far, full: z.full })
   }
   const HAZE = rgb('#588c9c')
+  // the light of one mood. The haze over a city is hung onto it afresh for each picture.
+  const lightOf = (I) => {
+    if (I.sunny?.m !== I.mood) I.sunny = { m: I.mood, L: light(I.mood) }
+    const L = I.sunny.L
+    L.fogC = L.fog = undefined
+    return L
+  }
   const light = (m) => {
     const w = smooth(0.35, 0.95, m),
       c = 1 - smooth(0.08, 0.5, m),
@@ -1871,7 +1953,23 @@ export function bootIsle(onReady) {
           ? (p) => Number(p.key?.[0] === 'S')
           : (p) => Number(Math.abs(p.h.m[k] - 50) > 10),
       star = me?.h ? idx(me.h) : -1
-    Crowd.show(I, see, k, { keep, hide: star, lim, hush: 1 - I.hush, cut: I.cutS, u: I.cutU })
+    // what `see` looks at goes along too, so a crowd of thousands can be sifted without calling it for each one
+    Crowd.show(I, see, k, {
+      keep,
+      hide: star,
+      lim,
+      hush: 1 - I.hush,
+      cut: I.cutS,
+      u: I.cutU,
+      vp: V,
+      cl,
+      mx,
+      gw: G.w,
+      gh: G.h,
+      ph,
+      H0,
+      rr0,
+    })
     I.crowd.send()
     let P1 = null
     for (const p of I.group || []) p.grp = false
@@ -1941,7 +2039,7 @@ export function bootIsle(onReady) {
         { uv: UVS[0], e: 1, keep: 1, a: 0.8 },
       )
     M.send()
-    const Lg = light(I.mood)
+    const Lg = lightOf(I)
     if (I.city && !c.hero) {
       Lg.fogC = mixv(HAZE, [0.62, 0.7, 0.78], P_.snowOf(I.mood))
       Lg.fog = [c.d * 1.08, c.d * 1.08 + 34, 0.55 * I.city * smooth(3, 1.6, rel()) * smooth(0.65, 1, rel()), 0]
@@ -2014,11 +2112,25 @@ export function bootIsle(onReady) {
   }
 
   // ---- flat on top: falling snow, the names that matter now, the seam between a leader and fixed rules
+  // The same few signs stand there picture after picture, so what they measured is kept until the letters change.
+  const sizes = new Map(),
+    forget = () => sizes.clear()
+  if (document.fonts) {
+    on(document.fonts, 'loadingdone', forget)
+    document.fonts.ready.then(forget)
+  }
   const plateSize = (c, txt, sub) => {
-    c.font = '600 16px "Figtree Variable"'
-    const w1 = c.measureText(txt).width
-    c.font = '500 15px "Figtree Variable"'
-    return [w1, w1 + (sub ? c.measureText(sub).width + 7 : 0) + 20]
+    const key = txt + '\n' + (sub || '')
+    let v = sizes.get(key)
+    if (!v) {
+      c.font = '600 16px "Figtree Variable"'
+      const w1 = c.measureText(txt).width
+      c.font = '500 15px "Figtree Variable"'
+      v = [w1, w1 + (sub ? c.measureText(sub).width + 7 : 0) + 20]
+      if (sizes.size > 256) sizes.clear()
+      sizes.set(key, v)
+    }
+    return v
   }
   // the middle of a sign once it is kept on the screen
   const plateX = (x, w) => clamp(x, w / 2 + 6, G.w - w / 2 - 6)
@@ -2056,6 +2168,7 @@ export function bootIsle(onReady) {
     const [x, up, y] = Land.crown(I, s)
     return [x * U, Land.height(I, s.bx, s.by) + (s.lift || 0) + (s.shut > 0.5 ? 1.5 * (s.m || I.hs) : up), y * U]
   }
+  let bankO = null // how clear the words on the shore are now, null when they have just been written
   function over(c, s, L) {
     const v = route.v,
       t = clock.t,
@@ -2320,9 +2433,12 @@ export function bootIsle(onReady) {
         ? clamp(1.6 - 1.2 * Math.hypot(view_.pan[0] - rest().pan[0], view_.pan[1] - rest().pan[1]), 0, 1)
         : 1) *
       (1 - clamp(oldA * 3, 0, 1))
-    for (const n of labels.querySelectorAll('.bank')) {
-      n.style.opacity = o
-      n.style.pointerEvents = o < 0.4 ? 'none' : ''
+    if (o !== bankO) {
+      bankO = o
+      for (const n of labels.querySelectorAll('.bank')) {
+        n.style.opacity = o
+        n.style.pointerEvents = o < 0.4 ? 'none' : ''
+      }
     }
   }
   // the two places on the shore that hold people, named from the sea beside them
@@ -2798,9 +2914,13 @@ export function bootIsle(onReady) {
       if (opening) {
         opening = false
         onReady?.()
+        // the finer figures, one at a time, so the first look up close does not have to wait for them
+        const finer = () => People.warm() || later(finer, 150)
+        later(finer, 1200)
       }
     },
     labels(s) {
+      bankO = null
       wet = names = []
       const was_ = view_
       if (cityNow() && !sel) view_ = rest()

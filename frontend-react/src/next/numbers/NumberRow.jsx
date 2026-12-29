@@ -26,7 +26,7 @@ function rowIsVisible(node) {
 
 // The sparkline is a preview only; opening the row replaces it with the full
 // visual. Missing observations break the line instead of becoming zeroes.
-function Sparkline({ arms, series, tick }) {
+const Sparkline = memo(function Sparkline({ arms, series, tick }) {
   const known = series.flatMap(points => points.filter(point => isNumber(point.value)).map(point => point.value))
   const low = known.length ? Math.min(...known) : 0
   const high = known.length ? Math.max(...known) : 1
@@ -59,28 +59,34 @@ function Sparkline({ arms, series, tick }) {
       })}
     </svg>
   )
-}
+})
 
-function SparklineTable({ arms, row, series, name }) {
+const SparklineTable = memo(function SparklineTable({ arms, row, series, name }) {
   const key = keyOf(row)
-  const byTown = series.map(points => new Map(points.map(point => [point.tick, point.value])))
-  const weeks = [...new Set(series.flatMap(points => points.map(point => point.tick)))].sort((a, b) => a - b)
+  const first = series[0] ?? []
+  const aligned = first.every((point, i) => i === 0 || point.tick > first[i - 1].tick)
+    && series.every(points => points === first || (points.length === first.length && points.every((point, i) => point.tick === first[i].tick)))
+  const byTown = aligned ? null : series.map(points => new Map(points.map(point => [point.tick, point.value])))
+  const weeks = aligned ? first.map(point => point.tick) : [...new Set(byTown.flatMap(points => [...points.keys()]))].sort((a, b) => a - b)
   if (!weeks.length) return null
   return (
     <div className="nx-sr">
       <table>
         <caption>{COPY.numbers.chart.table(name)}</caption>
         <thead><tr><th scope="col">{COPY.numbers.chart.week}</th>{arms.map(arm => <th scope="col" key={arm.label}>{arm.label}</th>)}</tr></thead>
-        <tbody>{weeks.map(week => (
+        <tbody>{weeks.map((week, index) => (
           <tr key={week}>
             <th scope="row">{weekLabel(week)}</th>
-            {arms.map((arm, i) => <td key={arm.label}>{isNumber(byTown[i].get(week)) ? formatMetric(key, byTown[i].get(week)) : COPY.numbers.notRecorded}</td>)}
+            {arms.map((arm, i) => {
+              const value = aligned ? series[i][index].value : byTown[i].get(week)
+              return <td key={arm.label}>{isNumber(value) ? formatMetric(key, value) : COPY.numbers.notRecorded}</td>
+            })}
           </tr>
         ))}</tbody>
       </table>
     </div>
   )
-}
+})
 
 function DifferenceCell({ id, row, readings, tick }) {
   if (readings.length < 2) return null
@@ -106,23 +112,24 @@ function DifferenceCell({ id, row, readings, tick }) {
  * renderVisual; this component does not know which chart a row opens.
  * `id` identifies the whole row; its focusable header is `${id}-button`.
  */
-export default function NumberRow({ id, row, arms, tick, open = false, onToggle, children, renderVisual }) {
+export default function NumberRow({ id, row, arms, tick, open = false, onToggle, children, renderVisual, visible }) {
   const uid = useId().replace(/:/g, '')
   const rowRef = useRef(null)
   const key = keyOf(row)
   const rowId = id ?? `nx-number-${uid}-${key}`
   const inputs = useMemo(() => ({ rowId, row, arms, tick, open, onToggle, children, renderVisual }), [rowId, row, arms, tick, open, onToggle, children, renderVisual])
-  const [frame, setFrame] = useState(() => ({ active: false, inputs }))
+  const [frame, setFrame] = useState(() => ({ active: Boolean(visible), inputs }))
   // eslint-disable-next-line react-hooks/exhaustive-deps -- ancestor phases can change on any commit without changing this row's props
   useLayoutEffect(() => {
     // Fold phases belong to the sheet's ancestor. Check after its attributes
     // commit, before paint. Stage inputs until then, so even a tick arriving
     // with the final fold phase cannot build a now-hidden history.
-    const visible = rowIsVisible(rowRef.current)
-    if (visible !== frame.active || (visible && frame.inputs !== inputs)) setFrame({ active: visible, inputs })
+    if (visible !== undefined) return
+    const active = rowIsVisible(rowRef.current)
+    if (active !== frame.active || (active && frame.inputs !== inputs)) setFrame({ active, inputs })
   })
   return <div ref={rowRef} id={rowId} className={`nx-number-row${open ? ' is-open' : ''}${arms.length === 1 ? ' is-one-town' : ''}`} data-metric={key} style={{ '--nx-towns': arms.length }}>
-    <NumberRowContents {...frame.inputs} active={frame.active} />
+    <NumberRowContents {...(visible === undefined ? frame.inputs : inputs)} active={visible ?? frame.active} />
   </div>
 }
 
@@ -155,7 +162,9 @@ const NumberRowContents = memo(function NumberRowContents({ rowId, row, arms, ti
       : null
     return { ...reading, sameAs, displayed: sameAs ? COPY.numbers.sameAsTown(sameAs.label) : reading.formatted }
   })
-  const series = active && !open ? arms.map(arm => rowHistory(arm, row, tick).filter(point => point.tick > WARMUP_TICKS)) : null
+  const series = useMemo(() => active && !open
+    ? arms.map(arm => rowHistory(arm, row, tick).filter(point => point.tick > WARMUP_TICKS))
+    : null, [active, open, arms, row, tick])
   const counted = COUNTED_EVERY_5.includes(key)
   const countWeeks = [...new Set(readings.map(reading => reading.asOfTick).filter(isNumber))]
   const describedBy = [

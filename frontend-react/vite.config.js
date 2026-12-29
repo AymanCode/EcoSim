@@ -6,16 +6,10 @@ import { configDefaults } from 'vitest/config'
 export default defineConfig({
   plugins: [react()],
   build: {
-    rollupOptions: {
-      output: {
-        // Function form rather than the object shorthand: Vite 8 builds on
-        // rolldown, which only accepts a function here.
-        manualChunks(id) {
-          if (id.includes('node_modules/recharts')) return 'charts'
-          if (id.includes('node_modules/lucide-react')) return 'icons'
-        },
-      },
-    },
+    // Classic (?view=classic) is lazy-loaded and bundles Recharts (~500 kB);
+    // avoiding a manual recharts chunk prevents Rolldown from hoisting React
+    // into a charts chunk preloaded by Island and Next entry views.
+    chunkSizeWarningLimit: 550,
   },
   test: {
     environment: 'jsdom',

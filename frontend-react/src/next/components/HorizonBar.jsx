@@ -73,14 +73,21 @@ export default function HorizonBar({
     const label = marks?.firstElementChild
     if (!label || width <= THUMB) return
     // Measure skipped years too, so resizing cannot change the label width.
-    const probe = label.cloneNode(false)
-    marks.appendChild(probe)
-    let labelWidth = 0
+    // Append all probes before reading widths so Chromium runs one layout pass.
+    const fragment = document.createDocumentFragment()
+    const probes = new Array(yearCount)
     for (let n = 1; n <= yearCount; n += 1) {
+      const probe = label.cloneNode(false)
       probe.textContent = COPY.horizon.year(n)
-      labelWidth = Math.max(labelWidth, probe.getBoundingClientRect().width)
+      probes[n - 1] = probe
+      fragment.appendChild(probe)
     }
-    probe.remove()
+    marks.appendChild(fragment)
+    let labelWidth = 0
+    for (let i = 0; i < probes.length; i += 1) {
+      labelWidth = Math.max(labelWidth, probes[i].getBoundingClientRect().width)
+    }
+    for (let i = 0; i < probes.length; i += 1) probes[i].remove()
     const spacing = (width - THUMB) * WEEKS_PER_YEAR / Math.max(1, length - 1)
     setYearStep(Math.max(1, Math.ceil(labelWidth / spacing)))
   }, [length, marksRef, width, yearCount])

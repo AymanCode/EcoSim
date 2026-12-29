@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import { COPY, FIRM_STATES, formatMoneyShort, sectorName } from '../catalog.js'
 import { snapshotAt } from '../data/derive.js'
 import { firmDisplayName } from '../names.js'
@@ -11,7 +11,7 @@ import '../next.css'
 // every firm in a box a few rows taller that scrolls inside itself (and takes
 // keyboard focus to scroll), so the page holds still with it open too; its
 // button stays until the viewer closes it.
-export default function BusinessList({ arm, tick, max = 7 }) {
+export default memo(function BusinessList({ arm, tick, max = 7 }) {
   const [expanded, setExpanded] = useState(false)
   const snapshot = snapshotAt(arm, tick)
   const open = [...(snapshot?.firms ?? [])].sort((a, b) => b.cash - a.cash)
@@ -66,7 +66,7 @@ export default function BusinessList({ arm, tick, max = 7 }) {
       </div>
     </div>
   )
-}
+})
 
 // One firm on one row: its name and trade cut short with the full wording in
 // their titles.

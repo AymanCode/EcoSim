@@ -48,7 +48,7 @@ import { Person } from '../live/person.js'
 import { Graph } from './graph.js'
 import { Hall } from './hall.js'
 import { LEADERS, PLACES, need } from './recorded.js'
-import { frame, lease, on, onClose } from './lease.js'
+import { frame, lease, on, onClose, watchSize } from './lease.js'
 import { player } from './player.js'
 import { HEALTH_COLORS } from './health.js'
 export { HEALTH_COLORS, HEALTH_LABELS } from './health.js'
@@ -121,13 +121,32 @@ export let G = null,
   tb = null,
   now = 0
 const isOn = () => sheet.classList.contains('on')
+let headerEl = null,
+  stageDirty = true,
+  headerH = 0,
+  dockTop = 0,
+  sheetH = 0
+const dirtyStage = () => {
+  stageDirty = true
+}
 // The part of the screen the picture may use right now.
-export const stage = () => app.stage?.() ?? ({
-  x0: 0,
-  y0: $('header').offsetHeight * (app.under ? 0 : 1),
-  x1: isOn() && wide ? G.w - 420 : G.w,
-  y1: isOn() && !wide ? G.h - sheet.offsetHeight : dock.offsetTop,
-})
+export const stage = () => {
+  const custom = app.stage?.()
+  if (custom) return custom
+  if (stageDirty) {
+    headerH = headerEl ? headerEl.offsetHeight : 0
+    dockTop = dock.offsetTop
+    sheetH = sheet.offsetHeight
+    stageDirty = false
+  }
+  const on_ = isOn()
+  return {
+    x0: 0,
+    y0: headerH * (app.under ? 0 : 1),
+    x1: on_ && wide ? G.w - 420 : G.w,
+    y1: on_ && !wide ? G.h - sheetH : dockTop,
+  }
+}
 export const show = (html, kind = '') => {
   if (html != null) {
     sheet.innerHTML = html
@@ -135,6 +154,7 @@ export const show = (html, kind = '') => {
   }
   sheet.classList.add('on')
   dock.classList.toggle('side', wide)
+  dirtyStage()
   const x = $('.shead .x', sheet),
     b = $('.shead .b', sheet)
   if (x) x.onclick = shut
@@ -154,10 +174,12 @@ export function shut() {
     if (was) return Lead.draw()
     sheet.classList.remove('on')
     dock.classList.remove('side')
+    dirtyStage()
     return go('leaders')
   }
   sheet.classList.remove('on')
   dock.classList.remove('side')
+  dirtyStage()
   if (trigger) frame(() => {
     if (isOn()) return
     drawLoss()
@@ -277,7 +299,9 @@ export function drawLoss() {
     s = found ? lossWords(found) : '',
     held = !sel && document.activeElement === loss
   if (s && loss.said !== s) loss.innerHTML = loss.said = s
+  const wasHidden = loss.hidden
   loss.hidden = !found
+  if (wasHidden !== loss.hidden) dirtyStage()
   // An open card is left through its own buttons first, as with Town trends.
   loss.disabled = !!sel
   if (held && !found) beside().focus({ preventScroll: true })
@@ -596,6 +620,7 @@ const Lead = {
 export function drawAsk() {
   const Q = app.asks?.[route.v === 'leaders' && route.a ? 'leader' : route.v]
   ask.hidden = !Q
+  dirtyStage()
   if (!Q) return
   if (!Q.some((z) => z[0] === q)) q = Q[0][0]
   ask.innerHTML =
@@ -721,6 +746,7 @@ function view() {
   app.view?.()
   guide.view()
   app.corner && ($('#corner').innerHTML = app.corner(clock.t) || '')
+  dirtyStage()
   relabel()
   mark()
 }
@@ -872,6 +898,7 @@ export function start(ready, a) {
   on(window, 'resize', () => {
     G = fit(cv)
     wide = innerWidth >= 900
+    dirtyStage()
     if (!seen_) return
     if (!app.resize) return view()
     // A map can reflow in place. Keep the current week, card and Back path.
@@ -927,8 +954,12 @@ function run() {
 }
 // What the checks may look at and press.
 export const eco = {
-  clock,
-  go,
+  get clock() {
+    return clock
+  },
+  get go() {
+    return go
+  },
   stage,
   get hits() {
     return app.hits ? app.hits() : hits
@@ -963,6 +994,11 @@ export function bootKit(exploration = {}) {
   say = $('#say p')
   ask = $('#ask')
   loss = $('[data-loss]')
+  headerEl = $('header')
+  dirtyStage()
+  watchSize(headerEl, dirtyStage)
+  watchSize(dock, dirtyStage)
+  watchSize(sheet, dirtyStage)
   loss.onclick = openLoss
   guide = explore(exploration)
   G = fit(cv)

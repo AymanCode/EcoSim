@@ -60,7 +60,7 @@ import {
   words,
 } from './kit.js'
 import { Hall } from './hall.js'
-import { Isle } from './isle.js'
+import { three } from './three.js'
 
 export let Cards = null
 export const bootCards = () => (Cards = build())
@@ -803,7 +803,7 @@ const build = () => {
   function home() {
     const { home: i, id } = sel,
       all = () => {
-        const I = Isle.isl[id]
+        const I = three.Isle?.isl?.[id]
         return (I?.folk || [])
           .filter(
             (p) =>

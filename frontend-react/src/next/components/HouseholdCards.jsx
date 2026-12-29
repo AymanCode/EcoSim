@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import { COPY, HOUSEHOLD_STATES, formatMoney } from '../catalog.js'
 import { householdState, latestEventFor, snapshotAt } from '../data/derive.js'
 import { firmDisplayName, householdName } from '../names.js'
@@ -88,7 +88,7 @@ function EmptySlot() {
 // the week shown may be older than the server's sample. "Show other families"
 // asks for a new sample, which shows from the next live week, so it is on
 // only while `canReshuffle` (the town runs and the viewer is on the live week).
-export default function HouseholdCards({ arm, tick, onTrack, canReshuffle = true }) {
+export default memo(function HouseholdCards({ arm, tick, onTrack, canReshuffle = true }) {
   const [offset, setOffset] = useState(0)
   const [pinnedId, setPinnedId] = useState(null)
   const sample = snapshotAt(arm, tick)?.subjects ?? []
@@ -148,4 +148,4 @@ export default function HouseholdCards({ arm, tick, onTrack, canReshuffle = true
       </div>
     </div>
   )
-}
+})
