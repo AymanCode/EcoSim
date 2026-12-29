@@ -46,7 +46,7 @@ from experiments import ExperimentError, ExperimentRegistry  # noqa: F401
 from frame_events import TickEventCollector
 from frame_projection import build_curated_metrics, build_firm_list
 from utils.category_utils import get_good_category_capitalized
-from household_banking import money_in_reach, savings_held
+from household_banking import everyday_banking, money_in_reach, savings_held
 from people_stream import PeopleStream
 from sim_setup import build_economy_from_setup
 from tools.runners.run_large_simulation import (
@@ -902,6 +902,8 @@ class SimulationManager:
         gdp: float,
         current_gov_cash: float,
         fiscal_balance: float,
+        *,
+        precomputed_household_stats: Optional[Dict[str, float]] = None,
     ) -> tuple[Optional[Any], List[Any]]:
         """Build exact per-tick warehouse rows.
 
@@ -913,23 +915,36 @@ class SimulationManager:
         - one exact ``tick_metrics`` row
         - one exact ``sector_tick_metrics`` row per sector
 
-        The work stays bounded: one firm scan, one vectorized household stats
-        pass, and one household inventory valuation pass.
+        When the caller already computed exact ``household_stats`` for this
+        same tick, pass ``precomputed_household_stats`` to avoid scanning all
+        households twice on the same tick.
         """
         if not self.economy or TickMetrics is None:
             return None, []
 
         sector_rollups = compute_sector_tick_rollups(self.economy.firms)
         price_by_sector = {row["sector"]: row["mean_price"] for row in sector_rollups}
-        household_stats = compute_household_stats(self.economy.households)
+        household_stats = (
+            precomputed_household_stats
+            if precomputed_household_stats is not None
+            else compute_household_stats(self.economy.households)
+        )
         self._warehouse_exact_household_stats = household_stats
 
+        everyday = everyday_banking()
+        infer_sector = self._infer_sector_from_good
         total_net_worth = 0.0
         for household in self.economy.households:
-            total_net_worth += savings_held(household)
-            for good, qty in household.goods_inventory.items():
-                sector = self._infer_sector_from_good(good)
-                total_net_worth += float(qty) * float(price_by_sector.get(sector, 0.0))
+            if everyday:
+                dep = household.bank_deposit
+                total_net_worth += household.cash_balance + (dep if dep > 0.0 else 0.0)
+            else:
+                total_net_worth += household.cash_balance
+            inv = household.goods_inventory
+            if inv:
+                for good, qty in inv.items():
+                    sector = infer_sector(good)
+                    total_net_worth += float(qty) * float(price_by_sector.get(sector, 0.0))
 
         labor_diag = getattr(self.economy, "last_labor_diagnostics", {}) or {}
         total_households = max(1, int(household_stats.get("total_households", 0)))
@@ -2809,24 +2824,26 @@ class SimulationManager:
                             if f.good_category == "Housing":
                                 supplies["Housing"] += len(f.current_tenants)
 
-                    # Add household owned housing to supply
-                    for h in self.economy.households:
-                        for good, qty in h.goods_inventory.items():
-                            if "housing" in good.lower():
-                                supplies["Housing"] += qty
-
+                    # Add household owned housing to supply and calculate Total Net Worth in one pass
                     mean_prices = {
                         k: sum(v) / len(v) if v else 0.0 for k, v in prices.items()
                     }
-
-                    # Calculate Total Net Worth (Cash + Inventory Value)
+                    everyday = everyday_banking()
+                    infer_sector = self._infer_sector_from_good
                     total_net_worth = 0.0
                     for h in self.economy.households:
-                        total_net_worth += savings_held(h)
-                        for good, qty in h.goods_inventory.items():
-                            cat = self._infer_sector_from_good(good)
-                            price = mean_prices.get(cat, 0.0)
-                            total_net_worth += qty * price
+                        if everyday:
+                            dep = h.bank_deposit
+                            total_net_worth += h.cash_balance + (dep if dep > 0.0 else 0.0)
+                        else:
+                            total_net_worth += h.cash_balance
+                        inv = h.goods_inventory
+                        if inv:
+                            for good, qty in inv.items():
+                                if "housing" in good.lower():
+                                    supplies["Housing"] += qty
+                                cat = infer_sector(good)
+                                total_net_worth += qty * mean_prices.get(cat, 0.0)
 
                     self.cached_mean_prices = mean_prices
                     self.cached_supplies = supplies
@@ -3081,6 +3098,7 @@ class SimulationManager:
                         gdp=float(gdp),
                         current_gov_cash=float(current_gov_cash),
                         fiscal_balance=float(fiscal_balance),
+                        precomputed_household_stats=stats if recompute_metrics else None,
                     )
                     if tick_metric is not None:
                         self.tick_metrics_batch.append(tick_metric)
@@ -3115,12 +3133,12 @@ class SimulationManager:
                         or len(self.sector_shortage_diagnostics_batch) >= self.tick_metrics_batch_size
                         or len(self.firm_snapshots_batch) >= self.snapshot_batch_size
                         or len(self.household_snapshots_batch) >= self.snapshot_batch_size
-                        or len(self.tracked_household_history_batch) >= self.tick_metrics_batch_size
-                        or len(self.labor_events_batch) >= self.tick_metrics_batch_size
-                        or len(self.healthcare_events_batch) >= self.tick_metrics_batch_size
+                        or len(self.tracked_household_history_batch) >= self.snapshot_batch_size
+                        or len(self.labor_events_batch) >= self.snapshot_batch_size
+                        or len(self.healthcare_events_batch) >= self.snapshot_batch_size
                         or len(self.policy_actions_batch) >= self.tick_metrics_batch_size
                         or len(self.llm_decisions_batch) >= self.tick_metrics_batch_size
-                        or len(self.regime_events_batch) >= self.tick_metrics_batch_size
+                        or len(self.regime_events_batch) >= self.snapshot_batch_size
                     ):
                         self._flush_warehouse_batches()
                 else:
@@ -3236,9 +3254,10 @@ class SimulationManager:
                     await self.active_websocket.send_text(people)
                     self.people.flows.clear(self.tick)
                 
-                # Throttle
+                # Yield to the event loop between ticks; only sleep on fast tiny towns
+                # so mid-run WebSocket commands (PAUSE/EXTEND/CONFIG) still interleave cleanly.
                 elapsed = asyncio.get_event_loop().time() - start_time
-                await asyncio.sleep(max(0.05, 0.1 - elapsed)) # Slightly faster updates
+                await asyncio.sleep(max(0.0, 0.02 - elapsed))
                 
         except Exception:
             logger.exception("Simulation loop error session=%s tick=%s", self.session_id, self.tick)

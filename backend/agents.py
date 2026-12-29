@@ -37,10 +37,12 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional
 
 import numpy as np
 
-from config import CONFIG
+from config import CONFIG, _ACTIVE_CONFIG, get_config
 from firm_research import PROJECT_MODELS, RESEARCH_CATEGORIES, ResearchBudget, ResearchState
 from household_banking import money_in_reach
 from household_liquidity import accessible_liquidity
+
+_get_active_config = _ACTIVE_CONFIG.get
 from owned_bank import lending_rate, savings_rate
 from owner_character import OwnerCharacter, short_staffed_weeks, staff_hold_weeks
 from owner_trade_lessons import TradeMemory, highest_price
@@ -82,6 +84,8 @@ class AwarenessMarketView:
     firm_ids: tuple[int, ...]
     valid_firm_ids: frozenset[int]
     firm_lookup: Dict[int, Dict[str, float]]
+    category_crc32: int = 0
+    firm_quality_price: Dict[int, tuple[float, float]] = field(default_factory=dict)
 
 
 def build_awareness_market_views(
@@ -94,13 +98,20 @@ def build_awareness_market_views(
         firm_ids = tuple(int(f["firm_id"]) for f in all_firms if f.get("price", 0.0) > 0)
         if not firm_ids:
             continue
+        category_key = category.lower()
+        firm_lookup = {int(f["firm_id"]): f for f in all_firms}
+        firm_quality_price = {
+            fid: (float(f.get("quality", 0.0)), float(f.get("price", 0.0)))
+            for fid, f in firm_lookup.items()
+        }
         view = AwarenessMarketView(
             firm_ids=firm_ids,
             valid_firm_ids=frozenset(firm_ids),
-            firm_lookup={int(f["firm_id"]): f for f in all_firms},
+            firm_lookup=firm_lookup,
+            category_crc32=zlib.crc32(category_key.encode("utf-8")),
+            firm_quality_price=firm_quality_price,
         )
         views[category] = view
-        category_key = category.lower()
         if category_key not in views:
             views[category_key] = view
     return views
@@ -778,7 +789,8 @@ class HouseholdAgent(AgentMixin):
             current_tick: Current simulation tick
             awareness_market_views: Optional shared category data precomputed for this tick
         """
-        config = CONFIG.households
+        cfg = get_config()
+        config = cfg.households
         max_pool = int(config.awareness_pool_max_size)
         initial_pool = min(
             max_pool,
@@ -788,6 +800,15 @@ class HouseholdAgent(AgentMixin):
         refresh_count = max(1, int(config.pool_refresh_drop_count))
         refresh_due = current_tick - self.last_pool_refresh_tick >= refresh_interval
         refresh_attempted = False
+        base_seed = (
+            int(cfg.random_seed)
+            ^ ((self.household_id + 1) * 2_654_435_761)
+            ^ ((current_tick + 1) * 2_246_822_519)
+        )
+        awareness_pool = self.awareness_pool
+        current_primary_firm = self.current_primary_firm
+        lavishness = self.quality_lavishness
+        sensitivity = self.price_sensitivity
 
         for category, all_firms in category_market_info.items():
             if not all_firms:
@@ -801,66 +822,94 @@ class HouseholdAgent(AgentMixin):
             if market_view is not None:
                 all_firm_ids = market_view.firm_ids
                 valid_firm_set = market_view.valid_firm_ids
+                cat_crc32 = market_view.category_crc32 or zlib.crc32(category_key.encode("utf-8"))
             else:
                 all_firm_ids = [int(f["firm_id"]) for f in all_firms if f.get("price", 0.0) > 0]
                 valid_firm_set = set(all_firm_ids)
+                cat_crc32 = zlib.crc32(category_key.encode("utf-8"))
             if not all_firm_ids:
                 continue
 
-            current_pool = self.awareness_pool.get(category_key)
-            if current_pool is None and category != category_key:
-                current_pool = self.awareness_pool.get(category, [])
-            current_pool = [int(fid) for fid in (current_pool or [])]
+            raw_pool = awareness_pool.get(category_key)
+            same_key = raw_pool is not None
+            if not same_key and category != category_key:
+                raw_pool = awareness_pool.get(category)
 
-            # Remove stale firm IDs no longer in the market
-            current_pool = [fid for fid in current_pool if fid in valid_firm_set]
-            rng_seed = (
-                int(CONFIG.random_seed)
-                ^ ((self.household_id + 1) * 2_654_435_761)
-                ^ ((current_tick + 1) * 2_246_822_519)
-                ^ zlib.crc32(category_key.encode("utf-8"))
-            ) & 0xFFFFFFFF
-            rng = random.Random(rng_seed)
+            # Fast path: when refresh is not due and the existing pool has no stale entries,
+            # keep the exact same list object so downstream matrix caches remain valid.
+            if raw_pool:
+                all_valid = True
+                for fid in raw_pool:
+                    if type(fid) is not int or fid not in valid_firm_set:
+                        all_valid = False
+                        break
+                if all_valid and same_key and len(raw_pool) <= max_pool:
+                    if not refresh_due:
+                        continue
+                    if len(raw_pool) < max_pool and len(all_firm_ids) <= len(raw_pool):
+                        refresh_attempted = True
+                        continue
+                if all_valid:
+                    current_pool = list(raw_pool)
+                else:
+                    current_pool = [int(fid) for fid in raw_pool if int(fid) in valid_firm_set]
+            else:
+                current_pool = []
 
             if not current_pool:
                 # Initialize: sample up to max_pool firms from the market
                 sample_size = min(initial_pool, len(all_firm_ids))
+                rng = random.Random((base_seed ^ cat_crc32) & 0xFFFFFFFF)
                 current_pool = rng.sample(all_firm_ids, sample_size)
             elif refresh_due and len(current_pool) < max_pool:
                 # Pool is below capacity — fill up before doing drop/add rotation.
                 # This ensures the pool grows when new firms enter the market.
-                pool_set = set(current_pool)
-                candidates = [fid for fid in all_firm_ids if fid not in pool_set]
-                fill_count = min(refresh_count, max_pool - len(current_pool), len(candidates))
-                if fill_count > 0 and candidates:
-                    current_pool.extend(rng.sample(candidates, fill_count))
+                if len(all_firm_ids) > len(current_pool):
+                    pool_set = set(current_pool)
+                    candidates = [fid for fid in all_firm_ids if fid not in pool_set]
+                    fill_count = min(refresh_count, max_pool - len(current_pool), len(candidates))
+                    if fill_count > 0 and candidates:
+                        rng = random.Random((base_seed ^ cat_crc32) & 0xFFFFFFFF)
+                        current_pool.extend(rng.sample(candidates, fill_count))
                 refresh_attempted = True
             elif refresh_due:
                 # Periodic refresh: drop lowest-utility firms, add new random ones
-                firm_lookup = (
-                    market_view.firm_lookup
-                    if market_view is not None
-                    else {int(f["firm_id"]): f for f in all_firms}
-                )
-                primary = self.current_primary_firm.get(category_key)
-                # Compute utility for each firm in pool
+                primary = current_primary_firm.get(category_key)
+                # Compute utility for each firm in pool; keep original index for exact tie-break order.
                 pool_utilities = []
-                for fid in current_pool:
-                    if fid == primary:
-                        continue
-                    info = firm_lookup.get(fid)
-                    if info:
-                        utility = (self.quality_lavishness * info.get("quality", 0.0)
-                                   - self.price_sensitivity * info.get("price", 0.0))
-                        pool_utilities.append((fid, utility))
-                    else:
-                        pool_utilities.append((fid, -float("inf")))
+                if market_view is not None and market_view.firm_quality_price:
+                    qp_map = market_view.firm_quality_price
+                    for idx_p, fid in enumerate(current_pool):
+                        if fid == primary:
+                            continue
+                        qp = qp_map.get(fid)
+                        if qp is not None:
+                            pool_utilities.append((lavishness * qp[0] - sensitivity * qp[1], idx_p, fid))
+                        else:
+                            pool_utilities.append((-float("inf"), idx_p, fid))
+                else:
+                    firm_lookup = (
+                        market_view.firm_lookup
+                        if market_view is not None
+                        else {int(f["firm_id"]): f for f in all_firms}
+                    )
+                    for idx_p, fid in enumerate(current_pool):
+                        if fid == primary:
+                            continue
+                        info = firm_lookup.get(fid)
+                        if info:
+                            utility = (lavishness * info.get("quality", 0.0)
+                                       - sensitivity * info.get("price", 0.0))
+                            pool_utilities.append((utility, idx_p, fid))
+                        else:
+                            pool_utilities.append((-float("inf"), idx_p, fid))
 
                 if pool_utilities:
-                    pool_utilities.sort(key=lambda x: x[1])
+                    pool_utilities.sort()
                     drop_window_size = max(1, len(pool_utilities) // 2)
-                    drop_pool = [fid for fid, _utility in pool_utilities[:drop_window_size]]
+                    drop_pool = [item[2] for item in pool_utilities[:drop_window_size]]
                     drop_count = min(refresh_count, len(drop_pool))
+                    rng = random.Random((base_seed ^ cat_crc32) & 0xFFFFFFFF)
                     dropped_ids = set(rng.sample(drop_pool, drop_count))
                     current_pool = [fid for fid in current_pool if fid not in dropped_ids]
 
@@ -876,9 +925,10 @@ class HouseholdAgent(AgentMixin):
                 current_pool = current_pool[:max_pool]
 
             if category != category_key:
-                self.awareness_pool.pop(category, None)
-            self.awareness_pool[category_key] = current_pool
-            self._cache_awareness_pool_set(category_key, current_pool)
+                awareness_pool.pop(category, None)
+            awareness_pool[category_key] = current_pool
+            # Invalidate lazily; _get_awareness_pool_set rebuilds on demand.
+            self._awareness_pool_set_cache.pop(category_key, None)
 
         if refresh_attempted:
             self.last_pool_refresh_tick = current_tick
@@ -1578,6 +1628,9 @@ class HouseholdAgent(AgentMixin):
         category_posted_wages: Optional[Dict[str, float]] = None,
         employer_category: Optional[str] = None,
         category_expected_prices: Optional[Dict[str, float]] = None,
+        *,
+        _cfg=None,
+        _everyday: Optional[bool] = None,
     ) -> Dict[str, object]:
         """
         Decide whether to search for job and what wage to require.
@@ -1601,8 +1654,8 @@ class HouseholdAgent(AgentMixin):
             Dict with household_id, searching_for_job, reservation_wage, skills_level,
             and job_switching (True if an employed worker is actively shopping for better pay)
         """
-        # Note: unemployment_benefit parameter kept for backward compatibility but not used.
-        # Reservation wage is updated through household expectation dynamics in apply_labor_outcome().
+        cfg = get_config() if _cfg is None else _cfg
+        hh_config = cfg.households
         reservation_wage_for_tick = self.reservation_wage
 
         # Dynamic living cost based on price beliefs
@@ -1615,105 +1668,111 @@ class HouseholdAgent(AgentMixin):
         living_cost = 0.3 * expected_housing_price + self.min_food_per_tick * expected_food_price
 
         # Desperation scaling: the worse off you are, the lower your standards.
-        # Factors: low cash, poor health, long unemployment — each independently
-        # pushes the reservation wage down.  A fully desperate agent accepts
-        # any positive wage.
         desperation = 0.0
 
         # Money desperation: ramps from 0→1 as money within reach drops below 2× living cost
-        money = self._money_within_reach()
+        if _everyday is None:
+            _everyday = cfg.payment_sequence == "income_first" and hh_config.count_bank_savings
+        if _everyday:
+            dep = self.bank_deposit
+            money = self.cash_balance + 0.90 * (dep if dep > 0.0 else 0.0)
+        else:
+            money = self.cash_balance
         cash_threshold = living_cost * 2.0
         if money < cash_threshold:
-            desperation += 1.0 - max(0.0, money / max(1.0, cash_threshold))
+            denom = cash_threshold if cash_threshold >= 1.0 else 1.0
+            ratio = money / denom
+            desperation += 1.0 - (ratio if ratio > 0.0 else 0.0)
 
         # Health desperation: sick people can't be picky
-        if self.health < 0.5:
-            desperation += (0.5 - self.health) * 2.0  # 0→1 as health 0.5→0
+        health = self.health
+        if health < 0.5:
+            desperation += (0.5 - health) * 2.0  # 0→1 as health 0.5→0
 
         # Unemployment duration desperation: patience runs out
-        hh_config = CONFIG.households
-        if self.unemployment_duration > 0:
-            desperation += min(1.0, self.unemployment_duration / max(1.0, hh_config.unemployed_forced_dissaving_duration * 0.4))
+        unemp_dur = self.unemployment_duration
+        if unemp_dur > 0:
+            dur_denom = hh_config.unemployed_forced_dissaving_duration * 0.4
+            if dur_denom < 1.0:
+                dur_denom = 1.0
+            d_part = unemp_dur / dur_denom
+            desperation += 1.0 if d_part > 1.0 else d_part
 
         # Homelessness desperation: unhoused households accept lower wages faster
         if self.renting_from_firm_id is None:
             desperation += 0.3
 
         # Clamp total desperation to [0, 1]
-        desperation = min(1.0, desperation / 2.0)  # normalize: any 2 of 3 factors → fully desperate
+        desperation *= 0.5
+        if desperation > 1.0:
+            desperation = 1.0
 
         # Scale reservation wage: at full desperation, accept desperation_wage_discount of normal
-        wage_floor_fraction = (
-            1.0
-            - (1.0 - hh_config.desperation_wage_discount) * desperation
-        )
+        wage_floor_fraction = 1.0 - (1.0 - hh_config.desperation_wage_discount) * desperation
         reservation_wage_for_tick *= wage_floor_fraction
 
-        if not self.is_employed and mean_posted_wage > 0.0:
-            benefit_floor = float(unemployment_benefit) * float(hh_config.min_job_premium_over_unemployment)
-            market_acceptance_target = max(
-                benefit_floor,
-                float(mean_posted_wage) * float(hh_config.unemployed_market_anchor_offer_fraction),
-            )
-            market_pressure = min(
-                1.0,
-                float(self.unemployment_duration) / max(1.0, float(hh_config.unemployed_market_anchor_ticks)),
-            )
+        is_employed = self.employer_id is not None
+        if not is_employed and mean_posted_wage > 0.0:
+            benefit_floor = unemployment_benefit * hh_config.min_job_premium_over_unemployment
+            anchor_offer = mean_posted_wage * hh_config.unemployed_market_anchor_offer_fraction
+            market_acceptance_target = benefit_floor if benefit_floor >= anchor_offer else anchor_offer
+            anchor_ticks = float(hh_config.unemployed_market_anchor_ticks)
+            if anchor_ticks < 1.0:
+                anchor_ticks = 1.0
+            market_pressure = unemp_dur / anchor_ticks
+            if market_pressure > 1.0:
+                market_pressure = 1.0
             market_anchored_reservation = (
                 (1.0 - market_pressure) * reservation_wage_for_tick
                 + market_pressure * market_acceptance_target
             )
-            reservation_wage_for_tick = min(
-                reservation_wage_for_tick,
-                market_anchored_reservation,
-            )
+            if market_anchored_reservation < reservation_wage_for_tick:
+                reservation_wage_for_tick = market_anchored_reservation
 
         # Absolute floor: never go below $1 (any job beats no job)
-        reservation_wage_for_tick = max(1.0, reservation_wage_for_tick)
+        if reservation_wage_for_tick < 1.0:
+            reservation_wage_for_tick = 1.0
 
         # Search if unemployed or if money stress is severe.
-        searching_for_job = (not self.is_employed) or (money < living_cost)
+        searching_for_job = (not is_employed) or (money < living_cost)
 
         posted_wage_signal = mean_posted_wage
         if (
-            self.is_employed
+            is_employed
             and employer_category is not None
             and category_posted_wages is not None
             and category_posted_wages.get(employer_category, 0.0) > 0.0
         ):
             posted_wage_signal = float(category_posted_wages[employer_category])
 
-        # On-the-job search ("newspaper" mechanic):
-        # Employed workers periodically sample the market. If posted wages are
-        # meaningfully above their current wage they enter the candidate pool.
-        # Medical students/residents/doctors skip — they have a dedicated pipeline.
+        # On-the-job search ("newspaper" mechanic)
+        can_work = health >= 0.10
+        med_status = self.medical_training_status
         job_switching = False
-        if (self.is_employed
-                and self.can_work
-                and self.medical_training_status not in {"student", "resident", "doctor"}
+        if (is_employed
+                and can_work
+                and med_status != "student" and med_status != "resident" and med_status != "doctor"
                 and self.job_search_cooldown <= 0
-                and posted_wage_signal > 0):
-            if CONFIG.payment_sequence == "income_first" and CONFIG.households.know_your_worth:
+                and posted_wage_signal > 0.0):
+            if cfg.payment_sequence == "income_first" and hh_config.know_your_worth:
                 better_offer = self._better_job_offer(category_posted_wages, employer_category)
                 if better_offer is not None:
                     searching_for_job = job_switching = True
-                    reservation_wage_for_tick = max(1.0, better_offer)
+                    reservation_wage_for_tick = 1.0 if better_offer < 1.0 else better_offer
             elif posted_wage_signal >= self.wage * (1.0 + self.job_switch_threshold):
                 searching_for_job = True
                 job_switching = True
 
-        if not self.can_work:
+        if not can_work:
             searching_for_job = False
             job_switching = False
-
-        medical_only = self.medical_training_status in {"resident", "doctor"}
 
         return {
             "household_id": self.household_id,
             "searching_for_job": searching_for_job,
             "reservation_wage": reservation_wage_for_tick,
             "skills_level": self.skills_level,
-            "medical_only": medical_only,
+            "medical_only": med_status == "resident" or med_status == "doctor",
             "job_switching": job_switching,
         }
 
@@ -1730,7 +1789,9 @@ class HouseholdAgent(AgentMixin):
             # Reset: will be able to check next year (± jitter)
             self.job_search_cooldown = 52 + rng.randint(-5, 5)
 
-    def maybe_request_consumption_loan(self, bank: Optional["BankAgent"] = None) -> None:
+    def maybe_request_consumption_loan(
+        self, bank: Optional["BankAgent"] = None, *, _everyday: Optional[bool] = None,
+    ) -> None:
         """Fix 25: Request a small consumption loan if money within reach is critically low.
 
         Conditions: money within reach (see ``_money_within_reach``) below subsistence, credit score >= 0.4, total
@@ -1740,7 +1801,14 @@ class HouseholdAgent(AgentMixin):
         self.needs_consumption_loan = False
         self.consumption_loan_amount = 0.0
 
-        if self._money_within_reach() >= self.subsistence_min_cash:
+        if _everyday is None:
+            money = self._money_within_reach()
+        elif _everyday:
+            dep = self.bank_deposit
+            money = self.cash_balance + 0.90 * (dep if dep > 0.0 else 0.0)
+        else:
+            money = self.cash_balance
+        if money >= self.subsistence_min_cash:
             return
         if bank is None:
             return
@@ -1763,12 +1831,12 @@ class HouseholdAgent(AgentMixin):
     # -------------------------------------------------------------------------
     # Section: HouseholdAgent healthcare demand and medical finance
     # -------------------------------------------------------------------------
-    def _deterministic_unit_random(self, current_tick: int, salt: int = 0) -> float:
+    def _deterministic_unit_random(self, current_tick: int, salt: int = 0, *, _seed: Optional[int] = None) -> float:
         """
         Fast deterministic pseudo-random draw in [0, 1) without object allocation.
         """
         seed = (
-            int(CONFIG.random_seed)
+            (int(_get_active_config().random_seed) if _seed is None else _seed)
             ^ ((self.household_id + 1) * 2_654_435_761)
             ^ ((current_tick + 1) * 2_246_822_519)
             ^ ((salt + 1) * 3_266_489_917)
@@ -1776,7 +1844,15 @@ class HouseholdAgent(AgentMixin):
         seed = (1_664_525 * seed + 1_013_904_223) & 0xFFFFFFFF
         return seed / 4_294_967_296.0
 
-    def should_request_healthcare_service(self, current_tick: int) -> bool:
+    def should_request_healthcare_service(
+        self,
+        current_tick: int,
+        *,
+        _seed: Optional[int] = None,
+        _plan_interval: Optional[int] = None,
+        _max_visits: Optional[int] = None,
+        _max_gap: Optional[int] = None,
+    ) -> bool:
         """
         Probabilistic healthcare demand model with follow-up episodes.
 
@@ -1789,28 +1865,56 @@ class HouseholdAgent(AgentMixin):
             return False
 
         if self.pending_healthcare_visits <= 0:
-            missing_health_pct = max(0.0, min(100.0, (1.0 - self.health) * 100.0))
-            base_chance_pct = max(0.0, min(50.0, float(self.healthcare_request_base_chance_pct)))
-            annual_chance_pct = max(0.0, min(100.0, base_chance_pct + missing_health_pct))
+            missing_health_pct = (1.0 - self.health) * 100.0
+            if missing_health_pct < 0.0:
+                missing_health_pct = 0.0
+            elif missing_health_pct > 100.0:
+                missing_health_pct = 100.0
+            base_chance_pct = float(self.healthcare_request_base_chance_pct)
+            if base_chance_pct < 0.0:
+                base_chance_pct = 0.0
+            elif base_chance_pct > 50.0:
+                base_chance_pct = 50.0
+            annual_chance_pct = base_chance_pct + missing_health_pct
+            if annual_chance_pct > 100.0:
+                annual_chance_pct = 100.0
 
             # Spread annual chance across the planning window to keep per-tick load stable.
-            demand_window_ticks = max(1, int(CONFIG.households.healthcare_plan_interval_ticks))
+            if _plan_interval is None:
+                hc_cfg = _get_active_config().households
+                demand_window_ticks = int(hc_cfg.healthcare_plan_interval_ticks)
+                if demand_window_ticks < 1:
+                    demand_window_ticks = 1
+            else:
+                demand_window_ticks = _plan_interval
             tick_request_probability = annual_chance_pct / (100.0 * demand_window_ticks)
 
-            if self._deterministic_unit_random(current_tick, salt=17) >= tick_request_probability:
+            raw_seed = int(_get_active_config().random_seed) if _seed is None else _seed
+            s = (
+                raw_seed
+                ^ ((self.household_id + 1) * 2_654_435_761)
+                ^ ((current_tick + 1) * 2_246_822_519)
+                ^ (18 * 3_266_489_917)
+            ) & 0xFFFFFFFF
+            s = (1_664_525 * s + 1_013_904_223) & 0xFFFFFFFF
+            if s / 4_294_967_296.0 >= tick_request_probability:
                 return False
 
-            max_visits = max(1, int(CONFIG.households.healthcare_episode_max_visits))
-            additional_visits = int(round((missing_health_pct / 100.0) * max(0, max_visits - 1)))
-            self.pending_healthcare_visits = max(1, min(max_visits, 1 + additional_visits))
+            max_visits = max(1, int(_get_active_config().households.healthcare_episode_max_visits)) if _max_visits is None else _max_visits
+            additional_visits = int(round((missing_health_pct / 100.0) * (max_visits - 1)))
+            v = 1 + additional_visits
+            self.pending_healthcare_visits = 1 if v < 1 else (max_visits if v > max_visits else v)
 
-        visits_remaining = max(1, self.pending_healthcare_visits)
-        missing_health = max(0.0, 1.0 - self.health)
+        visits_remaining = self.pending_healthcare_visits if self.pending_healthcare_visits > 1 else 1
+        missing_health = 1.0 - self.health
+        if missing_health < 0.0:
+            missing_health = 0.0
         self.pending_visit_heal_delta = missing_health / float(visits_remaining)
-        self.pending_healthcare_visits = max(0, self.pending_healthcare_visits - 1)
+        rem = self.pending_healthcare_visits - 1
+        self.pending_healthcare_visits = rem if rem > 0 else 0
 
-        max_gap = max(1, int(CONFIG.households.healthcare_followup_gap_max_ticks))
-        gap_ticks = 1 + int(self.health * max(0, max_gap - 1))
+        max_gap = max(1, int(_get_active_config().households.healthcare_followup_gap_max_ticks)) if _max_gap is None else _max_gap
+        gap_ticks = 1 + int(self.health * (max_gap - 1))
         self.next_healthcare_request_tick = current_tick + gap_ticks
         return True
 
@@ -1904,7 +2008,11 @@ class HouseholdAgent(AgentMixin):
         self,
         outcome: Dict[str, object],
         market_wage_anchor: Optional[float] = None,
-        current_tick: int = 0
+        current_tick: int = 0,
+        *,
+        _hh_config=None,
+        _everyday: Optional[bool] = None,
+        _weekly_learning: Optional[bool] = None,
     ) -> None:
         """
         Update employment status and wage beliefs based on labor market outcome.
@@ -1920,83 +2028,79 @@ class HouseholdAgent(AgentMixin):
         self.wage = outcome["wage"]
         self._apply_labor_history(
             outcome.get("employer_category"), market_wage_anchor, current_tick,
+            _hh_config=_hh_config, _everyday=_everyday, _weekly_learning=_weekly_learning,
         )
 
     def _apply_labor_history(
         self, employer_category: Optional[str],
         market_wage_anchor: Optional[float] = None, current_tick: int = 0,
+        *,
+        _hh_config=None,
+        _everyday: Optional[bool] = None,
+        _weekly_learning: Optional[bool] = None,
     ) -> None:
         """Credit history once after the coordinator finalizes funded employment."""
+        hh_config = get_config().households if _hh_config is None else _hh_config
 
         # Track experience in category (increment by 1 tick if employed)
-        if self.has_work:
+        if self.employer_id is not None or self.runs_firm_id is not None:
             self.unemployment_duration = 0
             if employer_category is not None:
-                if employer_category not in self.category_experience:
-                    self.category_experience[employer_category] = 0
-                self.category_experience[employer_category] += 1
+                cat_exp = self.category_experience
+                cat_exp[employer_category] = cat_exp.get(employer_category, 0) + 1
 
-            # Passive skill growth through work experience (diminishing returns)
-            # Only update skills once every 52 ticks (yearly), crediting the
-            # ticks actually worked since the last grant (B31).
-            # With CONFIG.households.skills_weekly_learning (read only when
-            # skills_dynamics is on), Economy._batch_update_skills credits it
-            # weekly instead; the grant clock is held at "now" so switching
-            # weekly learning off later cannot pay out the on-weeks at once.
-            weekly_learning = bool(
-                CONFIG.households.skills_dynamics and CONFIG.households.skills_weekly_learning
+            weekly_learning = (
+                bool(hh_config.skills_dynamics and hh_config.skills_weekly_learning)
+                if _weekly_learning is None else _weekly_learning
             )
             if weekly_learning:
                 self.employed_ticks_since_skill_update = 0
                 self.last_skill_update_tick = current_tick
             else:
                 self.employed_ticks_since_skill_update += 1
-            if not weekly_learning and current_tick - self.last_skill_update_tick >= 52:
-                skill_improvement = self.skill_growth_rate * (1.0 - self.skills_level)
-                total_improvement = skill_improvement * self.employed_ticks_since_skill_update
-                self.skills_level = min(1.0, self.skills_level + total_improvement)
-                self.last_skill_update_tick = current_tick
-                self.employed_ticks_since_skill_update = 0
-
-        hh_config = CONFIG.households
+                if current_tick - self.last_skill_update_tick >= 52:
+                    skill_improvement = self.skill_growth_rate * (1.0 - self.skills_level)
+                    total_improvement = skill_improvement * self.employed_ticks_since_skill_update
+                    new_skill = self.skills_level + total_improvement
+                    self.skills_level = 1.0 if new_skill > 1.0 else new_skill
+                    self.last_skill_update_tick = current_tick
+                    self.employed_ticks_since_skill_update = 0
 
         # Update wage expectations
-        if self.is_employed and self.wage > 0:
+        if self.employer_id is not None and self.wage > 0.0:
             # Employed: update expected wage toward actual wage
-            self.expected_wage = (
-                self.wage_expectation_alpha * self.wage +
-                (1.0 - self.wage_expectation_alpha) * self.expected_wage
-            )
+            alpha = self.wage_expectation_alpha
+            self.expected_wage = alpha * self.wage + (1.0 - alpha) * self.expected_wage
         elif self.runs_firm_id is None:
             self.unemployment_duration += 1
 
             # Adaptive decay: the more desperate, the faster expectations drop.
-            duration_pressure = min(
-                hh_config.duration_pressure_cap,
-                self.unemployment_duration * hh_config.duration_pressure_rate,
-            )
+            dur_p = self.unemployment_duration * hh_config.duration_pressure_rate
+            duration_pressure = hh_config.duration_pressure_cap if dur_p > hh_config.duration_pressure_cap else dur_p
             # Cash pressure: broke people adjust fast
             cash_pressure = 0.0
             cash_threshold = hh_config.poverty_threshold
-            money = money_in_reach(self)
+            if _everyday is None:
+                money = money_in_reach(self)
+            elif _everyday:
+                dep = self.bank_deposit
+                money = self.cash_balance + 0.90 * (dep if dep > 0.0 else 0.0)
+            else:
+                money = self.cash_balance
             if money < cash_threshold:
-                cash_pressure = min(
-                    hh_config.happiness_pressure_cap,
-                    (cash_threshold - money) / max(cash_threshold, 1.0) * hh_config.happiness_pressure_cap,
-                )
+                denom = cash_threshold if cash_threshold >= 1.0 else 1.0
+                cp = (cash_threshold - money) / denom * hh_config.happiness_pressure_cap
+                cash_pressure = hh_config.happiness_pressure_cap if cp > hh_config.happiness_pressure_cap else cp
             # Health pressure: sick people take what they can get
             health_pressure = 0.0
             if self.health < hh_config.happiness_threshold:
-                health_pressure = min(
-                    0.2,
-                    (hh_config.happiness_threshold - self.health) * hh_config.happiness_pressure_rate,
-                )
+                hp = (hh_config.happiness_threshold - self.health) * hh_config.happiness_pressure_rate
+                health_pressure = 0.2 if hp > 0.2 else hp
 
-            decay_factor = max(
-                hh_config.min_decay_factor,
-                hh_config.base_wage_decay - duration_pressure - cash_pressure - health_pressure,
-            )
-            decayed_expectation = max(self.expected_wage * decay_factor, hh_config.wage_floor)
+            df = hh_config.base_wage_decay - duration_pressure - cash_pressure - health_pressure
+            decay_factor = hh_config.min_decay_factor if df < hh_config.min_decay_factor else df
+            de = self.expected_wage * decay_factor
+            decayed_expectation = hh_config.wage_floor if de < hh_config.wage_floor else de
 
             if market_wage_anchor is not None:
                 anchor_weight = hh_config.unemployed_market_anchor_weight
@@ -2012,10 +2116,7 @@ class HouseholdAgent(AgentMixin):
             res_rate = hh_config.reservation_adjustment_rate * 3.0
         else:
             res_rate = hh_config.reservation_adjustment_rate * 1.5
-        self.reservation_wage = (
-            res_rate * self.expected_wage +
-            (1.0 - res_rate) * self.reservation_wage
-        )
+        self.reservation_wage = res_rate * self.expected_wage + (1.0 - res_rate) * self.reservation_wage
 
     def maybe_active_education(self) -> float:
         """
@@ -2039,7 +2140,8 @@ class HouseholdAgent(AgentMixin):
         The person takes the pay they expect to earn and works out how much more
         the added skill would bring, given their best experience.
         """
-        cfg = CONFIG.households
+        root_cfg = _get_active_config()
+        cfg = root_cfg.households
         low, high = cfg.frugality_range
         patience = min(1.0, max(0.0, (self.frugality - low) / (high - low))) if high > low else 0.5
         shortest, longest = cfg.training_patience_years
@@ -2047,7 +2149,7 @@ class HouseholdAgent(AgentMixin):
         gain = min(cfg.training_skill_gain, 1.0 - self.skills_level)
         raise_a_week = self.expected_wage * 0.25 * gain / self.pay_on_offer(1.0, trade)
         years = shortest + (longest - shortest) * patience
-        return raise_a_week * CONFIG.time.ticks_per_year * years >= cfg.training_cost
+        return raise_a_week * root_cfg.time.ticks_per_year * years >= cfg.training_cost
 
     def buy_lesson(self) -> float:
         """Pay for one lesson in cash and gain its skill. Returns the price paid, 0.0 if cash is short."""
@@ -2080,7 +2182,7 @@ class HouseholdAgent(AgentMixin):
             - Lowest wellbeing  = 0.75x performance
             - Perfect wellbeing = 1.50x performance
         """
-        hc = CONFIG.households
+        hc = _get_active_config().households
 
         wellbeing_score = (
             self.morale * hc.performance_morale_weight +
@@ -2671,7 +2773,7 @@ class FirmAgent(AgentMixin):
     # --- Capacity / productivity helpers ---
     def _firm_config(self):
         """Return the shared ``CONFIG.firms`` dataclass for firm-level tuning knobs."""
-        return CONFIG.firms
+        return _get_active_config().firms
 
     def _debt_service_per_tick(self) -> float:
         """Scheduled loan installments per tick, each counted once.
@@ -7668,30 +7770,46 @@ class GovernmentAgent(AgentMixin):
 
         # Band cut-points over households with a positive wage (B23): unemployed
         # zero-wage households pay no wage tax and do not set the bands.
-        wages = [w for w in (h.get("wage_income", 0.0) for h in households) if w > 0.0]
+        wages = []
+        for h in households:
+            w = h["wage_income"] if "wage_income" in h else 0.0
+            if w > 0.0:
+                wages.append(w)
         if wages:
             p25, p50, p60, p70, p90 = np.percentile(wages, [25, 50, 60, 70, 90])
         else:
             p25 = p50 = p60 = p70 = p90 = 0.0
 
+        base_rate = self.wage_tax_rate
+        scalers = self.wage_bracket_scalers
+        r_low = base_rate * scalers.get("low", 0.8)
+        r_med = base_rate * scalers.get("median", 1.0)
+        r_60 = base_rate * scalers.get("p60", 1.1)
+        r_70 = base_rate * scalers.get("p70", 1.15)
+        s_90 = scalers.get("p90", 1.2)
+        r_90 = base_rate * s_90
+        r_top = base_rate * (s_90 + 0.03)
+
         for household in households:
             household_id = household["household_id"]
-            wage_income = household.get("wage_income", 0.0)
-
+            wage_income = household["wage_income"] if "wage_income" in household else 0.0
+            if wage_income <= 0.0:
+                wage_taxes[household_id] = 0.0
+                continue
             if wage_income <= p25:
-                rate = self.wage_tax_rate * self.wage_bracket_scalers.get("low", 0.8)
+                rate = r_low
             elif wage_income <= p50:
-                rate = self.wage_tax_rate * self.wage_bracket_scalers.get("median", 1.0)
+                rate = r_med
             elif wage_income <= p60:
-                rate = self.wage_tax_rate * self.wage_bracket_scalers.get("p60", 1.1)
+                rate = r_60
             elif wage_income <= p70:
-                rate = self.wage_tax_rate * self.wage_bracket_scalers.get("p70", 1.15)
+                rate = r_70
             elif wage_income <= p90:
-                rate = self.wage_tax_rate * self.wage_bracket_scalers.get("p90", 1.2)
+                rate = r_90
             else:
-                rate = self.wage_tax_rate * (self.wage_bracket_scalers.get("p90", 1.2) + 0.03)
-
-            wage_taxes[household_id] = max(wage_income * rate, 0.0)
+                rate = r_top
+            tax = wage_income * rate
+            wage_taxes[household_id] = tax if tax > 0.0 else 0.0
 
         # Profit tax. progressive (default) is the UK-style schedule;
         # flat charges the lever; legacy_cash_rank is main's cash bands.

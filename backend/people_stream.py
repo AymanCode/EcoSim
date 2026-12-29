@@ -89,7 +89,8 @@ FLOWS = ("paid", "hall", "share", "own", "pool", "once", "shop", "rent", "care",
 _LEDGER = ("wage", "taxes", "transfers", "stimulus", "dividends", "redistribution", "other", "goods", "rent",
            "healthcare", "education", "bank")
 _read_ledger = itemgetter(*_LEDGER)
-_GONE = (0.0,) * (len(_LEDGER) + 2)
+_FLOW_WIDTH = len(_LEDGER) + 2
+_GONE = (0.0,) * _FLOW_WIDTH
 SEVERAL = -1
 
 
@@ -109,21 +110,42 @@ class HouseholdFlows:
 
     def add(self, economy: Any) -> None:
         lookup = economy.household_lookup
-        people = [lookup.get(household_id) for household_id in self.ids]
-        table = np.array([
-            _GONE if h is None else (*_read_ledger(h.last_tick_ledger), h.last_business_money, h.bank_deposit)
-            for h in people
-        ], dtype=np.float64).reshape(len(people), len(_GONE)).T
+        lookup_get = lookup.get
+        people = [lookup_get(household_id) for household_id in self.ids]
+        n = len(people)
+        has_gone = None in people
+        read_ledger = _read_ledger
+        if has_gone:
+            flat = chain.from_iterable(
+                _GONE if h is None else (*read_ledger(h.last_tick_ledger), h.last_business_money, h.bank_deposit)
+                for h in people
+            )
+        else:
+            flat = chain.from_iterable(
+                (*read_ledger(h.last_tick_ledger), h.last_business_money, h.bank_deposit)
+                for h in people
+            )
+        table = np.fromiter(flat, dtype=np.float64, count=n * _FLOW_WIDTH).reshape(n, _FLOW_WIDTH).T
         (wage, taxes, transfers, stimulus, dividends, pool, other, goods, rent, healthcare, education, bank,
          business, deposits) = table
         # Money moved into the bank is still saved. Without everyday banking, savings are the cash alone.
         kept = np.maximum(deposits, 0.0) - np.maximum(self._deposits, 0.0) if everyday_banking() else 0.0
         self._deposits = deposits
-        self._totals += (wage + taxes, transfers + stimulus, dividends, business, pool, other - business, goods,
-                         rent, healthcare + education, bank + kept)
-        gone = [i for i, h in enumerate(people) if h is None]
-        self._totals[:, gone] = 0.0
-        self._payer[gone] = 0
+        totals = self._totals
+        totals[0] += wage + taxes
+        totals[1] += transfers + stimulus
+        totals[2] += dividends
+        totals[3] += business
+        totals[4] += pool
+        totals[5] += other - business
+        totals[6] += goods
+        totals[7] += rent
+        totals[8] += healthcare + education
+        totals[9] += bank + kept
+        if has_gone:
+            gone = [i for i, h in enumerate(people) if h is None]
+            totals[:, gone] = 0.0
+            self._payer[gone] = 0
         for i in np.flatnonzero(dividends):
             payer = self._owned_payer(economy, people[i])
             self._payer[i] = payer if self._payer[i] in (0, payer) else SEVERAL

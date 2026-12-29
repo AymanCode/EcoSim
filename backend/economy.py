@@ -34,8 +34,11 @@ Performance optimizations:
 import logging
 import os
 import random
+import zlib
 from dataclasses import asdict, dataclass, fields
 from collections import defaultdict, deque
+from itertools import chain
+from operator import attrgetter
 from typing import TYPE_CHECKING, Dict, List, Tuple, Optional, Union
 
 from config import CONFIG, get_config
@@ -86,11 +89,61 @@ from starter_shops import (
 from food_observations import finish_food_week, note_price, open_food_week
 from service_space_investment import SERVICE_INFRASTRUCTURE_TERM_TICKS, evaluate_recurring_overflow
 from household_liquidity import (
+    DEPOSIT_ACCESS_SHARE,
     accessible_liquidity as household_accessible_liquidity,
     accessible_liquidity_array,
     liquid_wealth as household_liquid_wealth,
     withdrawable_deposit,
 )
+
+_ORIGINAL_PLAN_CATEGORY_PURCHASES = HouseholdAgent._plan_category_purchases
+_ORIGINAL_TOP_UP_MINIMUM_FOOD = HouseholdAgent._top_up_minimum_food
+_PLAN_SCALAR_FIELDS = (
+    "quality_lavishness",
+    "price_sensitivity",
+    "min_food_per_tick",
+    "min_services_per_tick",
+    "food_consumed_last_tick",
+    "services_consumed_last_tick",
+    "wage",
+    "manager_pay",
+    "expected_wage",
+    "skills_level",
+    "cash_balance",
+    "bank_deposit",
+)
+_READ_PLAN_SCALARS = attrgetter(*_PLAN_SCALAR_FIELDS)
+_CATEGORY_CRC32_CACHE: Dict[str, int] = {
+    "food": zlib.crc32(b"food"),
+    "housing": zlib.crc32(b"housing"),
+    "services": zlib.crc32(b"services"),
+}
+_NO_PRIMARY_SENTINEL = -(1 << 62)
+_WELLBEING_FIELDS = (
+    "employer_id",
+    "runs_firm_id",
+    "wage",
+    "manager_pay",
+    "expected_wage",
+    "happiness",
+    "morale",
+    "health",
+    "happiness_decay_rate",
+    "morale_decay_rate",
+    "health_decay_rate",
+    "cash_balance",
+    "bank_deposit",
+    "last_tick_cash_start",
+    "last_tick_deposit_start",
+    "met_housing_need",
+    "food_consumed_this_tick",
+    "min_food_per_tick",
+    "services_consumed_this_tick",
+    "morale_employed_boost",
+    "morale_unemployed_penalty",
+    "morale_unhoused_penalty",
+)
+_READ_WELLBEING = attrgetter(*_WELLBEING_FIELDS)
 
 if TYPE_CHECKING:  # typing only; the payment arm imports it lazily at run time
     from payment_sectors import PaymentGoodsMarket
@@ -314,6 +367,7 @@ class Economy:
         # household list object, its length and fix_preference_applied_once;
         # see _household_static_traits().
         self._household_static_traits_cache: Optional[Tuple[List[HouseholdAgent], int, bool, Dict[str, object]]] = None
+        self._cat_pool_cache: Dict[str, tuple] = {}
         # personal_cushion: unemployment as households remember it over about a year.
         self._remembered_unemployment: Optional[float] = None
         # trade_down: how empty each cushion was when budgets were last set, in
@@ -1055,11 +1109,34 @@ class Economy:
                 fractions = {cat: weight / total_bias for cat, weight in bias.items() if weight > 0}
                 precomputed_fractions.append(fractions)
 
+        def _pack_fraction_arrays(frac_list: List[Dict[str, float]]) -> Tuple[np.ndarray, np.ndarray]:
+            n_h = len(frac_list)
+            mat = np.zeros((n_h, 3), dtype=np.float64)
+            food_first = np.ones(n_h, dtype=np.bool_)
+            for i_h, fr in enumerate(frac_list):
+                if not fr:
+                    continue
+                ff = float(fr.get("food", 0.0))
+                fh = float(fr.get("housing", 0.0))
+                fs = float(fr.get("services", 0.0))
+                if ff > 0.0:
+                    mat[i_h, 0] = ff
+                if fh > 0.0:
+                    mat[i_h, 1] = fh
+                if fs > 0.0:
+                    mat[i_h, 2] = fs
+                    if ff <= 0.0:
+                        food_first[i_h] = False
+            return mat, food_first
+
+        pre_mat, pre_food_first = _pack_fraction_arrays(precomputed_fractions)
         traits: Dict[str, object] = {
             "spending_tendencies": spending_tendencies,
             "frugalities": frugalities,
             "drawdown_rates": drawdown_rates,
             "precomputed_fractions": precomputed_fractions,
+            "precomputed_fractions_matrix": pre_mat,
+            "precomputed_food_first_order": pre_food_first,
         }
         if cushion:
             cfg = CONFIG.households
@@ -1068,10 +1145,14 @@ class Economy:
             traits["caution"] = trait_position(
                 np.array([h.saving_tendency for h in households], dtype=np.float64), cfg.saving_tendency_range)
             traits["patience"] = trait_position(frugalities, cfg.frugality_range)
-            traits["cushion_fractions"] = [
+            cushion_fracs = [
                 comfort_shares(fractions, position, cfg.comfort_tilt)
                 for fractions, position in zip(precomputed_fractions, comfort.tolist())
             ]
+            traits["cushion_fractions"] = cushion_fracs
+            c_mat, c_food_first = _pack_fraction_arrays(cushion_fracs)
+            traits["cushion_fractions_matrix"] = c_mat
+            traits["cushion_food_first_order"] = c_food_first
         if skills_key:
             # skills_dynamics: the per-household learning trait, read by the
             # weekly grant (skills_weekly_learning).
@@ -1605,20 +1686,38 @@ class Economy:
         bank = self.bank
         benefit = self.government.get_unemployment_benefit_level()
         firm_lookup = self.firm_lookup
+        lm = get_config().labor_market
+        rent_tracks = lm.rent_tracks_posted_price
+        rent_share = lm.rent_affordability_share
+        has_hh_loans = False
+        if bank is not None:
+            for loan in bank.active_loans:
+                if loan["borrower_type"] == "household":
+                    has_hh_loans = True
+                    break
         due = np.zeros(len(self.households), dtype=np.float64)
         for idx, household in enumerate(self.households):
-            amount = household.legacy_medical_installment_due()
-            provider = firm_lookup.get(household.renting_from_firm_id)
-            if provider is not None and provider.good_category == "Housing":
-                income = household.wage if household.employer_id is not None else benefit
-                liquidity = household_accessible_liquidity(household.cash_balance, household.bank_deposit)
-                rent = self._lease_rent_due(household, provider)
-                if not (rent > self._max_affordable_rent(income, liquidity) or liquidity < rent):
-                    amount += rent
-            if bank is not None:
+            amount = household.legacy_medical_installment_due() if household.medical_loan_remaining > 0.0 else 0.0
+            rfid = household.renting_from_firm_id
+            if rfid is not None and rfid in firm_lookup:
+                provider = firm_lookup[rfid]
+                if provider.good_category == "Housing":
+                    income = household.wage if household.employer_id is not None else benefit
+                    dep = household.bank_deposit
+                    liquidity = household.cash_balance + DEPOSIT_ACCESS_SHARE * (dep if dep > 0.0 else 0.0)
+                    if rent_tracks:
+                        p = float(provider.price)
+                        rent = p if p > 0.0 else 0.0
+                    else:
+                        rent = household.monthly_rent
+                    if not (rent > income * rent_share + liquidity * 0.25 or liquidity < rent):
+                        amount += rent
+            if has_hh_loans:
                 for loan in bank.loans_for("household", household.household_id):
-                    if loan["remaining"] > 1e-6:
-                        amount += min(loan["payment_per_tick"], loan["remaining"])
+                    rem = loan["remaining"]
+                    if rem > 1e-6:
+                        pmt = loan["payment_per_tick"]
+                        amount += pmt if pmt <= rem else rem
             due[idx] = amount
         return due
 
@@ -1717,6 +1816,7 @@ class Economy:
             index_lists_by_firm_id: Dict[int, List[int]] = {}
             for position, firm_id in enumerate(firm_ids.tolist()):
                 index_lists_by_firm_id.setdefault(int(firm_id), []).append(position)
+            all_unique = len(index_lists_by_firm_id) == int(firm_ids.size)
             category_array_cache[category] = {
                 "firm_ids": firm_ids,
                 "prices": prices,
@@ -1725,10 +1825,17 @@ class Economy:
                     firm_id: tuple(positions)
                     for firm_id, positions in index_lists_by_firm_id.items()
                 },
+                "pos_by_firm_id": (
+                    {firm_id: positions[0] for firm_id, positions in index_lists_by_firm_id.items()}
+                    if all_unique else None
+                ),
             }
 
+        cfg = get_config()
+        hc = cfg.households
+        use_cushion = self._cushion_shopping(settled_income)
         precomputed_fractions = static_traits[
-            "cushion_fractions" if self._cushion_shopping(settled_income) else "precomputed_fractions"
+            "cushion_fractions" if use_cushion else "precomputed_fractions"
         ]
         # The live legacy decision buys minimum food before splitting by preference.
         min_food_first = settled_income and self.payment_sequence == "legacy"
@@ -1736,17 +1843,17 @@ class Economy:
         # the minimum for households the split would leave short.
         top_up_min_food = (
             settled_income and self.payment_sequence == "income_first"
-            and CONFIG.households.food_before_services
+            and hc.food_before_services
         )
         # Food first, then the visit (healthcare_food_first_reserve): a household
         # with a queued visit to pay for buys minimum food first on every
         # payment sequence, so the visit's hold-back never comes out of food.
         food_first_ids = (
             self._healthcare_food_first_ids
-            if CONFIG.households.healthcare_food_first_reserve else frozenset()
+            if hc.healthcare_food_first_reserve else frozenset()
         )
 
-        # Build consumption plans (fallback to Python loop for now due to complex logic)
+        # Build consumption plans
         household_consumption_plans = {}
         awareness_market_views = None
         # (category, lowercase key) for categories with options; the per-household
@@ -1761,34 +1868,62 @@ class Economy:
         balances = getattr(self, "payment_state", {}).get("food_credit", {}) if settled_income else {}
         credit_quotes = goods_quotes(self) if balances else {}
         cushion_gaps, payout_budgets = self._cushion_gaps, self._payout_budgets
-        for idx in (range(len(all_households)) if indices is None else indices):
+        refresh_interval = max(1, int(hc.pool_refresh_interval))
+        cur_tick = self.current_tick
+
+        # Vectorized 2D NumPy fast path: exact mathematical equivalent of
+        # HouseholdAgent._plan_category_purchases across all standard-category
+        # households at once. Automatically falls back if tests monkeypatch
+        # _plan_category_purchases or _top_up_minimum_food, or if any category
+        # contains duplicate firm IDs.
+        can_vectorize = (
+            bool(category_market_snapshot)
+            and HouseholdAgent._plan_category_purchases is _ORIGINAL_PLAN_CATEGORY_PURCHASES
+            and (not top_up_min_food or HouseholdAgent._top_up_minimum_food is _ORIGINAL_TOP_UP_MINIMUM_FOOD)
+            and all(
+                category_array_cache[c]["pos_by_firm_id"] is not None
+                for c in ("housing", "food", "services")
+                if c in category_array_cache
+            )
+        )
+        food_first_order = (
+            static_traits["cushion_food_first_order" if use_cushion else "precomputed_food_first_order"]
+            if can_vectorize else None
+        )
+
+        target_indices = range(len(all_households)) if indices is None else indices
+        vec_indices: List[int] = []
+        vec_households: List[HouseholdAgent] = []
+        vec_eff_budgets: List[float] = []
+        fallback_indices: List[int] = []
+
+        # Pass 1: handle zero-budget households, refresh awareness pools, and
+        # separate households eligible for the 2D vectorized path.
+        for idx in target_indices:
             household = all_households[idx]
-            budget = budgets[idx]
-            food_credit = balances.get(household.household_id, 0.0)
+            hid = household.household_id
+            budget = float(budgets[idx])
+            food_credit = balances.get(hid, 0.0) if balances else 0.0
             if food_credit:
-                # This ceiling is used only to select a preferred basket. Price
-                # and fund its actual orders with the two tenders below.
                 budget += food_credit
 
-            if budget <= 0:
-                household_consumption_plans[household.household_id] = {
-                    "household_id": household.household_id,
+            if budget <= 0.0:
+                household_consumption_plans[hid] = {
+                    "household_id": hid,
                     "category_budgets": {},
                     "planned_purchases": {},
                     "budget": 0.0,
                 }
+                if payout_budgets is not None:
+                    household_consumption_plans[hid]["payout_budget"] = float(payout_budgets[idx])
                 continue
 
-            # Use category weights if available
             if household.category_weights and sum(household.category_weights.values()) > 0 and category_market_snapshot:
-                awareness_needs_refresh = not household.awareness_pool
+                pools = household.awareness_pool
+                awareness_needs_refresh = not pools
                 if not awareness_needs_refresh:
-                    refresh_interval = max(1, int(CONFIG.households.pool_refresh_interval))
-                    awareness_needs_refresh = (
-                        self.current_tick - household.last_pool_refresh_tick >= refresh_interval
-                    )
+                    awareness_needs_refresh = (cur_tick - household.last_pool_refresh_tick >= refresh_interval)
                 if not awareness_needs_refresh:
-                    pools = household.awareness_pool
                     for category, category_key in awareness_check_categories:
                         pool = pools.get(category_key)
                         if pool is None and category != category_key:
@@ -1801,20 +1936,68 @@ class Economy:
                         awareness_market_views = build_awareness_market_views(category_market_snapshot)
                     household.refresh_awareness_pool(
                         category_market_snapshot,
-                        self.current_tick,
+                        cur_tick,
                         awareness_market_views=awareness_market_views,
                     )
 
+                if can_vectorize and food_first_order[idx]:
+                    # Keep empty-pool edge cases on the scalar path so K stays bounded by pool size.
+                    pools = household.awareness_pool
+                    has_nonempty_pools = True
+                    for cat in ("food", "services", "housing"):
+                        if cat in category_array_cache and not pools.get(cat):
+                            has_nonempty_pools = False
+                            break
+                    if has_nonempty_pools:
+                        vec_indices.append(idx)
+                        vec_households.append(household)
+                        vec_eff_budgets.append(budget)
+                        continue
+                fallback_indices.append(idx)
+            else:
+                fallback_indices.append(idx)
+
+        if vec_indices:
+            self._batch_plan_category_purchases_vectorized(
+                vec_indices=vec_indices,
+                vec_households=vec_households,
+                vec_eff_budgets=vec_eff_budgets,
+                budgets=budgets,
+                price_cache=price_cache,
+                category_array_cache=category_array_cache,
+                frac_matrix=static_traits[
+                    "cushion_fractions_matrix" if use_cushion else "precomputed_fractions_matrix"
+                ],
+                min_food_first=min_food_first,
+                food_first_ids=food_first_ids,
+                top_up_min_food=top_up_min_food,
+                balances=balances,
+                credit_quotes=credit_quotes,
+                cushion_gaps=cushion_gaps,
+                payout_budgets=payout_budgets,
+                cfg=cfg,
+                household_consumption_plans=household_consumption_plans,
+            )
+
+        for idx in fallback_indices:
+            household = all_households[idx]
+            hid = household.household_id
+            budget = float(budgets[idx])
+            food_credit = balances.get(hid, 0.0) if balances else 0.0
+            if food_credit:
+                budget += food_credit
+
+            if household.category_weights and sum(household.category_weights.values()) > 0 and category_market_snapshot:
                 planned_purchases = household._plan_category_purchases(
                     budget,
                     price_cache,
                     category_fraction_override=precomputed_fractions[idx],
                     category_array_cache=category_array_cache,
-                    min_food_first=min_food_first or household.household_id in food_first_ids,
+                    min_food_first=min_food_first or hid in food_first_ids,
                     cushion_gap=0.0 if cushion_gaps is None else float(cushion_gaps[idx]),
                 )
-                household_consumption_plans[household.household_id] = {
-                    "household_id": household.household_id,
+                household_consumption_plans[hid] = {
+                    "household_id": hid,
                     "category_budgets": {},
                     "planned_purchases": planned_purchases,
                     "budget": float(budgets[idx]),
@@ -1866,26 +2049,669 @@ class Economy:
                     if planned_quantity > 0:
                         planned_purchases[good] = planned_quantity
 
-                household_consumption_plans[household.household_id] = {
-                    "household_id": household.household_id,
+                household_consumption_plans[hid] = {
+                    "household_id": hid,
                     "category_budgets": {},
                     "planned_purchases": planned_purchases,
                     "budget": float(budgets[idx]),
                 }
 
             if payout_budgets is not None:
-                household_consumption_plans[household.household_id]["payout_budget"] = float(payout_budgets[idx])
+                household_consumption_plans[hid]["payout_budget"] = float(payout_budgets[idx])
             if food_credit:
-                fund_basket(household, household_consumption_plans[household.household_id],
+                fund_basket(household, household_consumption_plans[hid],
                             float(budgets[idx]), food_credit, credit_quotes,
-                            CONFIG.households.food_health_high_threshold)
+                            hc.food_health_high_threshold)
             if top_up_min_food:
                 # After food credit, which may already have covered the minimum.
-                plan = household_consumption_plans[household.household_id]
+                plan = household_consumption_plans[hid]
                 plan["planned_purchases"] = household._top_up_minimum_food(
                     plan["planned_purchases"], plan["budget"], category_array_cache,
                 )
         return household_consumption_plans
+
+    def _get_category_pool_matrix(
+        self,
+        category: str,
+        idx_arr: np.ndarray,
+        arrays: Dict[str, object],
+        fix_noise: bool,
+        tie_break_scale: float,
+    ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, Optional[np.ndarray]]:
+        """Return (pool_pos, valid_mask, pool_fids, tie_noise) of shape (M, K) for one category.
+
+        Caches the full (N, K) matrix across all self.households so a single household
+        entering or leaving the active budget subset does not invalidate the cache.
+        """
+        all_households = self.households
+        n = len(all_households)
+        m = int(idx_arr.size)
+        firm_ids = arrays["firm_ids"]
+        firm_ids_bytes = firm_ids.tobytes()
+        noise_key = (fix_noise, tie_break_scale) if category != "housing" else None
+
+        cached = self._cat_pool_cache.get(category)
+        if (
+            cached is not None
+            and cached[0] == firm_ids_bytes
+            and cached[1] == n
+            and cached[2] == noise_key
+        ):
+            prev_hhs, prev_pools, prev_lens = cached[3], cached[4], cached[5]
+            same = True
+            for i in range(n):
+                h = all_households[i]
+                if h is not prev_hhs[i]:
+                    same = False
+                    break
+                ap = h.awareness_pool
+                p = ap[category] if category in ap else None
+                if p is not prev_pools[i] or (p is not None and len(p) != prev_lens[i]):
+                    same = False
+                    break
+            if same:
+                c_pos, c_valid, c_fids, c_noise = cached[6], cached[7], cached[8], cached[9]
+                if m == n:
+                    return c_pos, c_valid, c_fids, c_noise
+                return (
+                    c_pos[idx_arr],
+                    c_valid[idx_arr],
+                    c_fids[idx_arr],
+                    None if c_noise is None else c_noise[idx_arr],
+                )
+
+        pos_by_firm_id = arrays["pos_by_firm_id"]
+        rows: List[List[int]] = []
+        pool_refs: List[Optional[List[int]]] = []
+        pool_lens: List[int] = []
+        max_k = 0
+        for h in all_households:
+            ap = h.awareness_pool
+            pool = ap[category] if category in ap else None
+            pool_refs.append(pool)
+            pool_lens.append(len(pool) if pool is not None else 0)
+            if not pool:
+                rows.append([])
+                continue
+            # Preserve exact set-dedup + ascending market-order behavior of
+            # _filter_category_arrays_to_awareness_pool.
+            if len(pool) <= 1:
+                fid0 = int(pool[0])
+                if fid0 in pos_by_firm_id:
+                    rows.append([pos_by_firm_id[fid0]])
+                    if max_k < 1:
+                        max_k = 1
+                else:
+                    rows.append([])
+            else:
+                seen_pos = []
+                for fid in set(pool):
+                    ifid = int(fid)
+                    if ifid in pos_by_firm_id:
+                        seen_pos.append(pos_by_firm_id[ifid])
+                if seen_pos:
+                    if len(seen_pos) > 1:
+                        seen_pos.sort()
+                    rows.append(seen_pos)
+                    lk = len(seen_pos)
+                    if lk > max_k:
+                        max_k = lk
+                else:
+                    rows.append([])
+
+        if max_k == 0:
+            empty_pos = np.zeros((n, 0), dtype=np.intp)
+            empty_valid = np.zeros((n, 0), dtype=np.bool_)
+            empty_fids = np.zeros((n, 0), dtype=np.int32)
+            empty_noise = np.zeros((n, 0), dtype=np.float64) if category != "housing" else None
+            self._cat_pool_cache[category] = (
+                firm_ids_bytes, n, noise_key, list(all_households), pool_refs, pool_lens,
+                empty_pos, empty_valid, empty_fids, empty_noise,
+            )
+            if m == n:
+                return empty_pos, empty_valid, empty_fids, empty_noise
+            return (
+                empty_pos[idx_arr],
+                empty_valid[idx_arr],
+                empty_fids[idx_arr],
+                None if empty_noise is None else empty_noise[idx_arr],
+            )
+
+        # Fill via flat Python lists -> single C-level copy into NumPy
+        flat_pos = [0] * (n * max_k)
+        flat_valid = [False] * (n * max_k)
+        for i, r in enumerate(rows):
+            base = i * max_k
+            for j, p in enumerate(r):
+                flat_pos[base + j] = p
+                flat_valid[base + j] = True
+        pool_pos = np.array(flat_pos, dtype=np.intp).reshape(n, max_k)
+        valid_mask = np.array(flat_valid, dtype=np.bool_).reshape(n, max_k)
+        pool_fids = firm_ids[pool_pos]
+
+        tie_noise: Optional[np.ndarray] = None
+        if category != "housing":
+            if fix_noise:
+                cat_crc = _CATEGORY_CRC32_CACHE.get(category)
+                if cat_crc is None:
+                    cat_crc = zlib.crc32(category.encode("utf-8"))
+                    _CATEGORY_CRC32_CACHE[category] = cat_crc
+                hids_u64 = np.fromiter(
+                    (((int(h.household_id) & 0xFFFFFFFF) << 32) | cat_crc for h in all_households),
+                    dtype=np.uint64,
+                    count=n,
+                )
+                x = pool_fids.astype(np.uint64) * np.uint64(0x9E3779B97F4A7C15) ^ hids_u64[:, None]
+                x ^= x >> np.uint64(30)
+                x *= np.uint64(0xBF58476D1CE4E5B9)
+                x ^= x >> np.uint64(27)
+                x *= np.uint64(0x94D049BB133111EB)
+                x ^= x >> np.uint64(31)
+                unit = (x >> np.uint64(11)).astype(np.float64) * (1.0 / 9007199254740992.0)
+                tie_noise = (2.0 * unit - 1.0) * tie_break_scale
+            else:
+                tie_noise = np.zeros((n, max_k), dtype=np.float64)
+                for i, r in enumerate(rows):
+                    lk = len(r)
+                    if lk > 0:
+                        tie_noise[i, :lk] = all_households[i]._get_purchase_tie_break_noise(category, lk)
+
+        self._cat_pool_cache[category] = (
+            firm_ids_bytes, n, noise_key, list(all_households), pool_refs, pool_lens,
+            pool_pos, valid_mask, pool_fids, tie_noise,
+        )
+        if m == n:
+            return pool_pos, valid_mask, pool_fids, tie_noise
+        return (
+            pool_pos[idx_arr],
+            valid_mask[idx_arr],
+            pool_fids[idx_arr],
+            None if tie_noise is None else tie_noise[idx_arr],
+        )
+
+    def _batch_plan_category_purchases_vectorized(
+        self,
+        *,
+        vec_indices: List[int],
+        vec_households: List[HouseholdAgent],
+        vec_eff_budgets: List[float],
+        budgets: np.ndarray,
+        price_cache: Dict[str, tuple],
+        category_array_cache: Dict[str, Dict[str, object]],
+        frac_matrix: np.ndarray,
+        min_food_first: bool,
+        food_first_ids: frozenset,
+        top_up_min_food: bool,
+        balances: Dict[int, float],
+        credit_quotes: Dict[object, tuple],
+        cushion_gaps: Optional[np.ndarray],
+        payout_budgets: Optional[np.ndarray],
+        cfg,
+        household_consumption_plans: Dict[int, Dict],
+    ) -> None:
+        """2D NumPy implementation of HouseholdAgent._plan_category_purchases across M households."""
+        m = len(vec_households)
+        hc = cfg.households
+        idx_arr = np.array(vec_indices, dtype=np.intp)
+        eff_budget = np.array(vec_eff_budgets, dtype=np.float64)
+
+        # Single attrgetter pass for all dynamic household scalars
+        table = np.fromiter(
+            chain.from_iterable(map(_READ_PLAN_SCALARS, vec_households)),
+            dtype=np.float64,
+            count=m * len(_PLAN_SCALAR_FIELDS),
+        ).reshape(m, len(_PLAN_SCALAR_FIELDS))
+        lavishness = table[:, 0]
+        sensitivity = table[:, 1]
+        min_food = table[:, 2]
+        min_services = table[:, 3]
+        food_consumed_last = table[:, 4]
+        services_consumed_last = table[:, 5]
+        wage = table[:, 6]
+        manager_pay = table[:, 7]
+        expected_wage = table[:, 8]
+        skills = table[:, 9]
+        cash = table[:, 10]
+        deposit = table[:, 11]
+
+        # Base fractions from precomputed matrix: columns [food, housing, services]
+        sub_fracs = frac_matrix[idx_arr]
+        f_food = sub_fracs[:, 0].copy()
+        f_housing = sub_fracs[:, 1].copy()
+        f_services = sub_fracs[:, 2].copy()
+
+        # Proportional food priority
+        food_high_threshold = float(hc.food_health_high_threshold)
+        food_target = np.maximum(min_food, food_high_threshold)
+        food_short = food_consumed_last < food_target
+        if food_short.any():
+            shortfall = 1.0 - (food_consumed_last / np.maximum(0.1, food_target))
+            services_share = np.maximum(0.0, f_services)
+            services_shift = shortfall * services_share
+            housing_share = np.maximum(0.0, f_housing)
+            housing_shift = np.maximum(0.0, shortfall - 0.3) * housing_share * 0.5
+            f_services = np.where(food_short, services_share - services_shift, f_services)
+            f_housing = np.where(food_short, housing_share - housing_shift, f_housing)
+            f_food = np.where(food_short, f_food + services_shift + housing_shift, f_food)
+
+        # Services comfort floor
+        services_target = np.maximum(0.1, min_services)
+        svc_short = services_consumed_last < services_target
+        if svc_short.any():
+            shortfall = 1.0 - (services_consumed_last / services_target)
+            housing_share = np.maximum(0.0, f_housing)
+            shift = 0.5 * shortfall * housing_share
+            f_housing = np.where(svc_short, housing_share - shift, f_housing)
+            f_services = np.where(svc_short, f_services + shift, f_services)
+
+        f_food = np.maximum(0.0, f_food)
+        f_housing = np.maximum(0.0, f_housing)
+        f_services = np.maximum(0.0, f_services)
+        total_fraction = f_food + f_housing + f_services
+        valid_hh = total_fraction > 0.0
+        safe_total = np.where(valid_hh, total_fraction, 1.0)
+        f_food = np.where(valid_hh, f_food / safe_total, 0.0)
+        f_housing = np.where(valid_hh, f_housing / safe_total, 0.0)
+        f_services = np.where(valid_hh, f_services / safe_total, 0.0)
+
+        # Precompute food satiation cap and floor
+        food_arrays = category_array_cache.get("food")
+        food_avg_price = float(food_arrays["prices"].mean()) if food_arrays is not None else 0.0
+        food_max_budget_cap = food_high_threshold * food_avg_price if food_avg_price > 0.0 else float("inf")
+        if food_avg_price > 0.0:
+            if min_food_first:
+                mff_mask = valid_hh & (f_food > 0.0)
+            elif food_first_ids:
+                mff_mask = valid_hh & (f_food > 0.0) & np.fromiter(
+                    (h.household_id in food_first_ids for h in vec_households),
+                    dtype=np.bool_,
+                    count=m,
+                )
+            else:
+                mff_mask = None
+            if mff_mask is not None and mff_mask.any():
+                food_floor = np.where(
+                    mff_mask,
+                    np.maximum(0.0, np.minimum(np.minimum(min_food * food_avg_price, eff_budget), food_max_budget_cap)),
+                    0.0,
+                )
+            else:
+                food_floor = np.zeros(m, dtype=np.float64)
+        else:
+            food_floor = np.zeros(m, dtype=np.float64)
+
+        # Shared affordability score & liquid cash for _get_category_price_cap
+        everyday = cfg.payment_sequence == "income_first" and hc.everyday_banking
+        money = cash + (DEPOSIT_ACCESS_SHARE * np.maximum(deposit, 0.0) if everyday else 0.0)
+        wage_plus_mgr = wage + manager_pay
+        wage_basis = np.where(wage_plus_mgr != 0.0, wage_plus_mgr, expected_wage)
+        affordability = np.clip(
+            0.3 * (skills * 1.5)
+            + 0.35 * np.minimum(3.0, money / 400.0)
+            + 0.35 * np.minimum(3.0, wage_basis / 40.0),
+            0.1,
+            4.0,
+        )
+        liquid_cash = np.maximum(25.0, money * 0.2 + wage_basis)
+        aff_gt_2 = affordability > 2.0
+        liquid_cash_12 = liquid_cash * 1.2
+        aff_cap_25 = np.minimum(affordability, 2.5)
+        fix_noise = bool(hc.fix_seller_choice_noise)
+        tie_break_scale = float(hc.tie_break_scale)
+
+        def _price_cap_for(category: str) -> Optional[np.ndarray]:
+            pre = price_cache.get(category)
+            if not pre:
+                return None
+            min_p, med_p, max_p = pre
+            cap = np.maximum(
+                np.maximum(min_p * (1.2 + 2.5 * affordability), med_p * (0.8 + affordability)),
+                max_p * aff_cap_25,
+            )
+            cap = np.minimum(cap, liquid_cash)
+            if aff_gt_2.any():
+                cap = np.where(aff_gt_2, np.maximum(cap, np.minimum(liquid_cash_12, max_p)), cap)
+            cap = cap * lavishness
+            return np.maximum(min_p * 1.1, cap)
+
+        remaining_budget = eff_budget - food_floor
+        housing_budget_cap = np.maximum(0.0, remaining_budget * f_housing)
+
+        # --- Housing allocation ---
+        h_target_ids: Optional[np.ndarray] = None
+        h_qtys: Optional[np.ndarray] = None
+        h_arrays = category_array_cache.get("housing")
+        if h_arrays is not None and (housing_budget_cap > 0.0).any():
+            h_active = valid_hh & (housing_budget_cap > 0.0) & (remaining_budget > 0.0)
+            h_price_cap = _price_cap_for("housing")
+            if h_price_cap is not None and h_active.any():
+                h_pos, h_valid, h_fids, _ = self._get_category_pool_matrix(
+                    "housing", idx_arr, h_arrays, fix_noise, tie_break_scale,
+                )
+                if h_pos.shape[1] > 0:
+                    h_has_firms = h_valid.any(axis=1)
+                    h_active &= h_has_firms & (h_price_cap > 0.0)
+                    if h_active.any():
+                        h_prices_all = h_arrays["prices"]
+                        h_quals_all = h_arrays["qualities"]
+                        h_prices = h_prices_all[h_pos]
+                        h_quals = h_quals_all[h_pos]
+                        kh = h_pos.shape[1]
+                        row_idx = np.arange(m)
+                        if kh == 1:
+                            chosen_col = np.zeros(m, dtype=np.intp)
+                            target_fid = h_fids[:, 0]
+                            target_price = h_prices[:, 0]
+                            # Single firm in pool -> always primary for active households
+                            for i in np.flatnonzero(h_active).tolist():
+                                vec_households[i].current_primary_firm["housing"] = int(target_fid[i])
+                        else:
+                            # Support cheap / quality / value purchase styles
+                            styles = [
+                                h.purchase_styles.get("housing", h.default_purchase_style)
+                                for h in vec_households
+                            ]
+                            style_cheap = np.fromiter((s == "cheap" for s in styles), dtype=np.bool_, count=m)
+                            style_qual = np.fromiter((s == "quality" for s in styles), dtype=np.bool_, count=m)
+                            value_ratios = np.where(h_valid, h_quals / np.maximum(h_prices, 1e-9), -np.inf)
+                            chosen_col = np.argmax(value_ratios, axis=1)
+                            if style_cheap.any():
+                                cheap_col = np.argmin(np.where(h_valid, h_prices, np.inf), axis=1)
+                                chosen_col = np.where(style_cheap, cheap_col, chosen_col)
+                            if style_qual.any():
+                                qual_col = np.argmax(np.where(h_valid, h_quals, -np.inf), axis=1)
+                                chosen_col = np.where(style_qual, qual_col, chosen_col)
+
+                            inv_cap = 1.0 / np.maximum(h_price_cap, 1e-6)
+                            h_utils = lavishness[:, None] * h_quals - sensitivity[:, None] * (h_prices * inv_cap[:, None])
+                            chosen_fid = h_fids[row_idx, chosen_col]
+                            chosen_util = h_utils[row_idx, chosen_col]
+                            cur_primary = np.fromiter(
+                                (
+                                    _NO_PRIMARY_SENTINEL
+                                    if (p := h.current_primary_firm.get("housing")) is None
+                                    else int(p)
+                                    for h in vec_households
+                                ),
+                                dtype=np.int64,
+                                count=m,
+                            )
+                            match = h_valid & (h_fids == cur_primary[:, None])
+                            has_primary = match.any(axis=1)
+                            primary_col = np.argmax(match, axis=1)
+                            cur_util = h_utils[row_idx, primary_col]
+                            h_friction = float(hc.switching_friction_housing)
+                            if fix_noise:
+                                beats = chosen_util > cur_util + h_friction * np.maximum(np.abs(cur_util), 1e-9)
+                            else:
+                                beats = chosen_util > cur_util * (1.0 + h_friction)
+                            adopt_best = (~has_primary) | beats
+                            target_col = np.where(adopt_best, chosen_col, primary_col)
+                            target_fid = h_fids[row_idx, target_col]
+                            target_price = h_prices[row_idx, target_col]
+                            to_update = h_active & adopt_best
+                            for i in np.flatnonzero(to_update).tolist():
+                                vec_households[i].current_primary_firm["housing"] = int(target_fid[i])
+
+                        allowed_budget = np.minimum(remaining_budget, housing_budget_cap)
+                        safe_tp = np.where(h_active & (target_price > 0.0), target_price, 1.0)
+                        h_qtys = np.where(h_active & (target_price > 0.0), np.minimum(1.0, allowed_budget / safe_tp), 0.0)
+                        h_bought = h_qtys > 0.0
+                        if h_bought.any():
+                            remaining_budget = np.where(
+                                h_bought,
+                                np.maximum(0.0, remaining_budget - h_qtys * target_price),
+                                remaining_budget,
+                            )
+                            h_target_ids = target_fid
+                        else:
+                            h_qtys = None
+
+        # --- Food then Services allocation ---
+        weights_remaining = f_food + f_services
+        cg_vec = None if cushion_gaps is None else cushion_gaps[idx_arr]
+        has_cg = cg_vec is not None and bool((cg_vec > 0.0).any())
+        td_q = float(hc.trade_down_quality_drop)
+        td_p = float(hc.trade_down_price_weight)
+        clamped_sens_col = np.clip(sensitivity, 0.2, 1.5)[:, None]
+        row_idx = np.arange(m)
+
+        cat_results: Dict[str, Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = {}
+        for category, share, friction, floor_arr in (
+            ("food", f_food, float(hc.switching_friction_food), food_floor),
+            ("services", f_services, float(hc.switching_friction_services), None),
+        ):
+            if floor_arr is not None:
+                enter = valid_hh & (share > 0.0) & (remaining_budget + floor_arr > 0.0) & (weights_remaining > 0.0)
+                if not enter.any():
+                    continue
+                add_floor = enter & (floor_arr > 0.0)
+                if add_floor.any():
+                    remaining_budget = np.where(add_floor, remaining_budget + floor_arr, remaining_budget)
+            else:
+                enter = valid_hh & (share > 0.0) & (remaining_budget > 0.0) & (weights_remaining > 0.0)
+                if not enter.any():
+                    continue
+
+            arrays = category_array_cache.get(category)
+            if arrays is None:
+                weights_remaining = np.where(enter, weights_remaining - share, weights_remaining)
+                continue
+
+            pool_pos, valid_mask, pool_fids, tie_noise = self._get_category_pool_matrix(
+                category, idx_arr, arrays, fix_noise, tie_break_scale,
+            )
+            if pool_pos.shape[1] == 0:
+                weights_remaining = np.where(enter, weights_remaining - share, weights_remaining)
+                continue
+
+            has_firms = valid_mask.any(axis=1)
+            price_cap = _price_cap_for(category)
+            if price_cap is None:
+                weights_remaining = np.where(enter, weights_remaining - share, weights_remaining)
+                continue
+
+            can_buy = enter & has_firms & (price_cap > 0.0)
+            safe_wrem = np.where(weights_remaining > 0.0, weights_remaining, 1.0)
+            if floor_arr is not None:
+                cat_budget = np.where(
+                    can_buy,
+                    floor_arr + (remaining_budget - floor_arr) * (share / safe_wrem),
+                    0.0,
+                )
+            else:
+                cat_budget = np.where(can_buy, remaining_budget * (share / safe_wrem), 0.0)
+            weights_remaining = np.where(enter, weights_remaining - share, weights_remaining)
+
+            active = can_buy & (cat_budget > 0.0)
+            if not active.any():
+                continue
+
+            if category == "food" and food_avg_price > 0.0:
+                cat_budget = np.minimum(cat_budget, food_max_budget_cap)
+
+            prices = arrays["prices"][pool_pos]
+            qualities = arrays["qualities"][pool_pos]
+            inv_price_cap = 1.0 / np.maximum(price_cap, 1e-6)
+            utilities = lavishness[:, None] * qualities - sensitivity[:, None] * (prices * inv_price_cap[:, None])
+
+            if has_cg:
+                pre = price_cache.get(category)
+                usual_price = max(pre[1], 1e-6) if pre else 1e-6
+                cg_pos = np.where(cg_vec > 0.0, cg_vec, 0.0)
+                utilities -= cg_pos[:, None] * (
+                    (td_q * lavishness)[:, None] * qualities
+                    + (td_p * sensitivity)[:, None] * (prices / usual_price)
+                )
+
+            if tie_noise is not None:
+                utilities += tie_noise
+
+            # Switching friction
+            masked_u = np.where(valid_mask, utilities, -np.inf)
+            best_col = np.argmax(masked_u, axis=1)
+            best_fid = pool_fids[row_idx, best_col]
+            best_util = masked_u[row_idx, best_col]
+
+            cur_primary = np.fromiter(
+                (
+                    _NO_PRIMARY_SENTINEL
+                    if (p := h.current_primary_firm.get(category)) is None
+                    else int(p)
+                    for h in vec_households
+                ),
+                dtype=np.int64,
+                count=m,
+            )
+            match = valid_mask & (pool_fids == cur_primary[:, None])
+            has_primary = match.any(axis=1)
+            primary_col = np.argmax(match, axis=1)
+            cur_util = utilities[row_idx, primary_col]
+            if fix_noise:
+                beats = best_util > cur_util + friction * np.maximum(np.abs(cur_util), 1e-9)
+            else:
+                beats = best_util > cur_util * (1.0 + friction)
+            adopt_best = (~has_primary) | beats
+            primary_fid = np.where(adopt_best, best_fid, cur_primary)
+            to_update = active & adopt_best
+            for i in np.flatnonzero(to_update).tolist():
+                vec_households[i].current_primary_firm[category] = int(primary_fid[i])
+
+            # Loyalty boost for primary firm
+            primary_mask = valid_mask & (pool_fids == primary_fid[:, None])
+            utilities = np.where(primary_mask, utilities + 0.5, utilities)
+
+            # Softmax weights and quantities
+            masked_u2 = np.where(valid_mask, utilities, -np.inf)
+            max_u = masked_u2.max(axis=1, keepdims=True)
+            shifted = np.where(valid_mask, utilities - max_u, -1000.0)
+            weights = np.where(valid_mask, np.exp(shifted), 0.0)
+            weight_sum = weights.sum(axis=1, keepdims=True)
+            has_weights = active & (weight_sum[:, 0] > 0.0)
+            safe_wsum = np.where(weight_sum > 0.0, weight_sum, 1.0)
+            shares = weights / safe_wsum
+
+            firm_budgets = cat_budget[:, None] * shares
+            safe_prices = np.where(valid_mask, prices, 1.0)
+            quantities = np.where(valid_mask & has_weights[:, None], firm_budgets / safe_prices, 0.0)
+
+            cap_ratio = safe_prices / price_cap[:, None]
+            adjustments = np.where(
+                cap_ratio > 0.85,
+                np.maximum(0.15, 1.0 - clamped_sens_col * (cap_ratio - 0.85) * 3.0),
+                1.0,
+            )
+            quantities *= adjustments
+            pos_mask = valid_mask & (quantities > 0.0)
+            spent = np.where(pos_mask, quantities * safe_prices, 0.0).sum(axis=1)
+            if floor_arr is not None:
+                need_rescale = has_weights & (spent > 0.0) & (spent < floor_arr)
+                if need_rescale.any():
+                    scale = np.where(need_rescale, floor_arr / np.where(spent > 0.0, spent, 1.0), 1.0)
+                    quantities = quantities * scale[:, None]
+                    spent = np.where(pos_mask, quantities * safe_prices, 0.0).sum(axis=1)
+            remaining_budget = np.where(
+                has_weights,
+                np.maximum(0.0, remaining_budget - np.minimum(spent, remaining_budget)),
+                remaining_budget,
+            )
+            cat_results[category] = (pool_fids, quantities, pos_mask, has_firms)
+
+        # Build planned_purchases dicts in one tight pass using pre-converted Python lists
+        food_res = cat_results.get("food")
+        svc_res = cat_results.get("services")
+
+        h_fid_list = h_target_ids.tolist() if h_target_ids is not None else None
+        h_qty_list = h_qtys.tolist() if h_qtys is not None else None
+
+        if food_res is not None:
+            f_fids_list = food_res[0].tolist()
+            f_qtys_list = food_res[1].tolist()
+            f_pos_list = food_res[2].tolist()
+            f_all_pos = food_res[2].all(axis=1).tolist()
+            f_units_arr = np.where(food_res[2], food_res[1], 0.0).sum(axis=1) if top_up_min_food else None
+            f_has_pool_arr = food_res[3]
+        else:
+            f_fids_list = f_qtys_list = f_pos_list = f_all_pos = None
+            f_units_arr = None
+            f_has_pool_arr = None
+
+        if svc_res is not None:
+            s_fids_list = svc_res[0].tolist()
+            s_qtys_list = svc_res[1].tolist()
+            s_pos_list = svc_res[2].tolist()
+            s_all_pos = svc_res[2].all(axis=1).tolist()
+        else:
+            s_fids_list = s_qtys_list = s_pos_list = s_all_pos = None
+
+        if top_up_min_food and food_arrays is not None:
+            if f_units_arr is not None:
+                need_top_up_mask = (f_units_arr < min_food) & f_has_pool_arr
+            else:
+                need_top_up_mask = min_food > 0.0
+            need_top_up_list = need_top_up_mask.tolist()
+        else:
+            need_top_up_list = None
+
+        budgets_sub = np.asarray(budgets, dtype=np.float64)[idx_arr].tolist()
+        payout_sub = payout_budgets[idx_arr].tolist() if payout_budgets is not None else None
+        has_balances = bool(balances)
+
+        for i in range(m):
+            household = vec_households[i]
+            hid = household.household_id
+            if h_qty_list is None and f_pos_list is not None and f_all_pos[i]:
+                # Food firm IDs are deduplicated per row; C-level dict(zip(...)) avoids the inner loop.
+                planned: Dict[int, float] = dict(zip(f_fids_list[i], f_qtys_list[i]))
+            else:
+                planned = {}
+                if h_qty_list is not None:
+                    hq = h_qty_list[i]
+                    if hq > 0.0:
+                        planned[h_fid_list[i]] = hq
+                if f_pos_list is not None:
+                    if f_all_pos[i]:
+                        planned.update(zip(f_fids_list[i], f_qtys_list[i]))
+                    else:
+                        row_pos = f_pos_list[i]
+                        row_fids = f_fids_list[i]
+                        row_qtys = f_qtys_list[i]
+                        for j in range(len(row_pos)):
+                            if row_pos[j]:
+                                planned[row_fids[j]] = row_qtys[j]
+            if s_pos_list is not None:
+                if s_all_pos[i]:
+                    # Services firm IDs are disjoint from food/housing firm IDs.
+                    planned.update(zip(s_fids_list[i], s_qtys_list[i]))
+                else:
+                    row_pos = s_pos_list[i]
+                    row_fids = s_fids_list[i]
+                    row_qtys = s_qtys_list[i]
+                    for j in range(len(row_pos)):
+                        if row_pos[j]:
+                            planned[row_fids[j]] = row_qtys[j]
+
+            base_b = budgets_sub[i]
+            plan: Dict[str, object] = {
+                "household_id": hid,
+                "category_budgets": {},
+                "planned_purchases": planned,
+                "budget": base_b,
+            }
+            if payout_sub is not None:
+                plan["payout_budget"] = payout_sub[i]
+            food_credit = balances.get(hid, 0.0) if has_balances else 0.0
+            if food_credit:
+                fund_basket(household, plan, base_b, food_credit, credit_quotes, food_high_threshold)
+                if top_up_min_food:
+                    plan["planned_purchases"] = household._top_up_minimum_food(
+                        plan["planned_purchases"], plan["budget"], category_array_cache,
+                    )
+            elif need_top_up_list is not None and need_top_up_list[i]:
+                plan["planned_purchases"] = household._top_up_minimum_food(
+                    planned, base_b, category_array_cache,
+                )
+            household_consumption_plans[hid] = plan
 
     def _apply_cached_consumption_plans(self) -> Dict[int, Dict]:
         """Return cached consumption plans when performance mode is enabled."""
@@ -2357,7 +3183,11 @@ class Economy:
             - Inventory consumption (lines ~800-830)
             - Wellbeing tracking (lines ~842-844)
         """
-        hc = CONFIG.households
+        cfg = get_config()
+        hc = cfg.households
+        food_target = hc.food_health_high_threshold  # 5.0
+        log_large_changes = cfg.debug.log_large_changes
+        large_change_threshold = cfg.debug.large_household_net_change if log_large_changes else 0.0
 
         # SOLID: SRP Violation - Loan repayment logic should be in a
         # LoanService or GovernmentReceivables class
@@ -2377,7 +3207,8 @@ class Economy:
                         firm.loan_payment_per_tick = 0.0
 
         # Government receives loan repayments
-        self.government.cash_balance += total_loan_repayments
+        if total_loan_repayments:
+            self.government.cash_balance += total_loan_repayments
 
         # Income, CEO pay, transfers and wage tax: once per tick. The payment
         # arm settled them in its PaymentBook; the live legacy tick settled
@@ -2385,174 +3216,347 @@ class Economy:
         if not payment_receipt_only and not income_already_settled:
             self._apply_household_income(transfer_plan, wage_taxes, frozen_wages)
 
-        # Category lookup: use provided or empty dict for direct access
+        # Category lookup: encode good_name -> int (0=food, 1=services, 2=housing, 3=other)
         cat_lookup = good_category_lookup or {}
-        # Engine good names are unique per firm, so a purchase maps to one seller.
-        # The A1 reconciliation below asserts this; _clear_goods_market itself
-        # allows several firms per good, and then one purchase has no single seller.
-        firm_by_good = {f.good_name: f for f in self.firms}
+        cat_code: Dict[str, int] = {}
+        food_good_set: set[str] = set()
+        for gname, cname in cat_lookup.items():
+            if cname == "food":
+                cat_code[gname] = 0
+                food_good_set.add(gname)
+            elif cname == "services":
+                cat_code[gname] = 1
+            elif cname == "housing":
+                cat_code[gname] = 2
+            else:
+                cat_code[gname] = 3
+        gov = self.government
+        subsidy_target = gov.sector_subsidy_target
+        subsidy_rate = gov._sector_subsidy_rate
+        has_subsidy = (not payment_receipt_only) and subsidy_rate > 0.0 and subsidy_target != "none"
+        firm_by_good = {f.good_name: f for f in self.firms} if has_subsidy else None
+        pb_costs = self.payment_book.household_purchase_cost if payment_receipt_only else None
 
         # Single pass through all households
         for household in self.households:
             hid = household.household_id
             household.met_housing_need = False
-            ledger = household.last_tick_ledger
 
             # Only unregistered legacy loans use this path; registered medical
             # loans were already serviced in the bank collection phase.
-            medical_payment = 0.0 if payment_receipt_only else household.make_medical_loan_payment()
-            if medical_payment > 0:
-                # Preserve the legacy fallback's treasury recipient.
-                self.government.cash_balance += medical_payment
+            if not payment_receipt_only and household.medical_loan_remaining > 0.0 and not household.medical_loan_bank_serviced:
+                medical_payment = household.make_medical_loan_payment()
+                if medical_payment > 0.0:
+                    gov.cash_balance += medical_payment
 
             # Apply purchases (with sector subsidy if active)
-            purchases = per_household_purchases.get(hid, {})
+            purchases = per_household_purchases[hid] if hid in per_household_purchases else None
             total_spending = 0.0
-            subsidy_target = self.government.sector_subsidy_target
-            subsidy_rate = self.government._sector_subsidy_rate
-            # Reset per-category receipt fields each tick
-            household.last_food_units = 0.0
-            household.last_food_spend = 0.0
-            household.last_housing_units = 0.0
-            household.last_housing_spend = 0.0
-            household.last_services_units = 0.0
-            household.last_services_spend = 0.0
+            food_u = 0.0
+            food_s = 0.0
+            housing_u = 0.0
+            housing_s = 0.0
+            svc_u = 0.0
+            svc_s = 0.0
+            food_consumed = 0.0
             services_consumed = 0.0
-            healthcare_receipt = {}
-            if household.last_healthcare_units > 0.0 or household.last_healthcare_spend > 0.0:
-                healthcare_receipt["healthcare"] = {
-                    "units": household.last_healthcare_units,
-                    "spend": household.last_healthcare_spend,
-                    "price_per_unit": (
-                        household.last_healthcare_spend / household.last_healthcare_units
-                        if household.last_healthcare_units > 0.0
-                        else 0.0
-                    ),
+            breakdown: Dict[str, object] = {}
+            hc_u = household.last_healthcare_units
+            hc_s = household.last_healthcare_spend
+            if hc_u > 0.0 or hc_s > 0.0:
+                breakdown["healthcare"] = {
+                    "units": hc_u,
+                    "spend": hc_s,
+                    "price_per_unit": hc_s / hc_u if hc_u > 0.0 else 0.0,
                     "provider_id": household.last_healthcare_provider_id,
                 }
-            household.last_purchase_breakdown = healthcare_receipt
-            for good, (quantity, price_paid) in purchases.items():
-                total_cost = quantity * price_paid
-                category = cat_lookup.get(good)
-                if category is None:
-                    category = good.lower()
-                # Sector subsidy: government pays subsidy_rate of cost
-                if not payment_receipt_only and subsidy_rate > 0.0 and subsidy_target != "none" and category == subsidy_target:
-                    household_cost, _govt_share, affordability_scale = (
-                        self.settle_capped_subsidized_goods_purchase(
-                            household,
-                            total_cost,
-                            subsidy_rate,
-                        )
-                    )
-                    if affordability_scale < 1.0:
-                        seller = firm_by_good.get(good)
-                        assert seller is not None and sum(1 for f in self.firms if f.good_name == good) == 1, (
-                            f"A1 reconciliation needs exactly one seller of {good!r}"
-                        )
-                        # Clearing already paid the seller qty * price and took
-                        # the units (audit A1): return the unpaid part and its units.
-                        unpaid = total_cost - household_cost - _govt_share
-                        unsold = quantity * (1.0 - affordability_scale)
-                        seller.cash_balance -= unpaid
-                        seller.last_revenue -= unpaid
-                        seller.last_profit -= unpaid
-                        seller.net_profit -= unpaid
-                        seller.last_units_sold -= unsold
-                        if not seller._is_generic_services_firm():
-                            seller.inventory_units += unsold
-                        sales = (per_firm_sales or {}).get(seller.firm_id)
-                        if sales is not None:
-                            sales["revenue"] -= unpaid
-                            sales["units_sold"] -= unsold
-                    quantity *= affordability_scale
+            household.last_purchase_breakdown = breakdown
+            hh_inv = household.goods_inventory
+            skip_inv_loop = False
+
+            if purchases:
+                beliefs = household.price_beliefs
+                alpha = household.price_expectation_alpha
+                one_m_alpha = 1.0 - alpha
+                if payment_receipt_only:
+                    hh_cost_map = pb_costs[hid] if hid in pb_costs else None
+                    for good, (quantity, price_paid) in purchases.items():
+                        if quantity <= 0.0:
+                            continue
+                        household_cost = hh_cost_map[good] if (hh_cost_map is not None and good in hh_cost_map) else 0.0
+                        total_spending += household_cost
+                        if good in cat_code:
+                            code = cat_code[good]
+                        else:
+                            c_low = good.lower()
+                            code = 0 if c_low == "food" else (1 if c_low == "services" else (2 if c_low == "housing" else 3))
+                        if good in beliefs:
+                            beliefs[good] = alpha * price_paid + one_m_alpha * beliefs[good]
+                        else:
+                            beliefs[good] = price_paid
+                        breakdown[good] = {
+                            "units": quantity, "spend": household_cost, "price_per_unit": price_paid,
+                        }
+                        if code == 1:
+                            svc_u += quantity
+                            svc_s += household_cost
+                            services_consumed += quantity
+                        elif code == 0:
+                            if good not in hh_inv:
+                                hh_inv[good] = 0.0
+                            food_u += quantity
+                            food_s += household_cost
+                        elif code == 2:
+                            if good not in hh_inv:
+                                hh_inv[good] = 0.0
+                            household.owns_housing = True
+                            household.met_housing_need = True
+                            housing_u += quantity
+                            housing_s += household_cost
+                        else:
+                            if good not in hh_inv:
+                                hh_inv[good] = 0.0
+                elif not has_subsidy:
+                    hh_cash = household.cash_balance
+                    ledger = household.last_tick_ledger
+                    hh_goods_ledger = ledger["goods"] if "goods" in ledger else 0.0
+                    hh_goods_dirty = False
+                    # When inventory starts empty (common case on legacy), consume
+                    # newly bought goods directly in the exact same purchase order
+                    # without inserting into hh_inv only to delete them immediately.
+                    if not hh_inv:
+                        skip_inv_loop = True
+                        for good, (quantity, price_paid) in purchases.items():
+                            if quantity <= 0.0:
+                                continue
+                            household_cost = quantity * price_paid
+                            total_spending += household_cost
+                            hh_cash -= household_cost
+                            if household_cost > 1e-12 or household_cost < -1e-12:
+                                hh_goods_ledger -= household_cost
+                                hh_goods_dirty = True
+                            if good in cat_code:
+                                code = cat_code[good]
+                            else:
+                                c_low = good.lower()
+                                code = 0 if c_low == "food" else (1 if c_low == "services" else (2 if c_low == "housing" else 3))
+                            if good in beliefs:
+                                beliefs[good] = alpha * price_paid + one_m_alpha * beliefs[good]
+                            else:
+                                beliefs[good] = price_paid
+                            breakdown[good] = {
+                                "units": quantity, "spend": household_cost, "price_per_unit": price_paid,
+                            }
+                            if code == 1:
+                                svc_u += quantity
+                                svc_s += household_cost
+                                services_consumed += quantity
+                            elif code == 0:
+                                food_u += quantity
+                                food_s += household_cost
+                                if quantity <= food_target:
+                                    food_consumed += quantity
+                                else:
+                                    food_consumed += food_target
+                                    rem = (quantity - food_target) * 0.5
+                                    if rem >= 0.001:
+                                        hh_inv[good] = rem
+                            elif code == 2:
+                                household.owns_housing = True
+                                household.met_housing_need = True
+                                housing_u += quantity
+                                housing_s += household_cost
+                                rem = quantity - 1.0
+                                if rem < 0.001:
+                                    household.owns_housing = False
+                                else:
+                                    hh_inv[good] = rem
+                            else:
+                                rem = quantity - quantity * 0.1
+                                if rem >= 0.001:
+                                    hh_inv[good] = rem
+                    else:
+                        for good, (quantity, price_paid) in purchases.items():
+                            if quantity <= 0.0:
+                                continue
+                            household_cost = quantity * price_paid
+                            total_spending += household_cost
+                            hh_cash -= household_cost
+                            if household_cost > 1e-12 or household_cost < -1e-12:
+                                hh_goods_ledger -= household_cost
+                                hh_goods_dirty = True
+                            if good in cat_code:
+                                code = cat_code[good]
+                            else:
+                                c_low = good.lower()
+                                code = 0 if c_low == "food" else (1 if c_low == "services" else (2 if c_low == "housing" else 3))
+                            if good in beliefs:
+                                beliefs[good] = alpha * price_paid + one_m_alpha * beliefs[good]
+                            else:
+                                beliefs[good] = price_paid
+                            breakdown[good] = {
+                                "units": quantity, "spend": household_cost, "price_per_unit": price_paid,
+                            }
+                            if code == 1:
+                                svc_u += quantity
+                                svc_s += household_cost
+                                services_consumed += quantity
+                            else:
+                                if good in hh_inv:
+                                    hh_inv[good] += quantity
+                                else:
+                                    hh_inv[good] = quantity
+                                if code == 0:
+                                    food_u += quantity
+                                    food_s += household_cost
+                                elif code == 2:
+                                    household.owns_housing = True
+                                    household.met_housing_need = True
+                                    housing_u += quantity
+                                    housing_s += household_cost
+                    household.cash_balance = hh_cash
+                    if hh_goods_dirty:
+                        ledger["goods"] = hh_goods_ledger
                 else:
-                    household_cost = (self.payment_book.household_purchase_cost[hid].get(good, 0.0)
-                                      if payment_receipt_only else total_cost)
-                if quantity <= 0.0:
-                    continue
-                total_spending += household_cost
-                if not payment_receipt_only:
-                    household.cash_balance -= household_cost
-                if abs(household_cost) > 1e-12 and not payment_receipt_only:
-                    ledger["goods"] = ledger.get("goods", 0.0) - float(household_cost)
-                if category == "housing" and quantity > 0:
-                    household.owns_housing = True
-                    household.met_housing_need = True
+                    ledger = household.last_tick_ledger
+                    for good, (quantity, price_paid) in purchases.items():
+                        total_cost = quantity * price_paid
+                        category = cat_lookup[good] if good in cat_lookup else good.lower()
+                        if category == subsidy_target:
+                            household_cost, _govt_share, affordability_scale = (
+                                self.settle_capped_subsidized_goods_purchase(
+                                    household,
+                                    total_cost,
+                                    subsidy_rate,
+                                )
+                            )
+                            if affordability_scale < 1.0:
+                                seller = firm_by_good.get(good)
+                                assert seller is not None and sum(1 for f in self.firms if f.good_name == good) == 1, (
+                                    f"A1 reconciliation needs exactly one seller of {good!r}"
+                                )
+                                unpaid = total_cost - household_cost - _govt_share
+                                unsold = quantity * (1.0 - affordability_scale)
+                                seller.cash_balance -= unpaid
+                                seller.last_revenue -= unpaid
+                                seller.last_profit -= unpaid
+                                seller.net_profit -= unpaid
+                                seller.last_units_sold -= unsold
+                                if not seller._is_generic_services_firm():
+                                    seller.inventory_units += unsold
+                                sales = (per_firm_sales or {}).get(seller.firm_id)
+                                if sales is not None:
+                                    sales["revenue"] -= unpaid
+                                    sales["units_sold"] -= unsold
+                            quantity *= affordability_scale
+                        else:
+                            household_cost = total_cost
+                        if quantity <= 0.0:
+                            continue
+                        total_spending += household_cost
+                        household.cash_balance -= household_cost
+                        if abs(household_cost) > 1e-12:
+                            ledger["goods"] = ledger.get("goods", 0.0) - float(household_cost)
+                        if good in beliefs:
+                            beliefs[good] = alpha * price_paid + one_m_alpha * beliefs[good]
+                        else:
+                            beliefs[good] = price_paid
+                        breakdown[good] = {
+                            "units": quantity, "spend": household_cost, "price_per_unit": price_paid,
+                        }
+                        if category == "services":
+                            svc_u += quantity
+                            svc_s += household_cost
+                            services_consumed += quantity
+                        else:
+                            if good in hh_inv:
+                                hh_inv[good] += quantity
+                            else:
+                                hh_inv[good] = quantity
+                            if category == "food":
+                                food_u += quantity
+                                food_s += household_cost
+                            elif category == "housing":
+                                household.owns_housing = True
+                                household.met_housing_need = True
+                                housing_u += quantity
+                                housing_s += household_cost
 
-                if category == "services":
-                    # Generic services are consumed as current-tick capacity, not stocked goods.
-                    _update_price_belief(
-                        household.price_beliefs, good, price_paid, household.price_expectation_alpha
-                    )
-
-                    household.last_purchase_breakdown[good] = {
-                        "units": quantity, "spend": household_cost, "price_per_unit": price_paid
-                    }
-                    household.last_services_units += quantity
-                    household.last_services_spend += household_cost
-                    services_consumed += quantity
-                    continue
-
-                # Update inventory for stored goods.
-                if good not in household.goods_inventory:
-                    household.goods_inventory[good] = 0.0
-                if not payment_receipt_only:
-                    household.goods_inventory[good] += quantity
-
-                # Update price beliefs
-                _update_price_belief(
-                    household.price_beliefs, good, price_paid, household.price_expectation_alpha
-                )
-
-                # Record per-category purchase receipt
-                household.last_purchase_breakdown[good] = {
-                    "units": quantity, "spend": household_cost, "price_per_unit": price_paid
-                }
-                if category == "food":
-                    household.last_food_units += quantity
-                    household.last_food_spend += household_cost
-                elif category == "housing":
-                    household.last_housing_units += quantity
-                    household.last_housing_spend += household_cost
+            household.last_food_units = food_u
+            household.last_food_spend = food_s
+            household.last_housing_units = housing_u
+            household.last_housing_spend = housing_s
+            household.last_services_units = svc_u
+            household.last_services_spend = svc_s
 
             # Consume goods from inventory and track per-category consumption.
-            # Food is perishable — consume most of it each tick (spoilage).
-            # Services are experiential — consume quickly.
-            # Other goods decay at a slower rate.
-            housing_usage = 1.0
-            food_consumed = 0.0
-            for good in list(household.goods_inventory.keys()):
-                if household.goods_inventory[good] > 0:
-                    category = cat_lookup.get(good)
-                    if category is None:
-                        category = good.lower()
-                    current_qty = household.goods_inventory[good]
-                    if category == "housing":
-                        household.met_housing_need = household.met_housing_need or current_qty >= housing_usage
-                        household.goods_inventory[good] = max(0.0, current_qty - housing_usage)
-                        if household.goods_inventory[good] < 0.001 and household.owns_housing:
-                            household.owns_housing = False
-                    elif category == "food":
-                        # Food is perishable: consume up to the health threshold,
-                        # spoil 50% of the remainder (can't hoard indefinitely).
-                        target = hc.food_health_high_threshold  # 5.0
-                        eat = min(current_qty, target)
-                        leftover = current_qty - eat
-                        spoiled = leftover * 0.5
-                        household.goods_inventory[good] = max(0.0, leftover - spoiled)
-                        food_consumed += eat
-                    elif category == "services":
-                        # Legacy cleanup: service purchases no longer enter inventory.
-                        consumed = current_qty
-                        household.goods_inventory[good] = 0.0
-                        services_consumed += consumed
+            if not skip_inv_loop and hh_inv:
+                inv_len = len(hh_inv)
+                del_count = 0
+                survivors: Optional[Dict[str, float]] = None
+                for good, current_qty in hh_inv.items():
+                    if current_qty > 0.0 and good in food_good_set and current_qty <= food_target:
+                        food_consumed += current_qty
+                        del_count += 1
+                        continue
+                    if current_qty <= 0.0:
+                        if survivors is None:
+                            survivors = {good: current_qty}
+                        else:
+                            survivors[good] = current_qty
+                        continue
+                    if good in cat_code:
+                        code = cat_code[good]
                     else:
-                        consumed = current_qty * 0.1
-                        household.goods_inventory[good] = max(0.0, current_qty - consumed)
-
-                    if household.goods_inventory[good] < 0.001:
-                        del household.goods_inventory[good]
+                        c_low = good.lower()
+                        code = 0 if c_low == "food" else (1 if c_low == "services" else (2 if c_low == "housing" else 3))
+                    if code == 0:
+                        if current_qty <= food_target:
+                            food_consumed += current_qty
+                            del_count += 1
+                        else:
+                            food_consumed += food_target
+                            rem = (current_qty - food_target) * 0.5
+                            if rem < 0.001:
+                                del_count += 1
+                            else:
+                                if survivors is None:
+                                    survivors = {good: rem}
+                                else:
+                                    survivors[good] = rem
+                    elif code == 2:
+                        if current_qty >= 1.0:
+                            household.met_housing_need = True
+                        rem = current_qty - 1.0
+                        if rem < 0.001:
+                            if household.owns_housing:
+                                household.owns_housing = False
+                            del_count += 1
+                        else:
+                            if survivors is None:
+                                survivors = {good: rem}
+                            else:
+                                survivors[good] = rem
+                    elif code == 1:
+                        services_consumed += current_qty
+                        del_count += 1
+                    else:
+                        rem = current_qty - current_qty * 0.1
+                        if rem < 0.001:
+                            del_count += 1
+                        else:
+                            if survivors is None:
+                                survivors = {good: rem}
+                            else:
+                                survivors[good] = rem
+                if del_count == inv_len:
+                    hh_inv.clear()
+                elif del_count:
+                    hh_inv.clear()
+                    if survivors is not None:
+                        hh_inv.update(survivors)
+                elif survivors is not None:
+                    hh_inv.update(survivors)
 
             # A household with an active rental contract has their housing need met,
             # even if they bought no housing goods this tick (rental IS their shelter).
@@ -2569,12 +3573,12 @@ class Economy:
             household.last_consumption_spending = total_spending
 
             # Anomaly detection: Flag large cash changes
-            if CONFIG.debug.log_large_changes:
+            if log_large_changes:
                 net_change = (household.last_wage_income + household.last_transfer_income +
                              household.last_dividend_income + household.last_other_income -
                              household.last_consumption_spending)
 
-                if abs(net_change) > CONFIG.debug.large_household_net_change:
+                if abs(net_change) > large_change_threshold:
                     print(f"[ANOMALY] HH {hid} tick {self.current_tick}: "
                           f"cash change ${net_change:+,.2f} "
                           f"(wage=${household.last_wage_income:.2f}, "
@@ -3159,11 +4163,17 @@ class Economy:
         # The consumption-loan request runs here, before consumption planning, so
         # planning below must not change household cash, wage, expected wage or subsistence.
         total_education_spending = 0.0
-        _cooldown_rng = random.Random(int(CONFIG.random_seed) + self.current_tick * 31337)
+        cfg = get_config()
+        hh_cfg = cfg.households
+        count_bank = cfg.payment_sequence == "income_first" and hh_cfg.count_bank_savings
+        _cooldown_rng = random.Random(int(cfg.random_seed) + self.current_tick * 31337)
         tick_cooldowns = not self.in_warmup
         bank = self.bank
         firm_lookup = self.firm_lookup
-        weigh_training = self.payment_sequence == "income_first" and CONFIG.households.train_when_worth_it
+        firm_lookup_get = firm_lookup.get
+        weigh_training = self.payment_sequence == "income_first" and hh_cfg.train_when_worth_it
+        cat_exp_prices = tick.category_expected_prices
+        labor_plans = tick.household_labor_plans
         for household in self.households:
             if weigh_training and household.medical_training_status == "none":
                 total_education_spending += self._train_if_worth_it(household)
@@ -3171,19 +4181,23 @@ class Economy:
                 total_education_spending += household.maybe_active_education()
             if tick_cooldowns:
                 household.tick_job_search_cooldown(_cooldown_rng)
+            emp_id = household.employer_id
             employer_category = None
-            if household.employer_id is not None and household.employer_id in firm_lookup:
-                employer_category = firm_lookup[household.employer_id].good_category
-            labor_plan = household.plan_labor_supply(
+            if emp_id is not None:
+                emp_firm = firm_lookup_get(emp_id)
+                if emp_firm is not None:
+                    employer_category = emp_firm.good_category
+            labor_plans[household.household_id] = household.plan_labor_supply(
                 gov_benefit,
                 mean_posted_wage=mean_posted_wage,
                 category_posted_wages=category_posted_wage_signals,
                 employer_category=employer_category,
-                category_expected_prices=tick.category_expected_prices,
+                category_expected_prices=cat_exp_prices,
+                _cfg=cfg,
+                _everyday=count_bank,
             )
-            tick.household_labor_plans[household.household_id] = labor_plan
             if bank is not None:
-                household.maybe_request_consumption_loan(bank=bank)
+                household.maybe_request_consumption_loan(bank=bank, _everyday=count_bank)
         if total_education_spending > 0:
             self._collect_misc_revenue(total_education_spending)
         self._normalize_household_labor_plans(
@@ -3325,8 +4339,13 @@ class Economy:
             private_payroll_ids = {
                 firm.firm_id for firm in self.firms if is_private_payroll_firm(self, firm)
             }
+        cfg_labor = get_config()
+        hh_cfg_labor = cfg_labor.households
+        everyday_labor = cfg_labor.payment_sequence == "income_first" and hh_cfg_labor.everyday_banking
+        weekly_learning_labor = bool(hh_cfg_labor.skills_dynamics and hh_cfg_labor.skills_weekly_learning)
+        cur_tick_labor = self.current_tick
+        firm_lookup_get = self.firm_lookup.get
         for household in self.households:
-            anchor = None
             if household.skills_level < 0.4:
                 anchor = wage_anchor_low
             elif household.skills_level > 0.7:
@@ -3336,9 +4355,9 @@ class Economy:
 
             hh_outcome = household_labor_outcomes[household.household_id]
             new_employer_id = hh_outcome.get("employer_id")
-            if new_employer_id is not None and new_employer_id in self.firm_lookup:
-                employer_firm = self.firm_lookup[new_employer_id]
-                if household.household_id in employer_firm.actual_wages:
+            if new_employer_id is not None:
+                employer_firm = firm_lookup_get(new_employer_id)
+                if employer_firm is not None and household.household_id in employer_firm.actual_wages:
                     resolved_wage = employer_firm.actual_wages[household.household_id]
                     if resolved_wage != hh_outcome.get("wage"):
                         hh_outcome = dict(hh_outcome)
@@ -3353,7 +4372,8 @@ class Economy:
                 if new_employer_id is None and household.runs_firm_id is not None:
                     hh_outcome = {**hh_outcome, "employer_category": self.firm_lookup[household.runs_firm_id].good_category}
                 household.apply_labor_outcome(
-                    hh_outcome, market_wage_anchor=anchor, current_tick=self.current_tick,
+                    hh_outcome, market_wage_anchor=anchor, current_tick=cur_tick_labor,
+                    _hh_config=hh_cfg_labor, _everyday=everyday_labor, _weekly_learning=weekly_learning_labor,
                 )
 
         # Keep firm-side employee rosters aligned with household employment outcomes.
@@ -3361,7 +4381,7 @@ class Economy:
         self._sync_firm_employee_rosters()
         # Resolve scheduled contract amounts before deciding what work is funded.
         # The helper retains its existing roster order, eligibility and RNG.
-        if self.current_tick % 50 == 0:
+        if cur_tick_labor % 50 == 0:
             self._update_continuing_employee_wages()
         if payment_arm:
             enforce_private_payroll(self, firm_labor_outcomes, household_labor_outcomes)
@@ -3370,7 +4390,8 @@ class Economy:
             self._record_failed_hiring_events(tick.firm_production_plans, firm_labor_outcomes)
         for household, anchor in deferred_private_history:
             household._apply_labor_history(
-                self._trade_of(household), market_wage_anchor=anchor, current_tick=self.current_tick,
+                self._trade_of(household), market_wage_anchor=anchor, current_tick=cur_tick_labor,
+                _hh_config=hh_cfg_labor, _everyday=everyday_labor, _weekly_learning=weekly_learning_labor,
             )
         if CONFIG.households.skills_dynamics:
             # After roster sync, so employment status is final for the week.
@@ -4075,10 +5096,14 @@ class Economy:
                 for hid, row in self.payment_book.paid_income.items()
             }
             food_names = {firm.good_name for firm in self.firms if firm.good_category == "Food"}
-            self.payment_state["prior_essential_food_cost"] = {
-                hid: sum(float(cost) for name, cost in costs.items() if name in food_names)
-                for hid, costs in self.payment_book.household_purchase_cost.items()
-            }
+            prior_food: Dict[int, float] = {}
+            for hid, costs in self.payment_book.household_purchase_cost.items():
+                total_fc = 0.0
+                for name, cost in costs.items():
+                    if name in food_names:
+                        total_fc += cost
+                prior_food[hid] = total_fc
+            self.payment_state["prior_essential_food_cost"] = prior_food
             land_taxes = tick.tax_plan["property_taxes"] if self.government.supports_land_tax else {}
             self.payment_state["prior_settled_firm_operating_cashflow"] = {
                 firm.firm_id: (
@@ -4737,31 +5762,30 @@ class Economy:
             )
             reservation_cap = max(max_wage_offer, minimum_wage, benefit_floor)
 
+        force_search = self.force_unemployed_search
+        clamp_res = self.clamp_unemployed_reservation
+        clamp_ticks = self.unemployed_reservation_clamp_ticks
+        can_clamp = clamp_res and reservation_cap > 0.0
         for household in self.households:
             household_id = household.household_id
-            plan = household_labor_plans.get(household_id)
-            if plan is None:
+            if household_id not in household_labor_plans:
                 continue
+            plan = household_labor_plans[household_id]
 
-            if not household.can_work:
+            if household.health < 0.10:
                 plan["searching_for_job"] = False
                 continue
 
-            if self.force_unemployed_search and (not household.has_work):
-                if not bool(plan.get("searching_for_job", False)):
+            if household.employer_id is None and household.runs_firm_id is None:
+                if force_search and not plan.get("searching_for_job", False):
                     plan["searching_for_job"] = True
                     forced_search += 1
 
-            if (
-                self.clamp_unemployed_reservation
-                and (not household.has_work)
-                and household.unemployment_duration >= self.unemployed_reservation_clamp_ticks
-                and reservation_cap > 0.0
-            ):
-                reservation_wage = float(plan.get("reservation_wage", household.reservation_wage))
-                if reservation_wage > reservation_cap:
-                    plan["reservation_wage"] = reservation_cap
-                    reservation_clamps += 1
+                if can_clamp and household.unemployment_duration >= clamp_ticks:
+                    reservation_wage = plan["reservation_wage"] if "reservation_wage" in plan else household.reservation_wage
+                    if reservation_wage > reservation_cap:
+                        plan["reservation_wage"] = reservation_cap
+                        reservation_clamps += 1
 
         self.last_labor_plan_adjustments = {
             "labor_forced_search_adjustments": float(forced_search),
@@ -5369,18 +6393,26 @@ class Economy:
         medical_only = np.zeros(n_households, dtype=np.bool_)
         assigned = np.zeros(n_households, dtype=np.bool_)
 
+        firm_lookup = self.firm_lookup
         for idx, household in enumerate(self.households):
             household_id = household.household_id
             household_ids[idx] = household_id
 
-            plan = household_labor_plans.get(household_id, {})
-            skills[idx] = float(plan.get("skills_level", household.skills_level))
-            reservation_wages[idx] = float(plan.get("reservation_wage", household.reservation_wage))
-            searching[idx] = bool(plan.get("searching_for_job", False))
-            can_work[idx] = household.can_work
-            medical_only[idx] = bool(plan.get("medical_only", False))
+            plan = household_labor_plans[household_id] if household_id in household_labor_plans else None
+            if plan is not None:
+                skills[idx] = plan["skills_level"] if "skills_level" in plan else household.skills_level
+                reservation_wages[idx] = plan["reservation_wage"] if "reservation_wage" in plan else household.reservation_wage
+                searching[idx] = bool(plan["searching_for_job"]) if "searching_for_job" in plan else False
+                medical_only[idx] = bool(plan["medical_only"]) if "medical_only" in plan else False
+                is_job_switching = bool(plan["job_switching"]) if "job_switching" in plan else False
+            else:
+                skills[idx] = household.skills_level
+                reservation_wages[idx] = household.reservation_wage
+                is_job_switching = False
 
-            if not can_work[idx]:
+            hh_can_work = household.health >= 0.10
+            can_work[idx] = hh_can_work
+            if not hh_can_work:
                 household_labor_outcomes[household_id] = {
                     "employer_id": None,
                     "wage": 0.0,
@@ -5390,12 +6422,9 @@ class Economy:
 
             # Keep incumbents by default (unless they are in planned layoffs or
             # actively job-switching — job-switchers re-enter the labor pool).
-            is_job_switching = bool(household_labor_plans.get(household_id, {}).get("job_switching", False))
-            if household.is_employed and household_id not in planned_layoffs_set and not is_job_switching:
-                employer_id = household.employer_id
-                employer_category = None
-                if employer_id is not None and employer_id in self.firm_lookup:
-                    employer_category = self.firm_lookup[employer_id].good_category
+            employer_id = household.employer_id
+            if employer_id is not None and household_id not in planned_layoffs_set and not is_job_switching:
+                employer_category = firm_lookup[employer_id].good_category if employer_id in firm_lookup else None
                 household_labor_outcomes[household_id] = {
                     "employer_id": employer_id,
                     "wage": household.wage,
@@ -6009,18 +7038,33 @@ class Economy:
         self.last_tick_pre_purchase_deposit_withdrawals += total_withdrawn
 
     def _payment_withdraw_deposits(self, quotes: Dict[int, float]) -> None:
-        if self.bank is None:
+        bank = self.bank
+        if bank is None or not quotes:
             return
+        total_withdrawn = 0.0
         for hh in self.households:
-            needed = max(0.0, float(quotes.get(hh.household_id, 0.0)))
-            amount = min(needed, withdrawable_deposit(hh.bank_deposit))
+            hid = hh.household_id
+            if hid not in quotes:
+                continue
+            needed = quotes[hid]
+            if needed <= MONEY_EPS:
+                continue
+            dep = hh.bank_deposit
+            if dep <= MONEY_EPS:
+                continue
+            avail = DEPOSIT_ACCESS_SHARE * dep
+            amount = needed if needed <= avail else avail
             if amount <= MONEY_EPS:
                 continue
-            actual = self.bank.withdraw(hh.household_id, amount)
+            actual = bank.withdraw(hid, amount)
             hh.cash_balance += actual
-            hh.bank_deposit -= actual
-            hh.add_ledger_flow("bank", actual)
-            self.last_tick_pre_purchase_deposit_withdrawals += actual
+            hh.bank_deposit = dep - actual
+            if actual > 1e-12 or actual < -1e-12:
+                ledger = hh.last_tick_ledger
+                ledger["bank"] = (ledger["bank"] if "bank" in ledger else 0.0) + actual
+            total_withdrawn += actual
+        if total_withdrawn:
+            self.last_tick_pre_purchase_deposit_withdrawals += total_withdrawn
 
     def _payment_collect_direct_firm_loans(self) -> float:
         """Collect direct treasury claims after registered firm debt, before exits."""
@@ -6128,54 +7172,164 @@ class Economy:
         # so this avoids an O(H log H) sort each tick.
         household_lookup = self.household_lookup
         integer_targets = (int, np.integer)
+        id_to_idx_get = id_to_idx.get
+        unmet_by_firm = self.current_tick_unmet_demand_by_firm
+        unique_good_names = len(goods_to_indices) == n_firms
+        # Pre-initialize per-slot unmet accumulators from existing dicts to preserve float addition order.
+        firm_unmet_slot = [unmet_by_firm[fid] if fid in unmet_by_firm else 0.0 for fid in firm_ids]
+        firm_unmet_dirty = [False] * n_firms
+        firm_svc_unmet_slot = [services_unmet_by_firm[fid] if fid in services_unmet_by_firm else 0.0 for fid in firm_ids]
+        firm_svc_unmet_dirty = [False] * n_firms
+        cat_code_by_idx = [
+            0 if c == "food" else (1 if c == "services" else 2)
+            for c in firm_cat_by_idx
+        ]
         for household_id, consumption_plan in household_consumption_plans.items():
-            per_household_purchases[household_id] = {}
+            hh_purchases: Dict[str, Tuple[float, float]] = {}
+            per_household_purchases[household_id] = hh_purchases
             planned = consumption_plan["planned_purchases"]
+            if not planned:
+                continue
             # Performance-mode cached plan (legacy): quantities are reference
             # choices scaled to this week's budget, capped by current cash,
             # the budget, the planner's food spending ceiling and its one-unit
             # housing cap (audit B28a). Only the affordable part of an unfilled
             # order counts as unmet demand, and once the money is spent the
             # household stops scanning (audit B28b).
-            purchase_scale = consumption_plan.get("_purchase_scale")
-            if purchase_scale is not None:
-                budget_remaining = min(
-                    consumption_plan["budget"],
-                    max(0.0, household_lookup[household_id].cash_balance),
-                )
-                food_remaining = consumption_plan["_food_budget_cap"]
-                housing_remaining = 1.0
-                # Minimum-food money still owed to food: other goods cannot use
-                # it, and a food order is topped up to it (item 1b).
-                food_floor_remaining = consumption_plan.get("_food_floor", 0.0)
+            purchase_scale = consumption_plan["_purchase_scale"] if "_purchase_scale" in consumption_plan else None
+            if purchase_scale is None:
+                for target, desired_qty in planned.items():
+                    if desired_qty <= 0.0:
+                        continue
+                    if type(target) is int:
+                        if target not in id_to_idx:
+                            continue
+                        idx = id_to_idx[target]
+                    elif isinstance(target, integer_targets):
+                        idx = id_to_idx_get(int(target))
+                        if idx is None:
+                            continue
+                    else:
+                        idx = -1
+                    if idx >= 0:
+                        available = firm_remaining[idx]
+                        if available <= 0.0:
+                            cc = cat_code_by_idx[idx]
+                            if cc == 0:
+                                _unmet_food += desired_qty
+                            elif cc == 1:
+                                _unmet_services += desired_qty
+                                firm_svc_unmet_slot[idx] += desired_qty
+                                firm_svc_unmet_dirty[idx] = True
+                            firm_unmet_slot[idx] += desired_qty
+                            firm_unmet_dirty[idx] = True
+                            continue
+                        if desired_qty <= available:
+                            qty = desired_qty
+                        else:
+                            qty = available
+                            _unmet = desired_qty - qty
+                            cc = cat_code_by_idx[idx]
+                            if cc == 0:
+                                _unmet_food += _unmet
+                            elif cc == 1:
+                                _unmet_services += _unmet
+                                firm_svc_unmet_slot[idx] += _unmet
+                                firm_svc_unmet_dirty[idx] = True
+                            firm_unmet_slot[idx] += _unmet
+                            firm_unmet_dirty[idx] = True
+                        firm_remaining[idx] = available - qty
+                        price = firm_prices[idx]
+                        firm_units_sold[idx] += qty
+                        rev = qty * price
+                        firm_revenue[idx] += rev
+
+                        gname = firm_goods[idx]
+                        if unique_good_names or gname not in hh_purchases:
+                            hh_purchases[gname] = (qty, price)
+                        else:
+                            prev_qty, prev_price = hh_purchases[gname]
+                            total_qty = prev_qty + qty
+                            if total_qty > 0.0:
+                                hh_purchases[gname] = (total_qty, (prev_qty * prev_price + rev) / total_qty)
+                        continue
+
+                    # Good-name target: spread across sorted firms
+                    good_name = target
+                    idx_list = goods_to_indices.get(good_name)
+                    if not idx_list:
+                        continue
+                    cursor = good_cursor.get(good_name, 0)
+                    n_idx = len(idx_list)
+                    while cursor < n_idx and firm_remaining[idx_list[cursor]] <= 0.0:
+                        cursor += 1
+                    good_cursor[good_name] = cursor
+
+                    remaining = desired_qty
+                    total_bought = 0.0
+                    price_sum = 0.0
+                    for scan in range(cursor, n_idx):
+                        if remaining <= 0.0:
+                            break
+                        s_idx = idx_list[scan]
+                        available = firm_remaining[s_idx]
+                        if available <= 0.0:
+                            continue
+                        qty = remaining if remaining <= available else available
+                        firm_remaining[s_idx] = available - qty
+                        price = firm_prices[s_idx]
+                        rev = qty * price
+                        firm_units_sold[s_idx] += qty
+                        firm_revenue[s_idx] += rev
+                        total_bought += qty
+                        price_sum += rev
+                        remaining -= qty
+
+                    if remaining > 0.0:
+                        _cat = _good_name_to_cat.get(good_name, "")
+                        if _cat == "food":
+                            _unmet_food += remaining
+                        elif _cat == "services":
+                            _unmet_services += remaining
+                    if total_bought > 0.0:
+                        hh_purchases[good_name] = (total_bought, price_sum / total_bought)
+                continue
+
+            budget_remaining = min(
+                consumption_plan["budget"],
+                max(0.0, household_lookup[household_id].cash_balance),
+            )
+            food_remaining = consumption_plan["_food_budget_cap"]
+            housing_remaining = 1.0
+            # Minimum-food money still owed to food: other goods cannot use
+            # it, and a food order is topped up to it (item 1b).
+            food_floor_remaining = consumption_plan.get("_food_floor", 0.0)
 
             for target, desired_qty in planned.items():
-                if purchase_scale is not None:
-                    if budget_remaining <= 0:
-                        break
-                    desired_qty *= purchase_scale
+                if budget_remaining <= 0:
+                    break
+                desired_qty *= purchase_scale
                 if desired_qty <= 0:
                     continue
 
                 # Direct firm id target (check for both int and np.integer)
                 if isinstance(target, integer_targets):
-                    idx = id_to_idx.get(int(target))  # Convert np.int32 to Python int for dict lookup
+                    idx = id_to_idx_get(int(target))  # Convert np.int32 to Python int for dict lookup
                     if idx is None:
                         continue
-                    if purchase_scale is not None:
-                        if firm_cat_by_idx[idx] == "housing":
-                            desired_qty = min(desired_qty, housing_remaining)
-                        if firm_prices[idx] > 0:
-                            if firm_cat_by_idx[idx] == "food":
-                                limit = min(budget_remaining, food_remaining)
-                                desired_qty = max(
-                                    desired_qty, min(food_floor_remaining, limit) / firm_prices[idx]
-                                )
-                            else:
-                                limit = budget_remaining - food_floor_remaining
-                            desired_qty = min(desired_qty, max(0.0, limit) / firm_prices[idx])
-                        if desired_qty <= 0:
-                            continue
+                    if firm_cat_by_idx[idx] == "housing":
+                        desired_qty = min(desired_qty, housing_remaining)
+                    if firm_prices[idx] > 0:
+                        if firm_cat_by_idx[idx] == "food":
+                            limit = min(budget_remaining, food_remaining)
+                            desired_qty = max(
+                                desired_qty, min(food_floor_remaining, limit) / firm_prices[idx]
+                            )
+                        else:
+                            limit = budget_remaining - food_floor_remaining
+                        desired_qty = min(desired_qty, max(0.0, limit) / firm_prices[idx])
+                    if desired_qty <= 0:
+                        continue
                     available = firm_remaining[idx]
                     if available <= 0:
                         _cat = firm_cat_by_idx[idx]
@@ -6206,22 +7360,21 @@ class Economy:
                         record_firm_unmet(firm_ids[idx], _unmet)
                     firm_remaining[idx] -= qty
                     price = firm_prices[idx]
-                    if purchase_scale is not None:
-                        budget_remaining -= qty * price
-                        if firm_cat_by_idx[idx] == "food":
-                            food_remaining -= qty * price
-                            food_floor_remaining = max(0.0, food_floor_remaining - qty * price)
-                        elif firm_cat_by_idx[idx] == "housing":
-                            housing_remaining -= qty
+                    budget_remaining -= qty * price
+                    if firm_cat_by_idx[idx] == "food":
+                        food_remaining -= qty * price
+                        food_floor_remaining = max(0.0, food_floor_remaining - qty * price)
+                    elif firm_cat_by_idx[idx] == "housing":
+                        housing_remaining -= qty
                     firm_units_sold[idx] += qty
                     firm_revenue[idx] += qty * price
 
                     gname = firm_goods[idx]
-                    prev_qty, prev_price = per_household_purchases[household_id].get(gname, (0.0, 0.0))
+                    prev_qty, prev_price = hh_purchases.get(gname, (0.0, 0.0))
                     total_qty = prev_qty + qty
                     if total_qty > 0:
                         avg_price = ((prev_qty * prev_price) + (qty * price)) / total_qty
-                        per_household_purchases[household_id][gname] = (total_qty, avg_price)
+                        hh_purchases[gname] = (total_qty, avg_price)
                     continue
 
                 # Good-name target: spread across sorted firms
@@ -6242,30 +7395,28 @@ class Economy:
                 total_bought = 0.0
                 price_sum = 0.0
                 good_is_housing = _good_name_to_cat.get(good_name, "") == "housing"
-                if purchase_scale is not None and good_is_housing:
+                if good_is_housing:
                     remaining = min(remaining, housing_remaining)
 
                 for scan in range(cursor, n_idx):
                     if remaining <= 0:
                         break
                     idx = idx_list[scan]
-                    if purchase_scale is not None:
-                        limit = (min(budget_remaining, food_remaining)
-                                 if firm_cat_by_idx[idx] == "food" else budget_remaining)
-                        if limit <= 0:
-                            break
+                    limit = (min(budget_remaining, food_remaining)
+                             if firm_cat_by_idx[idx] == "food" else budget_remaining)
+                    if limit <= 0:
+                        break
                     available = firm_remaining[idx]
                     if available <= 0:
                         continue
                     qty = min(remaining, available)
-                    if purchase_scale is not None and firm_prices[idx] > 0:
+                    if firm_prices[idx] > 0:
                         qty = min(qty, limit / firm_prices[idx])
                     firm_remaining[idx] -= qty
                     price = firm_prices[idx]
-                    if purchase_scale is not None:
-                        budget_remaining -= qty * price
-                        if firm_cat_by_idx[idx] == "food":
-                            food_remaining -= qty * price
+                    budget_remaining -= qty * price
+                    if firm_cat_by_idx[idx] == "food":
+                        food_remaining -= qty * price
                     firm_units_sold[idx] += qty
                     firm_revenue[idx] += qty * price
                     total_bought += qty
@@ -6274,24 +7425,29 @@ class Economy:
 
                 if remaining > 0:
                     _cat = _good_name_to_cat.get(good_name, "")
-                    if purchase_scale is not None:
-                        limit = min(budget_remaining, food_remaining) if _cat == "food" else budget_remaining
-                        minimum_price = good_min_positive_price[good_name]
-                        if minimum_price > 0:
-                            remaining = min(remaining, max(0.0, limit) / minimum_price)
+                    limit = min(budget_remaining, food_remaining) if _cat == "food" else budget_remaining
+                    minimum_price = good_min_positive_price[good_name]
+                    if minimum_price > 0:
+                        remaining = min(remaining, max(0.0, limit) / minimum_price)
                     if _cat == "food":
                         _unmet_food += remaining
                     elif _cat == "services":
                         _unmet_services += remaining
 
-                if purchase_scale is not None and good_is_housing:
+                if good_is_housing:
                     housing_remaining -= total_bought
 
                 if total_bought > 0:
-                    per_household_purchases[household_id][good_name] = (
+                    hh_purchases[good_name] = (
                         total_bought,
                         price_sum / total_bought
                     )
+
+        for idx in range(n_firms):
+            if firm_unmet_dirty[idx]:
+                unmet_by_firm[firm_ids[idx]] = firm_unmet_slot[idx]
+            if firm_svc_unmet_dirty[idx]:
+                services_unmet_by_firm[firm_ids[idx]] = firm_svc_unmet_slot[idx]
 
         self.food_unmet_demand += _unmet_food
         self.services_unmet_demand += _unmet_services
@@ -6497,62 +7653,46 @@ class Economy:
         if not self.households:
             return
 
-        hc = CONFIG.households
+        hc = get_config().households
         households = self.households
         n = len(households)
 
-        employed = np.fromiter((h.has_work for h in households), dtype=np.bool_, count=n)
-        wages = np.fromiter((h.wage + h.manager_pay for h in households), dtype=np.float64, count=n)
-        expected_wages = np.fromiter((h.expected_wage for h in households), dtype=np.float64, count=n)
+        # Single attrgetter pass for all 22 wellbeing fields (None becomes NaN).
+        table = np.fromiter(
+            chain.from_iterable(map(_READ_WELLBEING, households)),
+            dtype=np.float64,
+            count=n * len(_WELLBEING_FIELDS),
+        ).reshape(n, len(_WELLBEING_FIELDS))
 
-        happiness = np.fromiter((h.happiness for h in households), dtype=np.float64, count=n)
-        morale = np.fromiter((h.morale for h in households), dtype=np.float64, count=n)
-        health = np.fromiter((h.health for h in households), dtype=np.float64, count=n)
+        employed = (~np.isnan(table[:, 0])) | (~np.isnan(table[:, 1]))
+        wages = table[:, 2] + table[:, 3]
+        expected_wages = table[:, 4]
 
-        happiness_decay = np.fromiter((h.happiness_decay_rate for h in households), dtype=np.float64, count=n)
-        morale_decay = np.fromiter((h.morale_decay_rate for h in households), dtype=np.float64, count=n)
-        health_decay = np.fromiter((h.health_decay_rate for h in households), dtype=np.float64, count=n)
+        happiness = table[:, 5]
+        morale = table[:, 6]
+        health = table[:, 7]
 
-        # Poverty and wealth loss read liquid wealth (cash + bank deposits).
-        # The deposit sweep and bank withdrawals move money between the two
-        # within the tick, so reading cash alone scored saving as a loss and
-        # parked savers below the poverty line (PR7 investigation, item 3).
-        liquid_wealth = np.fromiter(
-            (household_liquid_wealth(h.cash_balance, h.bank_deposit) for h in households),
-            dtype=np.float64, count=n,
-        )
-        liquid_prev = np.fromiter(
-            (household_liquid_wealth(h.last_tick_cash_start, h.last_tick_deposit_start) for h in households),
-            dtype=np.float64, count=n,
-        )
-        housing_met = np.fromiter((h.met_housing_need for h in households), dtype=np.bool_, count=n)
-        food_consumed = np.fromiter((h.food_consumed_this_tick for h in households), dtype=np.float64, count=n)
-        min_food = np.fromiter((h.min_food_per_tick for h in households), dtype=np.float64, count=n)
-        services_consumed = np.fromiter((h.services_consumed_this_tick for h in households), dtype=np.float64, count=n)
+        happiness_decay = table[:, 8]
+        morale_decay = table[:, 9]
+        health_decay = table[:, 10]
 
-        # Per-agent morale parameters (randomized per household); the midpoint
-        # fallbacks are constant, so compute them once rather than per household.
+        # Poverty and wealth loss read liquid wealth (cash + max(0, bank deposits)).
+        liquid_wealth = table[:, 11] + np.maximum(table[:, 12], 0.0)
+        liquid_prev = table[:, 13] + np.maximum(table[:, 14], 0.0)
+        housing_met = table[:, 15] != 0.0
+        food_consumed = table[:, 16]
+        min_food = table[:, 17]
+        services_consumed = table[:, 18]
+
         default_emp_boost = sum(hc.morale_employed_boost_range) / 2.0
         default_unemp_penalty = sum(hc.morale_unemployed_penalty_range) / 2.0
         default_unhoused_penalty = sum(hc.morale_unhoused_penalty_range) / 2.0
-        morale_emp_boost = np.fromiter(
-            (h.morale_employed_boost if h.morale_employed_boost is not None
-             else default_emp_boost
-             for h in households),
-            dtype=np.float64, count=n
-        )
-        morale_unemp_penalty = np.fromiter(
-            (h.morale_unemployed_penalty if h.morale_unemployed_penalty is not None
-             else default_unemp_penalty
-             for h in households),
-            dtype=np.float64, count=n
-        )
-        morale_unhoused_penalty = np.fromiter(
-            (h.morale_unhoused_penalty if h.morale_unhoused_penalty is not None
-             else default_unhoused_penalty
-             for h in households),
-            dtype=np.float64, count=n
-        )
+        m_emp_raw = table[:, 19]
+        m_unemp_raw = table[:, 20]
+        m_unh_raw = table[:, 21]
+        morale_emp_boost = np.where(np.isnan(m_emp_raw), default_emp_boost, m_emp_raw)
+        morale_unemp_penalty = np.where(np.isnan(m_unemp_raw), default_unemp_penalty, m_unemp_raw)
+        morale_unhoused_penalty = np.where(np.isnan(m_unh_raw), default_unhoused_penalty, m_unh_raw)
 
         # --- Happiness ---
         happiness_change = np.zeros(n, dtype=np.float64)
@@ -8566,9 +9706,14 @@ class Economy:
         if total_investment <= 0.0 or not self.households:
             return
         per_household = total_investment / len(self.households)
-        for hh in self.households:
-            hh.cash_balance += per_household
-            hh.add_ledger_flow("other", per_household)
+        if per_household > 1e-12:
+            for hh in self.households:
+                hh.cash_balance += per_household
+                ledger = hh.last_tick_ledger
+                ledger["other"] = (ledger["other"] if "other" in ledger else 0.0) + per_household
+        else:
+            for hh in self.households:
+                hh.cash_balance += per_household
 
     def _offer_consumption_loans(self) -> None:
         """Phase 2a: Process household consumption loan requests.
@@ -9110,7 +10255,10 @@ class Economy:
             }
             return  # No housing available
 
-        rent_share = CONFIG.labor_market.rent_affordability_share
+        lm = get_config().labor_market
+        rent_share = lm.rent_affordability_share
+        rent_tracks = lm.rent_tracks_posted_price
+        gov_benefit = self.government.get_unemployment_benefit_level()
         receipts: Dict[int, float] = {}
         self.legacy_rent_receipts = receipts
         eviction_count = 0
@@ -9120,9 +10268,10 @@ class Economy:
 
         # Phase 1: Check affordability and evict households who can't pay
         for household in self.households:
-            if household.renting_from_firm_id is not None:
+            rfid = household.renting_from_firm_id
+            if rfid is not None:
                 # Find the housing firm
-                housing_firm = housing_firm_by_id.get(household.renting_from_firm_id)
+                housing_firm = housing_firm_by_id[rfid] if rfid in housing_firm_by_id else None
 
                 if housing_firm is None:
                     # Firm no longer exists, evict household
@@ -9140,16 +10289,22 @@ class Economy:
                     )
                     continue
 
-                household.monthly_rent = self._lease_rent_due(household, housing_firm)
+                if rent_tracks:
+                    p = float(housing_firm.price)
+                    rent_due = p if p > 0.0 else 0.0
+                else:
+                    rent_due = household.monthly_rent
+                household.monthly_rent = rent_due
 
                 # Affordability: income stream (wage or benefit) + 25% of accessible
                 # liquidity (cash + 90% of bank deposits). Households with savings
                 # are not evicted just because their cash buffer dipped low.
-                income = household.wage if household.employer_id is not None else self.government.get_unemployment_benefit_level()
-                accessible_liquidity = household_accessible_liquidity(household.cash_balance, household.bank_deposit)
-                max_affordable_rent = self._max_affordable_rent(income, accessible_liquidity)
+                income = household.wage if household.employer_id is not None else gov_benefit
+                dep = household.bank_deposit
+                accessible_liquidity = household.cash_balance + DEPOSIT_ACCESS_SHARE * (dep if dep > 0.0 else 0.0)
+                max_affordable_rent = income * rent_share + accessible_liquidity * 0.25
 
-                if household.monthly_rent > max_affordable_rent or accessible_liquidity < household.monthly_rent:
+                if rent_due > max_affordable_rent or accessible_liquidity < rent_due:
                     # EVICTION: Can't afford rent (income gate or insufficient liquidity)
                     housing_firm.current_tenants.remove(household.household_id)
                     household.renting_from_firm_id = None
@@ -9168,7 +10323,7 @@ class Economy:
                     )
                 else:
                     # Pay rent: top up cash from deposits if needed (money-conserving).
-                    if not self._ensure_cash_for_payment(household, household.monthly_rent):
+                    if household.cash_balance + 1e-9 < rent_due and not self._ensure_cash_for_payment(household, rent_due):
                         # Rare: liquidity check passed but withdrawal capped (e.g., bank
                         # reserves dry). Treat as eviction for this tick.
                         housing_firm.current_tenants.remove(household.household_id)
@@ -9186,21 +10341,24 @@ class Economy:
                             severity=1.0,
                         )
                         continue
-                    household.cash_balance -= household.monthly_rent
-                    household.add_ledger_flow("rent", -household.monthly_rent)
-                    housing_firm.cash_balance += household.monthly_rent
-                    receipts[housing_firm.firm_id] = receipts.get(housing_firm.firm_id, 0.0) + household.monthly_rent
+                    household.cash_balance -= rent_due
+                    if rent_due > 1e-12:
+                        ledger = household.last_tick_ledger
+                        ledger["rent"] = (ledger["rent"] if "rent" in ledger else 0.0) - rent_due
+                    housing_firm.cash_balance += rent_due
+                    hfid = housing_firm.firm_id
+                    receipts[hfid] = (receipts[hfid] if hfid in receipts else 0.0) + rent_due
                     household.owns_housing = True
 
         # Phase 2: Match homeless households with available units
         homeless_households = [h for h in self.households if h.renting_from_firm_id is None]
 
         # Sort homeless by effective income (wage > benefit > 0) so employed get priority
-        gov_benefit = self.government.get_unemployment_benefit_level()
-        homeless_households.sort(
-            key=lambda h: h.wage if h.is_employed else gov_benefit,
-            reverse=True,
-        )
+        if len(homeless_households) > 1:
+            homeless_households.sort(
+                key=lambda h: h.wage if h.employer_id is not None else gov_benefit,
+                reverse=True,
+            )
 
         for household in homeless_households:
             income = household.wage if household.employer_id is not None else gov_benefit
@@ -9473,10 +10631,23 @@ class Economy:
         if not healthcare_firms:
             return
 
+        cfg = get_config()
+        hc = cfg.households
+        seed = int(cfg.random_seed)
+        plan_interval = max(1, int(hc.healthcare_plan_interval_ticks))
+        max_visits = max(1, int(hc.healthcare_episode_max_visits))
+        max_gap = max(1, int(hc.healthcare_followup_gap_max_ticks))
+        cur_tick = self.current_tick
         for household in self.households:
             if household.queued_healthcare_firm_id is not None:
                 continue
-            if not household.should_request_healthcare_service(self.current_tick):
+            if not household.should_request_healthcare_service(
+                cur_tick,
+                _seed=seed,
+                _plan_interval=plan_interval,
+                _max_visits=max_visits,
+                _max_gap=max_gap,
+            ):
                 continue
 
             provider = self._choose_healthcare_provider(household, healthcare_firms)
@@ -9485,11 +10656,11 @@ class Economy:
 
             provider.healthcare_queue.append(household.household_id)
             household.queued_healthcare_firm_id = provider.firm_id
-            household.healthcare_queue_enter_tick = self.current_tick
+            household.healthcare_queue_enter_tick = cur_tick
             provider.healthcare_requests_last_tick += 1.0
             self.healthcare_requests_this_tick += 1.0
 
-        alpha = max(0.0, min(1.0, CONFIG.firms.healthcare_arrivals_ema_alpha))
+        alpha = max(0.0, min(1.0, cfg.firms.healthcare_arrivals_ema_alpha))
         for firm in healthcare_firms:
             arrivals = max(0.0, firm.healthcare_requests_last_tick)
             firm.healthcare_arrivals_ema = alpha * arrivals + (1.0 - alpha) * max(0.0, firm.healthcare_arrivals_ema)
@@ -9991,45 +11162,78 @@ class Economy:
 
         everyday = everyday_banking()
         food_price = self._median_posted_price("food") if everyday else 0.0
+        has_interest = payout_factor > 0.0 and bool(intended_interests)
+        is_legacy = self.payment_sequence == "legacy"
+        rate_multiplier = 1.0 + (bank.deposit_rate - 0.01) * 20.0
+        if rate_multiplier < 0.5:
+            rate_multiplier = 0.5
+        elif rate_multiplier > 2.0:
+            rate_multiplier = 2.0
+        min_spend_floor = min_wage if min_wage >= 50.0 else 50.0
+        sweeps_total = 0.0
+        withdraw_total = 0.0
+        bank_accept = bank.accept_deposit
 
         for hh in self.households:
+            hid = hh.household_id
             # Pay interest on existing deposits (income goes to cash, not compounded into deposit)
-            intended = intended_interests.get(hh.household_id, 0.0)
-            interest = intended * payout_factor
-            if interest > 0.0:
-                bank.cash_reserves -= interest
-                bank.last_tick_deposit_interest_paid += interest
-                hh.cash_balance += interest
-                hh.add_ledger_flow("bank", interest)
+            if has_interest and hid in intended_interests:
+                interest = intended_interests[hid] * payout_factor
+                if interest > 0.0:
+                    bank.cash_reserves -= interest
+                    bank.last_tick_deposit_interest_paid += interest
+                    hh.cash_balance += interest
+                    if interest > 1e-12:
+                        ledger = hh.last_tick_ledger
+                        ledger["bank"] = (ledger["bank"] if "bank" in ledger else 0.0) + interest
 
             if everyday:
                 rent = hh.monthly_rent if hh.renting_from_firm_id is not None else 0.0
-                self._bank_cash(hh, money_to_bank(
-                    hh.cash_balance, hh.last_consumption_spending, hh.min_food_per_tick * food_price, rent))
+                shopping = hh.last_consumption_spending
+                food_cost = hh.min_food_per_tick * food_price
+                need = shopping if shopping >= food_cost else food_cost
+                excess = hh.cash_balance - need - rent
+                if excess > 1.0:
+                    hh.cash_balance -= excess
+                    hh.bank_deposit += excess
+                    bank_accept(hid, excess)
+                    ledger = hh.last_tick_ledger
+                    ledger["bank"] = (ledger["bank"] if "bank" in ledger else 0.0) - excess
+                    sweeps_total += excess
                 continue
 
             # Per-household liquidity buffer: buffer_weeks × estimated weekly spending
-            weekly_spend = max(hh.last_consumption_spending, min_wage, 50.0)
+            last_spend = hh.last_consumption_spending
+            weekly_spend = last_spend if last_spend >= min_spend_floor else min_spend_floor
             liquidity_floor = weekly_spend * hh.deposit_buffer_weeks
 
-            if hh.cash_balance > liquidity_floor:
-                # Fix 22: Higher deposit rate → deposit more; lower rate → deposit less
-                rate_multiplier = 1.0 + (bank.deposit_rate - 0.01) * 20.0
-                rate_multiplier = max(0.5, min(2.0, rate_multiplier))
-                adjusted_fraction = hh.deposit_fraction * rate_multiplier
-
-                # Deposit a fraction of excess
-                excess = hh.cash_balance - liquidity_floor
-                self._bank_cash(hh, excess * adjusted_fraction)
-            elif self.payment_sequence == "legacy" and hh.cash_balance < liquidity_floor * 0.5 and hh.bank_deposit > 0.0:
+            hh_cash = hh.cash_balance
+            if hh_cash > liquidity_floor:
+                deposit_amt = (hh_cash - liquidity_floor) * (hh.deposit_fraction * rate_multiplier)
+                if deposit_amt > 1.0:
+                    hh.cash_balance = hh_cash - deposit_amt
+                    hh.bank_deposit += deposit_amt
+                    bank_accept(hid, deposit_amt)
+                    ledger = hh.last_tick_ledger
+                    ledger["bank"] = (ledger["bank"] if "bank" in ledger else 0.0) - deposit_amt
+                    sweeps_total += deposit_amt
+            elif is_legacy and hh_cash < liquidity_floor * 0.5 and hh.bank_deposit > 0.0:
                 # Cash critically low — withdraw from deposits
-                shortfall = liquidity_floor * 0.5 - hh.cash_balance
-                withdraw = min(shortfall, hh.bank_deposit)
-                actual = bank.withdraw(hh.household_id, withdraw)
-                hh.bank_deposit -= actual
-                hh.cash_balance += actual
-                hh.add_ledger_flow("bank", actual)
-                self.last_tick_pre_purchase_deposit_withdrawals += actual
+                shortfall = liquidity_floor * 0.5 - hh_cash
+                dep = hh.bank_deposit
+                withdraw = shortfall if shortfall <= dep else dep
+                actual = bank.withdraw(hid, withdraw)
+                hh.bank_deposit = dep - actual
+                hh.cash_balance = hh_cash + actual
+                if actual > 1e-12 or actual < -1e-12:
+                    ledger = hh.last_tick_ledger
+                    ledger["bank"] = (ledger["bank"] if "bank" in ledger else 0.0) + actual
+                withdraw_total += actual
+
+        if sweeps_total:
+            self.last_tick_end_tick_deposit_sweeps += sweeps_total
+        if withdraw_total:
+            self.last_tick_pre_purchase_deposit_withdrawals += withdraw_total
 
     def _update_credit_scores(self) -> None:
         """Phase 11.4: Periodic credit score adjustments based on financial health signals.
@@ -10074,17 +11278,19 @@ class Economy:
             if existing_debt > bank.firm_debt_cap_weeks * max(firm.trailing_revenue_12t, 1.0):
                 bank.update_firm_credit_score(fid, -0.02)
 
+        tick_mod_8 = self.current_tick % 8 == 0
+        hh_scores = bank.household_credit_scores
         for hh in self.households:
-            hid = hh.household_id
-            # Employment stability bonus (unemployment_duration == 0 for 8+ ticks
-            # is approximated by checking employed + low duration)
-            if hh.has_work and hh.unemployment_duration == 0:
-                # Only award every 8th tick to approximate "8+ consecutive ticks"
-                if self.current_tick % 8 == 0:
-                    bank.update_household_credit_score(hid, +0.01)
-            # Unemployment penalty
-            if not hh.has_work and hh.unemployment_duration >= 4:
-                bank.update_household_credit_score(hid, -0.01)
+            has_work = hh.employer_id is not None or hh.runs_firm_id is not None
+            if has_work:
+                if tick_mod_8 and hh.unemployment_duration == 0:
+                    hid = hh.household_id
+                    s = (hh_scores[hid] if hid in hh_scores else 0.5) + 0.01
+                    hh_scores[hid] = 1.0 if s > 1.0 else s
+            elif hh.unemployment_duration >= 4:
+                hid = hh.household_id
+                s = (hh_scores[hid] if hid in hh_scores else 0.5) - 0.01
+                hh_scores[hid] = 0.0 if s < 0.0 else s
 
     def _issue_medical_loan(self, household: "HouseholdAgent", amount: float) -> bool:
         """Issue bank credit, then treasury-funded credit; the legacy fallback runs only with no bank.
@@ -10305,23 +11511,64 @@ class Economy:
 
         # Household metrics
         if self.households:
-            # One pass for the employment and work-ability counts.
-            employed_households = []
+            # Single pass across households collecting all exact Python float lists
+            # and counts so builtin sum() compensation and ordering are preserved.
+            household_count = len(self.households)
+            everyday = everyday_banking()
+            min_wage_floor = float(self.government.get_minimum_wage())
+            floor_bound_cutoff = min_wage_floor + 1e-9
+            poverty_threshold = self.government.min_cash_threshold
+
+            employed_wages: List[float] = []
+            positive_wages_total = 0.0
+            floor_bound = 0
             only_run_a_shop = 0
             can_work_count = 0
             labor_force_unemployed_count = 0
+            food_spend_list: List[float] = []
+            household_cash: List[float] = []
+            wealth: List[float] = []
+            happiness_list: List[float] = []
+            morale_list: List[float] = []
+            health_list: List[float] = []
+            skills_list: List[float] = []
+            savings_rate_list: List[float] = []
+            deposits_list: List[float] = []
+            below_poverty_count = 0
+
             for h in self.households:
-                is_employed = h.is_employed
-                if is_employed:
-                    employed_households.append(h)
-                elif h.has_work:
+                emp_id = h.employer_id
+                has_work = emp_id is not None or h.runs_firm_id is not None
+                if emp_id is not None:
+                    w = h.wage
+                    employed_wages.append(w)
+                    if w > 0.0:
+                        positive_wages_total += w
+                    if w <= floor_bound_cutoff:
+                        floor_bound += 1
+                elif has_work:
                     only_run_a_shop += 1
-                if h.can_work:
+                if h.health >= 0.10:
                     can_work_count += 1
-                    if not h.has_work:
+                    if not has_work:
                         labor_force_unemployed_count += 1
-            household_count = len(self.households)
-            employed_count = len(employed_households) + only_run_a_shop
+                fs = getattr(h, "last_food_spend", 0.0)
+                food_spend_list.append(float(fs) if fs else 0.0)
+                c = h.cash_balance
+                dep = h.bank_deposit
+                household_cash.append(c)
+                deposits_list.append(dep)
+                w_val = (c + (dep if dep > 0.0 else 0.0)) if everyday else c
+                wealth.append(w_val)
+                if w_val < poverty_threshold:
+                    below_poverty_count += 1
+                happiness_list.append(h.happiness)
+                morale_list.append(h.morale)
+                health_list.append(h.health)
+                skills_list.append(h.skills_level)
+                savings_rate_list.append(h.savings_rate_target)
+
+            employed_count = len(employed_wages) + only_run_a_shop
             unemployed_count = household_count - employed_count
             cannot_work_count = household_count - can_work_count
 
@@ -10339,26 +11586,24 @@ class Economy:
             jobless_rate_total_population = unemployed_count / household_count
             metrics["labor_force_unemployment_rate"] = labor_force_unemployment_rate
             metrics["jobless_rate_total_population"] = jobless_rate_total_population
+            gov_cfg = get_config().government
             metrics["unemployment_rate"] = (
                 jobless_rate_total_population
-                if bool(CONFIG.government.count_cannot_work_as_unemployed)
+                if bool(gov_cfg.count_cannot_work_as_unemployed)
                 else labor_force_unemployment_rate
             )
             metrics["recession_warning"] = float(
                 metrics["labor_force_unemployment_rate"]
-                >= float(CONFIG.government.recession_policy_warning_unemployment_threshold)
+                >= float(gov_cfg.recession_policy_warning_unemployment_threshold)
             )
 
             # Wage statistics
-            if employed_households:
-                wages = [h.wage for h in employed_households]
-                metrics["mean_wage"] = sum(wages) / len(wages)
-                metrics["median_wage"] = float(np.median(wages))
-                metrics["min_wage"] = min(wages)
-                metrics["max_wage"] = max(wages)
-                min_wage_floor = float(self.government.get_minimum_wage())
-                floor_bound = sum(1 for h in employed_households if h.wage <= min_wage_floor + 1e-9)
-                metrics["wage_floor_binding_share"] = floor_bound / len(employed_households)
+            if employed_wages:
+                metrics["mean_wage"] = sum(employed_wages) / len(employed_wages)
+                metrics["median_wage"] = float(np.median(employed_wages))
+                metrics["min_wage"] = min(employed_wages)
+                metrics["max_wage"] = max(employed_wages)
+                metrics["wage_floor_binding_share"] = floor_bound / len(employed_wages)
             else:
                 metrics["mean_wage"] = 0.0
                 metrics["median_wage"] = 0.0
@@ -10366,26 +11611,23 @@ class Economy:
                 metrics["max_wage"] = 0.0
                 metrics["wage_floor_binding_share"] = 0.0
 
-            food_spend = [float(getattr(h, "last_food_spend", 0.0) or 0.0) for h in self.households]
-            metrics["household_food_spend_total"] = float(sum(food_spend))
-            metrics["household_food_spend_mean"] = float(sum(food_spend) / len(food_spend)) if food_spend else 0.0
+            food_spend_total = float(sum(food_spend_list))
+            metrics["household_food_spend_total"] = food_spend_total
+            metrics["household_food_spend_mean"] = food_spend_total / household_count
 
             # Household cash/wealth. The total is summed in household order as
             # before; one sorted copy serves the median, Gini, percentiles and
-            # shares (order statistics do not depend on input order). sorted()
-            # keeps the original objects: builtin sum() compensates only for
-            # exact floats, so converting np.float64 to float changes its result.
-            household_cash = [h.cash_balance for h in self.households]
+            # shares (order statistics do not depend on input order).
             total_household_cash = sum(household_cash)
             sorted_cash = sorted(household_cash)
             sorted_cash_arr = np.array(sorted_cash, dtype=np.float64)
             metrics["total_household_cash"] = total_household_cash
-            metrics["mean_household_cash"] = total_household_cash / len(household_cash)
+            metrics["mean_household_cash"] = total_household_cash / household_count
             metrics["median_household_cash"] = float(np.median(sorted_cash_arr))
 
             # Wealth: with everyday_banking it includes the bank deposit, otherwise it is cash alone.
-            wealth = [savings_held(h) for h in self.households]
-            total_wealth, sorted_wealth = sum(wealth), sorted(wealth)
+            total_wealth = sum(wealth)
+            sorted_wealth = sorted(wealth)
 
             # Wealth inequality - Gini coefficient
             metrics["gini_coefficient"] = self._gini_from_sorted(sorted_wealth)
@@ -10411,13 +11653,20 @@ class Economy:
                 metrics["bottom_50_percent_share"] = 0.0
 
             # Wellbeing metrics
-            metrics["mean_happiness"] = sum(h.happiness for h in self.households) / len(self.households)
-            metrics["mean_morale"] = sum(h.morale for h in self.households) / len(self.households)
-            metrics["mean_health"] = sum(h.health for h in self.households) / len(self.households)
+            metrics["mean_happiness"] = sum(happiness_list) / household_count
+            metrics["mean_morale"] = sum(morale_list) / household_count
+            metrics["mean_health"] = sum(health_list) / household_count
 
             # Skills
-            metrics["mean_skills"] = sum(h.skills_level for h in self.households) / len(self.households)
+            metrics["mean_skills"] = sum(skills_list) / household_count
+            _single_pass_hh_welfare = (
+                positive_wages_total,
+                sum(savings_rate_list) / household_count,
+                sum(deposits_list),
+                below_poverty_count,
+            )
         else:
+            _single_pass_hh_welfare = None
             metrics.update({
                 "total_households": 0, "employed_count": 0, "unemployed_count": 0,
                 "unemployment_rate": 0.0, "mean_wage": 0.0, "median_wage": 0.0,
@@ -10728,26 +11977,15 @@ class Economy:
                 "gain_total": self.research_totals["gain"],
             }
 
-        # Fix 23: Wage dynamics
-        if self.households:
-            employed_hh = [h for h in self.households if h.is_employed and h.wage > 0]
-            if employed_hh:
-                wages_list = [h.wage for h in employed_hh]
-                total_wages = sum(wages_list)
-                total_rev = gdp_this_tick
-                metrics["labor_share_of_revenue"] = total_wages / max(total_rev, 1.0)
-            else:
-                metrics["labor_share_of_revenue"] = 0.0
-
-            # Household welfare
-            metrics["avg_savings_rate"] = (
-                sum(h.savings_rate_target for h in self.households) / len(self.households)
+        # Fix 23: Wage dynamics & household welfare (reuses single-pass results above)
+        if _single_pass_hh_welfare is not None:
+            positive_wages_total, avg_savings_rate, total_bank_deposits, below_poverty_count = _single_pass_hh_welfare
+            metrics["labor_share_of_revenue"] = (
+                positive_wages_total / max(gdp_this_tick, 1.0) if positive_wages_total > 0.0 else 0.0
             )
-            metrics["total_bank_deposits"] = sum(h.bank_deposit for h in self.households)
-            poverty_threshold = gov.min_cash_threshold
-            metrics["households_below_poverty"] = sum(
-                1 for h in self.households if savings_held(h) < poverty_threshold
-            )
+            metrics["avg_savings_rate"] = avg_savings_rate
+            metrics["total_bank_deposits"] = total_bank_deposits
+            metrics["households_below_poverty"] = below_poverty_count
 
         # Money supply and drift (Fix 23: core macro signal)
         bank_reserves = self.bank.cash_reserves if self.bank is not None else 0.0

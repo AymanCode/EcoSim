@@ -64,6 +64,12 @@ class DatabaseManager:
         self.db_path = db_path
         self.conn = sqlite3.connect(db_path, check_same_thread=False)
         self.conn.row_factory = sqlite3.Row  # Return rows as dicts
+        # WAL + NORMAL synchronous dramatically cuts per-commit fsync latency
+        # while keeping full transactional atomicity and crash durability.
+        if db_path != ":memory:":
+            self.conn.execute("PRAGMA journal_mode=WAL")
+        self.conn.execute("PRAGMA synchronous=NORMAL")
+        self.conn.execute("PRAGMA temp_store=MEMORY")
 
     def apply_schema(self, schema_path: str = None):
         """Create any missing SQLite warehouse objects.

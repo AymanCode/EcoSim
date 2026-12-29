@@ -40,17 +40,17 @@ DEPOSIT_ACCESS_SHARE = 0.90
 
 def withdrawable_deposit(deposit: float) -> float:
     """Deposit money a household can withdraw this tick: 90% of a positive balance."""
-    return DEPOSIT_ACCESS_SHARE * max(0.0, deposit)
+    return DEPOSIT_ACCESS_SHARE * (deposit if deposit > 0.0 else 0.0)
 
 
 def liquid_wealth(cash: float, deposit: float) -> float:
     """Cash plus the whole positive deposit balance (#32's liquid wealth)."""
-    return cash + max(0.0, deposit)
+    return cash + (deposit if deposit > 0.0 else 0.0)
 
 
 def accessible_liquidity(cash: float, deposit: float) -> float:
     """Cash plus the withdrawable share of a positive deposit balance."""
-    return cash + withdrawable_deposit(deposit)
+    return cash + DEPOSIT_ACCESS_SHARE * (deposit if deposit > 0.0 else 0.0)
 
 
 def liquid_wealth_array(cash: np.ndarray, deposit: np.ndarray) -> np.ndarray:

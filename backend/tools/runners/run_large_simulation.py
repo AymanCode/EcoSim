@@ -22,15 +22,18 @@ import sqlite3
 import sys
 import time
 from collections import deque, defaultdict
+from itertools import chain
+from operator import attrgetter
 from pathlib import Path
 from typing import Dict, List, Optional
 
 import numpy as np
 
 from agents import BankAgent, HouseholdAgent, FirmAgent, GovernmentAgent
-from config import CONFIG
+from config import CONFIG, get_config
 from economy import Economy
-from household_banking import savings_held
+from household_banking import everyday_banking, savings_held
+from household_liquidity import liquid_wealth_array
 from firm_research import RESEARCH_CATEGORIES, sample_initial_quality
 from owned_bank import set_up_owned_bank
 
@@ -405,6 +408,26 @@ def init_database(db_path: str):
     conn.close()
 
 
+_STATS_FIELDS = (
+    "cash_balance",
+    "bank_deposit",
+    "happiness",
+    "morale",
+    "health",
+    "employer_id",
+    "runs_firm_id",
+    "wage",
+    "expected_wage",
+    "min_food_per_tick",
+    "food_consumed_last_tick",
+    "owns_housing",
+    "renting_from_firm_id",
+    "met_housing_need",
+    "pending_healthcare_visits",
+)
+_READ_STATS_FIELDS = attrgetter(*_STATS_FIELDS)
+
+
 def compute_household_stats(households: List[HouseholdAgent]) -> Dict[str, float]:
     """Vectorized snapshot of household metrics for reuse."""
     if not households:
@@ -436,33 +459,53 @@ def compute_household_stats(households: List[HouseholdAgent]) -> Dict[str, float
             "pending_healthcare_visits_total": 0,
         }
 
-    cash = np.array([h.cash_balance for h in households], dtype=float)
-    happiness = np.array([h.happiness for h in households], dtype=float)
-    morale = np.array([h.morale for h in households], dtype=float)
-    health = np.array([h.health for h in households], dtype=float)
-    performance = np.array([h.get_performance_multiplier() for h in households], dtype=float)
-    employment = np.array([1.0 if h.has_work else 0.0 for h in households], dtype=float)
-    employed_wages = np.array([h.wage for h in households if h.is_employed], dtype=float)
-    expected_wages = np.array([h.expected_wage for h in households], dtype=float)
-    unemployed_expected_wages = np.array([h.expected_wage for h in households if not h.has_work], dtype=float)
-    food_security = np.array([_food_security_ratio(h) for h in households], dtype=float)
-    housing_security = np.array([1.0 if _housing_security_flag(h) else 0.0 for h in households], dtype=float)
-    pending_healthcare_visits = np.array(
-        [max(0, int(getattr(h, "pending_healthcare_visits", 0))) for h in households],
-        dtype=float,
-    )
+    n = len(households)
+    n_fields = len(_STATS_FIELDS)
+    # Single C-level attrgetter pass across all households (None -> NaN).
+    table = np.fromiter(
+        chain.from_iterable(map(_READ_STATS_FIELDS, households)),
+        dtype=np.float64,
+        count=n * n_fields,
+    ).reshape(n, n_fields)
 
-    total_households = int(cash.size)
-    employed_count = int(employment.sum())
-    unemployed_count = int(total_households - employed_count)
-    unemployment_rate = 1.0 - (employment.mean() if employment.size else 0.0)
+    cash = table[:, 0]
+    deposit = table[:, 1]
+    happiness = table[:, 2]
+    morale = table[:, 3]
+    health = table[:, 4]
+    is_employed = ~np.isnan(table[:, 5])
+    has_work = is_employed | (~np.isnan(table[:, 6]))
+    wages_all = table[:, 7]
+    expected_wages = table[:, 8]
+    min_food = np.maximum(0.1, table[:, 9])
+    food_consumed = table[:, 10]
+    food_security = np.clip(food_consumed / min_food, 0.0, 1.0)
+    housing_secure = (table[:, 11] != 0.0) | (~np.isnan(table[:, 12])) | (table[:, 13] != 0.0)
+    pending_healthcare = np.maximum(0.0, table[:, 14])
+
+    hc = get_config().households
+    wellbeing_score = (
+        morale * hc.performance_morale_weight
+        + health * hc.performance_health_weight
+        + happiness * hc.performance_happiness_weight
+    )
+    perf_range = hc.performance_max_multiplier - hc.performance_min_multiplier
+    performance = hc.performance_min_multiplier + wellbeing_score * perf_range
+
+    employed_wages = wages_all[is_employed]
+    unemployed_expected_wages = expected_wages[~has_work]
+
+    total_households = n
+    employed_count = int(has_work.sum())
+    unemployed_count = total_households - employed_count
+    unemployment_rate = 1.0 - (employed_count / total_households)
     mean_wage = float(employed_wages.mean()) if employed_wages.size else 0.0
     median_wage = float(np.median(employed_wages)) if employed_wages.size else 0.0
 
-    wealth = np.sort(np.array([savings_held(h) for h in households], dtype=float))
+    wealth = np.sort(liquid_wealth_array(cash, deposit) if everyday_banking() else cash)
     total_wealth = float(wealth.sum())
     if wealth.size > 1 and total_wealth > 0.0:
-        index = np.arange(1, wealth.size + 1, dtype=float)
+        index = np.arange(1, wealth.size + 1, dtype=np.float64)
         gini = float((2.0 * np.dot(index, wealth)) / (wealth.size * total_wealth) - (wealth.size + 1.0) / wealth.size)
         top10_start = int(wealth.size * 0.9)
         bottom50_end = int(wealth.size * 0.5)
@@ -473,6 +516,8 @@ def compute_household_stats(households: List[HouseholdAgent]) -> Dict[str, float
         top10_share = 0.0
         bottom50_share = 0.0
 
+    homeless_count = int((~housing_secure).sum())
+
     return {
         "total_households": total_households,
         "employed_count": employed_count,
@@ -480,7 +525,7 @@ def compute_household_stats(households: List[HouseholdAgent]) -> Dict[str, float
         "unemployment_rate": unemployment_rate,
         "mean_wage": mean_wage,
         "median_wage": median_wage,
-        "mean_expected_wage": float(expected_wages.mean()) if expected_wages.size else 0.0,
+        "mean_expected_wage": float(expected_wages.mean()),
         "mean_unemployed_expected_wage": float(unemployed_expected_wages.mean()) if unemployed_expected_wages.size else 0.0,
         "mean_cash": float(cash.mean()),
         "median_cash": float(np.median(cash)),
@@ -496,9 +541,9 @@ def compute_household_stats(households: List[HouseholdAgent]) -> Dict[str, float
         "health_below_50_share": float((health < 0.5).mean()),
         "happiness_below_50_share": float((happiness < 0.5).mean()),
         "food_insecure_share": float((food_security < 0.999).mean()),
-        "housing_insecure_share": float((housing_security < 0.5).mean()),
-        "homeless_household_count": int((housing_security < 0.5).sum()),
-        "pending_healthcare_visits_total": int(pending_healthcare_visits.sum()),
+        "housing_insecure_share": float(homeless_count / total_households),
+        "homeless_household_count": homeless_count,
+        "pending_healthcare_visits_total": int(pending_healthcare.sum()),
     }
 
 
@@ -531,32 +576,60 @@ def _housing_security_flag(household: HouseholdAgent) -> bool:
 def compute_household_snapshot_rows(households: List[HouseholdAgent]) -> List[Dict[str, object]]:
     """Build sampled warehouse rows for the full household population."""
     rows: List[Dict[str, object]] = []
+    append = rows.append
+    prev_hid = -1
+    is_sorted = True
     for household in households:
-        rows.append({
-            "household_id": int(household.household_id),
-            "state": _classify_household_state(household),
-            "medical_status": str((household.medical_training_status or "none").lower()),
-            "employer_id": household.workplace_id,
-            "is_employed": bool(household.has_work),
-            "can_work": bool(household.can_work),
+        hid = int(household.household_id)
+        if hid < prev_hid:
+            is_sorted = False
+        prev_hid = hid
+        raw_med = household.medical_training_status
+        med_status = raw_med.lower() if raw_med else "none"
+        emp_id = household.employer_id
+        runs_id = household.runs_firm_id
+        has_work = emp_id is not None or runs_id is not None
+        workplace_id = emp_id if emp_id is not None else runs_id
+        state = "MED_SCHOOL" if med_status == "student" else ("WORKING" if has_work else "UNEMPLOYED")
+        req_food = household.min_food_per_tick
+        if req_food < 0.1:
+            req_food = 0.1
+        fs = household.food_consumed_last_tick / req_food
+        if fs < 0.0:
+            fs = 0.0
+        elif fs > 1.0:
+            fs = 1.0
+        pending = household.pending_healthcare_visits
+        append({
+            "household_id": hid,
+            "state": state,
+            "medical_status": med_status,
+            "employer_id": workplace_id,
+            "is_employed": has_work,
+            "can_work": household.health >= 0.10,
             "cash_balance": float(household.cash_balance),
-            "wage": float(household.weekly_earnings(0.0)),
-            "last_wage_income": float(getattr(household, "last_wage_income", 0.0)),
-            "last_transfer_income": float(getattr(household, "last_transfer_income", 0.0)),
-            "last_dividend_income": float(getattr(household, "last_dividend_income", 0.0)),
+            "wage": float(household.wage + household.manager_pay) if has_work else 0.0,
+            "last_wage_income": float(household.last_wage_income),
+            "last_transfer_income": float(household.last_transfer_income),
+            "last_dividend_income": float(household.last_dividend_income),
             "reservation_wage": float(household.reservation_wage),
             "expected_wage": float(household.expected_wage),
             "skill_level": float(household.skills_level),
             "health": float(household.health),
             "happiness": float(household.happiness),
             "morale": float(household.morale),
-            "food_security": float(_food_security_ratio(household)),
-            "housing_security": bool(_housing_security_flag(household)),
+            "food_security": float(fs),
+            "housing_security": bool(
+                household.owns_housing
+                or household.renting_from_firm_id is not None
+                or household.met_housing_need
+            ),
             "unemployment_duration": int(household.unemployment_duration),
-            "pending_healthcare_visits": int(max(0, getattr(household, "pending_healthcare_visits", 0))),
+            "pending_healthcare_visits": int(pending) if pending > 0 else 0,
         })
 
-    rows.sort(key=lambda row: int(row["household_id"]))
+    if not is_sorted:
+        rows.sort(key=lambda row: int(row["household_id"]))
     return rows
 
 

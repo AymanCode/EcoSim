@@ -6,11 +6,16 @@ and market adapters own physical supply; neither is a second cash release.
 
 from collections import defaultdict
 from math import fsum, isfinite
+from statistics import median as _median
 
 MONEY_EPS = 1e-6
 
 
 def _amount(value):
+    if type(value) is float:
+        if isfinite(value) and value >= 0.0:
+            return value
+        raise ValueError("payment amount must be finite and nonnegative")
     number = float(value)
     if not isfinite(number) or number < 0:
         raise ValueError("payment amount must be finite and nonnegative")
@@ -20,17 +25,31 @@ def _amount(value):
 def proportional(due, available):
     """Stable bounded allocation of one funded pool across named claims."""
     ordered = sorted((key, _amount(value)) for key, value in due.items() if value > MONEY_EPS)
+    if not ordered:
+        return {}
     total = sum(value for _, value in ordered)
-    available = min(_amount(available), total)
-    if total <= MONEY_EPS or available <= MONEY_EPS:
+    avail = _amount(available)
+    if avail > total:
+        avail = total
+    if total <= MONEY_EPS or avail <= MONEY_EPS:
         return {key: 0.0 for key, _ in ordered}
     allocated = {}
-    left = available
+    left = avail
+    last_idx = len(ordered) - 1
     for index, (key, value) in enumerate(ordered):
-        paid = min(value, max(0.0, left),
-                   max(0.0, available * value / total) if index != len(ordered) - 1 else value)
+        if index != last_idx:
+            raw = avail * value / total
+            paid = value if value < left else left
+            if raw < paid:
+                paid = raw if raw > 0.0 else 0.0
+            elif paid < 0.0:
+                paid = 0.0
+        else:
+            paid = value if value < left else (left if left > 0.0 else 0.0)
         allocated[key] = paid
-        left = max(0.0, left - paid)
+        left = left - paid
+        if left < 0.0:
+            left = 0.0
     return allocated
 
 
@@ -158,8 +177,9 @@ class PaymentBook:
             self.funded_wages_by_firm[fid] = current_total + old_total
             firm.hired_manager_pay = 0.0
             if firm.ceo_household_id is not None and firm.employees and available > MONEY_EPS:
-                import numpy as np
-                median = float(np.median([firm.actual_wages.get(hid, firm.wage_offer) for hid in firm.employees]))
+                actual_wages = firm.actual_wages
+                default_offer = firm.wage_offer
+                median = float(_median(actual_wages.get(hid, default_offer) for hid in firm.employees))
                 funded = min(available, MANAGER_WAGES * median, manager_pay_limit(economy, firm, median))
                 if funded > MONEY_EPS:
                     firm_payment_totals[fid] += funded
@@ -210,34 +230,60 @@ class PaymentBook:
         for fid, (hid, funded) in funded_ceo.items():
             self.funded_ceo[fid] = funded
             state["ceo_holds"][hid] = state["ceo_holds"].get(hid, 0.0) + funded
+        is_income_first = self.timing == "income_first"
+        unpaid_streaks = state["unpaid_streaks"]
+        ceo_holds = state["ceo_holds"]
+        paid_income = self.paid_income
+        wage_taxes = self.wage_taxes
+        late_income = self.late_income
+        unpaid_employed = self.unpaid_employed
+        has_mgr = bool(manager_gross)
         for hh in economy.households:
             hid = hh.household_id
-            gross, tax = payments[hid], _amount(taxes.get(hid, 0.0))
-            self.wage_taxes[hid] = tax
-            if hid in manager_gross:
+            gross = payments[hid]
+            tax = _amount(taxes.get(hid, 0.0))
+            wage_taxes[hid] = tax
+            if has_mgr and hid in manager_gross:
                 on_wage = tax * gross / (gross + manager_gross[hid])
-                self.paid_income[hid]["ceo_tax"] = tax - on_wage
-                state["ceo_holds"][hid] -= tax - on_wage
+                ceo_tax = tax - on_wage
+                ceo_holds[hid] -= ceo_tax
                 tax = on_wage
-            net = max(0.0, gross - tax)
-            self.paid_income[hid]["gross"] = gross
-            self.paid_income[hid]["net"] = net
-            self.paid_income[hid]["tax"] = tax
-            if self.timing == "income_first":
+            else:
+                ceo_tax = 0.0
+            net = gross - tax
+            if net < 0.0:
+                net = 0.0
+            row = paid_income.get(hid)
+            if row is None:
+                paid_income[hid] = {"gross": gross, "net": net, "tax": tax, "benefit": 0.0, "ceo": 0.0, "ceo_tax": ceo_tax}
+            else:
+                row["gross"] = gross
+                row["net"] = net
+                row["tax"] = tax
+                if ceo_tax:
+                    row["ceo_tax"] = ceo_tax
+            if is_income_first:
                 hh.cash_balance += net
             else:
-                self.late_income[hid] += net
-            hh.add_ledger_flow("wage", gross)
-            hh.add_ledger_flow("taxes", -tax)
+                late_income[hid] += net
+            ledger = getattr(hh, "last_tick_ledger", None)
+            if ledger is not None:
+                if gross > 1e-12 or gross < -1e-12:
+                    ledger["wage"] = ledger.get("wage", 0.0) + gross
+                if tax > 1e-12 or tax < -1e-12:
+                    ledger["taxes"] = ledger.get("taxes", 0.0) - tax
+            else:
+                hh.add_ledger_flow("wage", gross)
+                hh.add_ledger_flow("taxes", -tax)
             hh.last_wage_income = gross
             hh.last_other_income = -tax
-            shortfall = max(0.0, current_due_by_worker[hid] - current_payments[hid])
+            shortfall = current_due_by_worker[hid] - current_payments[hid]
             if hh.employer_id is not None and shortfall > MONEY_EPS:
-                streak = state["unpaid_streaks"].get(hid, 0) + 1
-                state["unpaid_streaks"][hid] = streak
-                self.unpaid_employed[hid] = {"shortfall": shortfall, "claim": arrears_by_worker[hid], "duration": streak}
-            else:
-                state["unpaid_streaks"].pop(hid, None)
+                streak = unpaid_streaks.get(hid, 0) + 1
+                unpaid_streaks[hid] = streak
+                unpaid_employed[hid] = {"shortfall": shortfall, "claim": arrears_by_worker[hid], "duration": streak}
+            elif hid in unpaid_streaks:
+                del unpaid_streaks[hid]
         withholding = sum(self.wage_taxes.values())
         economy.government.cash_balance += withholding
         state["restrictions"]["withholding"] += withholding
@@ -247,23 +293,43 @@ class PaymentBook:
         if self.benefits_settled:
             return
         economy = self.economy
-        eligible = {h.household_id: economy.government.get_unemployment_benefit_level() for h in economy.households if not h.has_work}
-        allocation = proportional(eligible, economy.payment_state["restrictions"]["B"])
+        ben_level = economy.government.get_unemployment_benefit_level()
+        eligible = {
+            h.household_id: ben_level
+            for h in economy.households
+            if h.employer_id is None and h.runs_firm_id is None
+        }
+        restrictions = economy.payment_state["restrictions"]
+        allocation = proportional(eligible, restrictions["B"])
+        gov = economy.government
+        benefits = self.benefits
+        paid_income = self.paid_income
+        hh_lookup = economy.household_lookup
+        is_income_first = self.timing == "income_first"
+        late_income = self.late_income
+        total_paid = 0.0
         for hid, paid in allocation.items():
-            if paid <= 0:
+            if paid <= 0.0:
                 continue
-            economy.payment_state["restrictions"]["B"] -= paid
-            economy.government.cash_balance -= paid
-            self.benefits[hid] = paid
-            self.paid_income[hid]["benefit"] += paid
-            hh = economy.household_lookup[hid]
+            restrictions["B"] -= paid
+            gov.cash_balance -= paid
+            total_paid += paid
+            benefits[hid] = paid
+            paid_income[hid]["benefit"] += paid
+            hh = hh_lookup[hid]
             hh.last_transfer_income = paid
-            hh.add_ledger_flow("transfers", paid)
-            if self.timing == "income_first":
+            ledger = getattr(hh, "last_tick_ledger", None)
+            if ledger is not None:
+                if paid > 1e-12:
+                    ledger["transfers"] = ledger.get("transfers", 0.0) + paid
+            else:
+                hh.add_ledger_flow("transfers", paid)
+            if is_income_first:
                 hh.cash_balance += paid
             else:
-                self.late_income[hid] += paid
-        self.denied_benefits = max(0.0, sum(eligible.values()) - sum(allocation.values()))
+                late_income[hid] += paid
+        denied = sum(eligible.values()) - total_paid
+        self.denied_benefits = denied if denied > 0.0 else 0.0
         if self.food_credit_recipients:
             from food_credit import issue
             issue(self)
@@ -287,57 +353,89 @@ class PaymentBook:
             del self.economy.payment_state["ceo_holds"][hid]
 
     def commit_sale(self, household, firm, qty, price, *, public_amount=0.0, bank_amount=0.0, kind="goods"):
-        qty, price = _amount(qty), _amount(price)
-        public_amount, bank_amount = _amount(public_amount), _amount(bank_amount)
-        balances = self.economy.payment_state.get("food_credit", {})
-        food_week = getattr(self.economy, "government_food_week", None)
-        food_sale = (self.food_price_rules or food_week or balances) and kind == "goods" and firm.good_category.lower() == "food"
-        if self.food_price_rules and food_sale and price != self.economy._legal_food_price(firm, price):
+        qty = _amount(qty)
+        price = _amount(price)
+        public_amount = _amount(public_amount) if public_amount != 0.0 else 0.0
+        bank_amount = _amount(bank_amount) if bank_amount != 0.0 else 0.0
+        economy = self.economy
+        balances = economy.payment_state.get("food_credit")
+        food_week = getattr(economy, "government_food_week", None)
+        is_goods = kind == "goods"
+        food_sale = (
+            is_goods
+            and (self.food_price_rules or food_week or balances)
+            and firm.good_category.lower() == "food"
+        )
+        if self.food_price_rules and food_sale and price != economy._legal_food_price(firm, price):
             return False
         total = qty * price
         private = total - public_amount - bank_amount
         hid = household.household_id
         credit = 0.0
         if balances and food_sale:
-            credit = min(balances.get(hid, 0.0), max(0.0, private))
-            private -= credit
-        if private < -MONEY_EPS or private > max(0.0, household.cash_balance) + MONEY_EPS:
+            bal = balances.get(hid, 0.0)
+            if bal > 0.0 and private > 0.0:
+                credit = bal if bal < private else private
+                private -= credit
+        hh_cash = household.cash_balance
+        cash_pos = hh_cash if hh_cash > 0.0 else 0.0
+        if private < -MONEY_EPS or private > cash_pos + MONEY_EPS:
             return False
-        restriction = "care" if kind == "care" and public_amount > 0 else "G"
-        if public_amount > self.economy.payment_state["restrictions"].get(restriction, 0.0) + MONEY_EPS:
-            return False
-        if bank_amount > self.medical_funding_pending[household.household_id] + MONEY_EPS:
-            return False
-        household.cash_balance -= max(0.0, private)
-        if credit:
-            balances[hid] -= credit
-            if balances[hid] == 0:
+        if public_amount > 0.0:
+            restriction = "care" if kind == "care" else "G"
+            if public_amount > economy.payment_state["restrictions"].get(restriction, 0.0) + MONEY_EPS:
+                return False
+        if bank_amount > 0.0:
+            if bank_amount > self.medical_funding_pending[hid] + MONEY_EPS:
+                return False
+            rem_med = self.medical_funding_pending[hid] - bank_amount
+            self.medical_funding_pending[hid] = rem_med if rem_med > 0.0 else 0.0
+        if private > 0.0:
+            household.cash_balance = hh_cash - private
+        if credit > 0.0:
+            new_bal = balances[hid] - credit
+            if new_bal == 0:
                 del balances[hid]
+            else:
+                balances[hid] = new_bal
             self.food_credit_redeemed += credit
             self.food_credit_spent_by_household[hid] += credit
-        if bank_amount:
-            self.medical_funding_pending[household.household_id] = max(0.0, self.medical_funding_pending[household.household_id] - bank_amount)
-        if kind != "care" and private > 0:
-            household.add_ledger_flow("goods", -private)
-            self.household_purchase_cost[household.household_id][firm.good_name] += private
-        if public_amount:
-            self.economy._payment_spend_restriction(restriction, public_amount)
+        not_care = kind != "care"
+        if not_care and private > 0.0:
+            if private > 1e-12:
+                ledger = getattr(household, "last_tick_ledger", None)
+                if ledger is not None:
+                    ledger["goods"] = ledger.get("goods", 0.0) - private
+                else:
+                    household.add_ledger_flow("goods", -private)
+            self.household_purchase_cost[hid][firm.good_name] += private
+        if public_amount > 0.0:
+            economy._payment_spend_restriction("care" if kind == "care" else "G", public_amount)
+        fid = firm.firm_id
         self.clearing_cash += total
-        self.clearing_payables[firm.firm_id] += total
-        self.receipts[firm.firm_id]["units_sold"] += qty
-        self.receipts[firm.firm_id]["revenue"] += total
+        self.clearing_payables[fid] += total
+        rec = self.receipts[fid]
+        rec["units_sold"] += qty
+        rec["revenue"] += total
         if food_week and food_sale:
             food_week["receipts"] += total
-            food_week["cash_paid"] += max(0.0, private)
+            food_week["cash_paid"] += private if private > 0.0 else 0.0
             food_week["credit_redeemed"] += credit
             food_week["subsidy_paid"] += public_amount
             food_week["filled_units"] += qty
-            self.economy.government_food_households[hid]["filled_units"] += qty
-        if kind != "care":
-            before_qty, before_price = self.purchases[household.household_id].get(firm.good_name, (0.0, 0.0))
-            merged = before_qty + qty
-            if merged:
-                self.purchases[household.household_id][firm.good_name] = (merged, (before_qty * before_price + total) / merged)
+            economy.government_food_households[hid]["filled_units"] += qty
+        if not_care:
+            gname = firm.good_name
+            hh_p = self.purchases[hid]
+            prev = hh_p.get(gname)
+            if prev is None:
+                if qty:
+                    hh_p[gname] = (qty, total / qty)
+            else:
+                before_qty, before_price = prev
+                merged = before_qty + qty
+                if merged:
+                    hh_p[gname] = (merged, (before_qty * before_price + total) / merged)
         return True
 
     def release_firm_receipts(self, firm):

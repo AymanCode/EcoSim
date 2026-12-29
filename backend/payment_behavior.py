@@ -9,12 +9,18 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from household_liquidity import accessible_liquidity
+from household_liquidity import DEPOSIT_ACCESS_SHARE, accessible_liquidity
+
+_isfinite = math.isfinite
 
 
 def _finite(value: Any, label: str) -> float:
+    if type(value) is float:
+        if _isfinite(value):
+            return value
+        raise ValueError(f"{label} must be finite")
     number = float(value)
-    if not math.isfinite(number):
+    if not _isfinite(number):
         raise ValueError(f"{label} must be finite")
     return number
 
@@ -104,43 +110,72 @@ def planning_inputs(
     early_income = economy.payment_sequence == "income_first"
     benefit = (max(0.0, _finite(economy.government.get_unemployment_benefit_level(), "announced benefit"))
                if early_income and not settled_income else 0.0)
+    paid_income_get = book.paid_income.get if (settled_income and book is not None) else None
+    due_get = due_by_hid.get
+    dep_share = DEPOSIT_ACCESS_SHARE
     for household in economy.households:
         hid = household.household_id
-        wage = max(0.0, _finite(household.wage, "contract wage")) if household.is_employed else 0.0
-        record = book.paid_income.get(hid, {}) if settled_income else {}
-        net_wage = (max(0.0, _finite(record.get("net", 0.0), "funded take-home wages"))
-                    if settled_income else wage * (1.0 - beliefs[hid]))
+        if settled_income:
+            record = paid_income_get(hid)
+            if record is not None:
+                raw_net = record.get("net", 0.0)
+                net_wage = raw_net if (type(raw_net) is float and _isfinite(raw_net) and raw_net >= 0.0) else max(0.0, _finite(raw_net, "funded take-home wages"))
+                raw_ben = record.get("benefit", 0.0)
+                ben_paid = raw_ben if (type(raw_ben) is float and _isfinite(raw_ben) and raw_ben >= 0.0) else max(0.0, _finite(raw_ben, "funded benefits"))
+            else:
+                net_wage = 0.0
+                ben_paid = 0.0
+            expected_income = 0.0
+            received_income = net_wage + ben_paid
+        else:
+            if household.is_employed:
+                raw_w = household.wage
+                wage = raw_w if (type(raw_w) is float and _isfinite(raw_w) and raw_w >= 0.0) else max(0.0, _finite(raw_w, "contract wage"))
+            else:
+                wage = 0.0
+            net_wage = wage * (1.0 - beliefs[hid])
+            expected_income = (net_wage if household.has_work else benefit) if early_income else 0.0
+            received_income = 0.0
         net_wages.append(net_wage)
-        cash = _finite(household.cash_balance, "opening cash")
-        deposit = max(0.0, _finite(household.bank_deposit, "deposit"))
+
+        raw_cash = household.cash_balance
+        cash = raw_cash if (type(raw_cash) is float and _isfinite(raw_cash)) else _finite(raw_cash, "opening cash")
+        raw_dep = household.bank_deposit
+        if type(raw_dep) is float and _isfinite(raw_dep):
+            deposit = raw_dep if raw_dep > 0.0 else 0.0
+        else:
+            deposit = max(0.0, _finite(raw_dep, "deposit"))
         # A negative signed cash balance must first be repaired by any deposit
         # release before the remainder can finance an order.
-        opening_access = accessible_liquidity(cash, deposit)
-        nominal_access = max(0.0, opening_access)
-        expected_income = 0.0
-        if early_income and not settled_income:
-            expected_income = net_wage if household.has_work else benefit
-        received_income = (net_wage + max(0.0, _finite(record.get("benefit", 0.0), "funded benefits"))
-                           if settled_income else 0.0)
+        withdrawable = dep_share * deposit
+        opening_access = cash + withdrawable
+        nominal_access = opening_access if opening_access > 0.0 else 0.0
         # Settled cash already contains received income. Reconstruct the other
         # liquid stock only for savings drawdown, never for a second credit.
-        savings_access = (accessible_liquidity(cash - received_income, deposit)
-                          if settled_income else opening_access)
-        rent = (
-            max(0.0, _finite(household.monthly_rent, "weekly contract rent"))
-            if household.renting_from_firm_id is not None else 0.0
-        )
-        debt = max(0.0, _finite(due_by_hid.get(hid, 0.0), "indexed debt due"))
+        savings_access = (cash - received_income + withdrawable) if settled_income else opening_access
+        if household.renting_from_firm_id is not None:
+            raw_rent = household.monthly_rent
+            rent = raw_rent if (type(raw_rent) is float and _isfinite(raw_rent) and raw_rent >= 0.0) else max(0.0, _finite(raw_rent, "weekly contract rent"))
+        else:
+            rent = 0.0
+        raw_debt = due_get(hid, 0.0)
+        debt = raw_debt if (type(raw_debt) is float and _isfinite(raw_debt) and raw_debt >= 0.0) else max(0.0, _finite(raw_debt, "indexed debt due"))
         obligations = rent + debt
-        available.append(max(0.0, opening_access + expected_income - obligations))
+        disc = opening_access + expected_income - obligations
+        if disc < 0.0:
+            disc = 0.0
+        available.append(disc)
+        sav_liq = savings_access - obligations
+        if sav_liq < 0.0:
+            sav_liq = 0.0
         pressure[hid] = {
             "rent_due": rent, "loan_due": debt,
             "nominal_access": nominal_access,
             "expected_pre_shopping_income": expected_income,
             "received_pre_shopping_income": received_income,
-            "estimated_savings_liquidity": max(0.0, savings_access - obligations),
-            "obligation_pressure": obligations / max(nominal_access, 1.0),
-            "estimated_discretionary_liquidity": available[-1],
+            "estimated_savings_liquidity": sav_liq,
+            "obligation_pressure": obligations / (nominal_access if nominal_access >= 1.0 else 1.0),
+            "estimated_discretionary_liquidity": disc,
         }
     if book is not None:
         book.obligation_pressure = pressure
