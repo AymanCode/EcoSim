@@ -4,6 +4,35 @@ Notable changes and decisions for EcoSim, newest first. The project does not use
 
 ## Unreleased
 
+### 2026-12-29 · I made the simulation about three to four times faster
+
+This changes how fast a week is worked out, not what happens in it. Households, firms, banks and the government make the same decisions on the same schedule.
+
+**Before:**
+
+- Each household planned its shopping one at a time, and every read of a setting went through a slow lookup.
+- The live server saved to SQLite almost every week, because one week of tracked-household rows alone could fill a 50-row batch.
+- The live server waited at least 50 ms between weeks, even when a week was already slow to work out.
+
+**Now:**
+
+- Shopping plans are worked out for all households together, and settings are read directly. Goods sales, service rerouting, loan collection and the household updates repeat less work.
+- Tracked-household, labor, healthcare and regime rows wait for a 5,000-row batch (`ECOSIM_SNAPSHOT_BATCH_SIZE`). The weekly metrics still force a save at least every 50 weeks (`ECOSIM_TICK_BATCH_SIZE`), and ending a run saves the rest. The same rows are saved, but a crash can now lose up to about 50 weeks of them.
+- SQLite uses a write-ahead log (`journal_mode=WAL`, `synchronous=NORMAL`).
+- The server only waits when a week takes less than 20 ms, so small towns also play faster on screen.
+
+I ran both versions on the same machine with the same seeds:
+
+| Run | Before | After |
+|---|---|---|
+| 1,500 households, `income_first` | 434 ms a week | 127 ms a week |
+| 1,500 households, `legacy` | 295 ms a week | 82 ms a week |
+| 10,000 households, `income_first` | 2,047 ms a week | 693 ms a week |
+| 10,000 households, `legacy` | 1,818 ms a week | 462 ms a week |
+| Live server with saving, 2,500 households, `income_first` | 667 ms a week | 201 ms a week |
+
+Final household, firm and government cash, firm counts and saved row counts matched exactly. Five saved reference runs also matched, across `income_first`, `legacy`, `income_late` and two live server runs.
+
 ### 2026-12-27 · I added a goal-first government editor to town comparisons
 
 I can give each town a different goal or run a fixed town beside it. I can copy a government, change which group it favors and match the towns’ starting rules. I can save a type in this browser or take it to another browser without putting a key in the file.
