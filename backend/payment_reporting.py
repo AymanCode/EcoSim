@@ -37,35 +37,59 @@ def payment_snapshot(economy: Any) -> dict:
         }
 
     paid_income = getattr(book, "paid_income", {})
-    income = {
-        key: sum(float(row.get(field, 0.0)) for row in paid_income.values())
-        for key, field in (("ordinary_gross", "gross"), ("ordinary_net", "net"),
-                           ("ordinary_tax", "tax"), ("benefits_paid", "benefit"),
-                           ("ceo_paid", "ceo"), ("ceo_tax", "ceo_tax"))
-    }
-    income["benefits_denied"] = float(getattr(book, "denied_benefits", 0.0))
-    income["unpaid_employed_count"] = len(getattr(book, "unpaid_employed", {}))
-    income["unpaid_employed_shortfall"] = sum(
-        float(row.get("shortfall", 0.0)) for row in getattr(book, "unpaid_employed", {}).values()
-    )
+    inc_gross = inc_net = inc_tax = inc_ben = inc_ceo = inc_ceo_tax = 0.0
+    for row in paid_income.values():
+        if "gross" in row:
+            inc_gross += row["gross"]
+        if "net" in row:
+            inc_net += row["net"]
+        if "tax" in row:
+            inc_tax += row["tax"]
+        if "benefit" in row:
+            inc_ben += row["benefit"]
+        if "ceo" in row:
+            inc_ceo += row["ceo"]
+        if "ceo_tax" in row:
+            inc_ceo_tax += row["ceo_tax"]
+    unpaid_employed = getattr(book, "unpaid_employed", {})
     wage_claims = state.get("wage_claims", {})
-    income["wage_claim_count"] = len(wage_claims)
-    income["wage_claim_outstanding"] = sum(float(value) for value in wage_claims.values())
+    income = {
+        "ordinary_gross": float(inc_gross),
+        "ordinary_net": float(inc_net),
+        "ordinary_tax": float(inc_tax),
+        "benefits_paid": float(inc_ben),
+        "ceo_paid": float(inc_ceo),
+        "ceo_tax": float(inc_ceo_tax),
+        "benefits_denied": float(getattr(book, "denied_benefits", 0.0)),
+        "unpaid_employed_count": len(unpaid_employed),
+        "unpaid_employed_shortfall": sum(float(row.get("shortfall", 0.0)) for row in unpaid_employed.values()),
+        "wage_claim_count": len(wage_claims),
+        "wage_claim_outstanding": sum(float(value) for value in wage_claims.values()),
+    }
 
     rent_detail = getattr(book, "rent_detail", {})
+    rent_cur = rent_arr = rent_rel = 0.0
+    for row in rent_detail.values():
+        if "current" in row:
+            rent_cur += row["current"]
+        if "arrears" in row:
+            rent_arr += row["arrears"]
+        if "relief" in row:
+            rent_rel += row["relief"]
     rent = {
-        "current_paid": sum(float(row.get("current", 0.0)) for row in rent_detail.values()),
-        "arrears_paid": sum(float(row.get("arrears", 0.0)) for row in rent_detail.values()),
-        "relief_paid": sum(float(row.get("relief", 0.0)) for row in rent_detail.values()),
+        "current_paid": float(rent_cur),
+        "arrears_paid": float(rent_arr),
+        "relief_paid": float(rent_rel),
         "evictions_this_tick": int((getattr(economy, "last_housing_diagnostics", {}) or {}).get("eviction_count", 0)),
     }
     rent_arrears = 0.0
     rent_arrears_households = 0
     for household in economy.households:
-        arrears = max(0.0, float(getattr(household, "rent_arrears", 0.0)))
-        rent_arrears += arrears
-        rent_arrears_households += arrears > 0.0
-    rent["arrears_outstanding"] = rent_arrears
+        raw_arr = getattr(household, "rent_arrears", 0.0)
+        if raw_arr > 0.0:
+            rent_arrears += raw_arr
+            rent_arrears_households += 1
+    rent["arrears_outstanding"] = float(rent_arrears)
     rent["households_in_arrears"] = rent_arrears_households
 
     due_ages = getattr(economy, "payment_care_due_ages", {}) or {}

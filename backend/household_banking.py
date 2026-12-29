@@ -12,29 +12,38 @@ from __future__ import annotations
 
 from typing import Any
 
-from config import CONFIG
-from household_liquidity import accessible_liquidity, liquid_wealth
+from config import CONFIG, _ACTIVE_CONFIG
+from household_liquidity import DEPOSIT_ACCESS_SHARE, accessible_liquidity, liquid_wealth
+
+_get_active_config = _ACTIVE_CONFIG.get
 
 
 def everyday_banking() -> bool:
     """Whether households bank everything beyond a week's money."""
-    return CONFIG.payment_sequence == "income_first" and CONFIG.households.everyday_banking
+    cfg = _get_active_config()
+    return cfg.payment_sequence == "income_first" and cfg.households.everyday_banking
 
 
 def money_in_reach(household: Any) -> float:
     """What a household can use this week: its cash and what the bank would pay out now."""
-    if everyday_banking():
-        return accessible_liquidity(household.cash_balance, household.bank_deposit)
+    cfg = _get_active_config()
+    if cfg.payment_sequence == "income_first" and cfg.households.everyday_banking:
+        dep = household.bank_deposit
+        return household.cash_balance + DEPOSIT_ACCESS_SHARE * (dep if dep > 0.0 else 0.0)
     return household.cash_balance
 
 
 def savings_held(household: Any) -> float:
     """What a household owns in cash and at the bank, for reported savings, wealth and poverty."""
-    if everyday_banking():
-        return liquid_wealth(household.cash_balance, household.bank_deposit)
+    cfg = _get_active_config()
+    if cfg.payment_sequence == "income_first" and cfg.households.everyday_banking:
+        dep = household.bank_deposit
+        return household.cash_balance + (dep if dep > 0.0 else 0.0)
     return household.cash_balance
 
 
 def money_to_bank(cash: float, shopping: float, food_cost: float, rent: float) -> float:
     """Cash beyond next week's money: last week's shopping, or minimum food if that is more, plus rent."""
-    return max(0.0, cash - max(shopping, food_cost) - rent)
+    need = shopping if shopping >= food_cost else food_cost
+    excess = cash - need - rent
+    return excess if excess > 0.0 else 0.0

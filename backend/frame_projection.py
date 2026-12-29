@@ -86,18 +86,53 @@ def town_crew(economy: Any, firms: List[Any]) -> Optional[Dict[str, Any]]:
 
 
 def build_curated_metrics(*, economy: Any, econ_metrics: Dict[str, Any], tick: int, wealth_as_of_tick: int) -> Dict[str, Any]:
-    households = list(getattr(economy, "households", []) or [])
-    firms = list(getattr(economy, "firms", []) or [])
-    can_work = [h for h in households if getattr(h, "can_work", True)]
-    unemployed = [h for h in can_work if getattr(h, "employer_id", None) is None and getattr(h, "runs_firm_id", None) is None]
-    wages = [float(h.wage) for h in households if getattr(h, "employer_id", None) is not None]
-    food_spend = [float(getattr(h, "last_food_spend", 0.0) or 0.0) for h in households]
-    states = [firm_state(f) for f in firms]
+    households = getattr(economy, "households", None) or ()
+    firms = getattr(economy, "firms", None) or ()
+    hh_total = len(households)
+    can_work_count = 0
+    unemployed_count = 0
+    wages: List[float] = []
+    food_spend_sum = 0.0
+    happiness_sum = 0.0
+    happiness_count = 0
+    for h in households:
+        if getattr(h, "can_work", True):
+            can_work_count += 1
+            if getattr(h, "employer_id", None) is None and getattr(h, "runs_firm_id", None) is None:
+                unemployed_count += 1
+        if getattr(h, "employer_id", None) is not None:
+            wages.append(float(h.wage))
+        fs = getattr(h, "last_food_spend", 0.0)
+        if fs:
+            food_spend_sum += float(fs)
+        hap = getattr(h, "happiness", None)
+        if hap is not None:
+            happiness_sum += float(hap)
+            happiness_count += 1
+    struggling_count = 0
+    growing_count = 0
+    steady_count = 0
+    public_works_jobs = 0
+    sector_price_sum: Dict[str, float] = {sector: 0.0 for sector in SECTORS}
+    sector_price_cnt: Dict[str, int] = {sector: 0 for sector in SECTORS}
+    for f in firms:
+        st = firm_state(f)
+        if st == "struggling":
+            struggling_count += 1
+        elif st == "growing":
+            growing_count += 1
+        else:
+            steady_count += 1
+        cat = str(getattr(f, "good_category", "") or "")
+        if cat in sector_price_sum:
+            sector_price_sum[cat] += float(getattr(f, "price", 0.0) or 0.0)
+            sector_price_cnt[cat] += 1
+        elif cat.lower() == "publicworks":
+            public_works_jobs += len(getattr(f, "employees", None) or ())
     bank = getattr(economy, "bank", None)
     payment = econ_metrics.get("payment") if isinstance(econ_metrics.get("payment"), dict) else None
     defaults_total = payment["loans"].get("defaults_total") if payment and isinstance(payment.get("loans"), dict) else None
     health = getattr(economy, "last_health_diagnostics", None) or {}
-    happiness = [float(h.happiness) for h in households if getattr(h, "happiness", None) is not None]
     # Every firm's goods, services and care-visit sales this tick: the dollars behind metrics.gdp.
     # Rent paid to housing firms never enters this dict, so the sum leaves it out.
     firm_sales = getattr(economy, "last_tick_revenue", None)
@@ -106,10 +141,10 @@ def build_curated_metrics(*, economy: Any, econ_metrics: Dict[str, Any], tick: i
     stimulus = _num(getattr(economy, "last_tick_gov_post_warmup_stimulus", None)) or 0.0
 
     curated: Dict[str, Any] = {
-        "householdsTotal": len(households),
-        "peopleOutOfWorkPer100": (100.0 * len(unemployed) / len(can_work)) if can_work else 0.0,
+        "householdsTotal": hh_total,
+        "peopleOutOfWorkPer100": (100.0 * unemployed_count / can_work_count) if can_work_count else 0.0,
         "typicalWeeklyPay": float(statistics.median(wages)) if wages else 0.0,
-        "foodSpendPerHousehold": (sum(food_spend) / len(food_spend)) if food_spend else 0.0,
+        "foodSpendPerHousehold": (food_spend_sum / hh_total) if hh_total else 0.0,
         "gini": _num(econ_metrics.get("gini_coefficient")),
         "wealthP10": _num(econ_metrics.get("wealth_p10")),
         "wealthP50": _num(econ_metrics.get("wealth_p50")),
@@ -119,24 +154,24 @@ def build_curated_metrics(*, economy: Any, econ_metrics: Dict[str, Any], tick: i
         "homelessHouseholds": _num((getattr(economy, "last_housing_diagnostics", {}) or {}).get("homeless_household_count", 0.0)),
         "careDenials": _num(health["healthcare_denied_count"]) if "healthcare_denied_count" in health else None,
         "firmsOpen": len(firms),
-        "firmsStruggling": states.count("struggling"),
-        "firmsGrowing": states.count("growing"),
-        "firmsSteady": states.count("steady"),
+        "firmsStruggling": struggling_count,
+        "firmsGrowing": growing_count,
+        "firmsSteady": steady_count,
         "bankActiveLoans": len(getattr(bank, "active_loans", []) or []) if bank is not None else None,
         "bankDefaultAmountThisTick": _num(getattr(bank, "last_tick_defaults", None)) if bank is not None else None,
         "bankDefaultsTotal": int(defaults_total) if defaults_total is not None else None,
-        "publicWorksJobs": sum(len(getattr(f, "employees", []) or []) for f in firms
-                               if str(getattr(f, "good_category", "")).lower() == "publicworks"),
-        "happiness": (100.0 * sum(happiness) / len(happiness)) if happiness else None,
+        "publicWorksJobs": public_works_jobs,
+        "happiness": (100.0 * happiness_sum / happiness_count) if happiness_count else None,
         "salesExceptRentThisWeek": float(sum(firm_sales.values())) if isinstance(firm_sales, dict) else None,
         "townHallIncome": _num(getattr(economy.government, "last_tick_revenue", None)),
         "familySupportPaid": (transfers + stimulus) if transfers is not None else None,
         "topTenthShare": _percent(econ_metrics.get("top_10_percent_share")),
         "bottomHalfShare": _percent(econ_metrics.get("bottom_50_percent_share")),
     }
-    crew = town_crew(economy, firms)
+    crew = town_crew(economy, list(firms))
     if crew is not None:
         curated["publicWorks"] = crew
-    for sector, price in sector_mean_prices(economy).items():
-        curated[SECTOR_KEYS[sector]] = price
+    for sector in SECTORS:
+        cnt = sector_price_cnt[sector]
+        curated[SECTOR_KEYS[sector]] = (sector_price_sum[sector] / cnt) if cnt else None
     return curated

@@ -1457,26 +1457,27 @@ class SimulationConfig:
 
 
 _DEFAULT_CONFIG = SimulationConfig()
-_ACTIVE_CONFIG: ContextVar[Optional[SimulationConfig]] = ContextVar(
+_ACTIVE_CONFIG: ContextVar[SimulationConfig] = ContextVar(
     "ecosim_active_config",
-    default=None,
+    default=_DEFAULT_CONFIG,
 )
+_ACTIVE_CONFIG_GET = _ACTIVE_CONFIG.get
 
 
 def get_config() -> SimulationConfig:
     """Return the configuration owned by the current execution context."""
-    return _ACTIVE_CONFIG.get() or _DEFAULT_CONFIG
+    return _ACTIVE_CONFIG_GET()
 
 
 def clone_config(source: Optional[SimulationConfig] = None) -> SimulationConfig:
     """Create an independent configuration tree for one simulation session."""
-    return copy.deepcopy(source or get_config())
+    return copy.deepcopy(source or _ACTIVE_CONFIG_GET())
 
 
 @contextmanager
 def use_config(config: SimulationConfig) -> Iterator[SimulationConfig]:
     """Make *config* visible through ``CONFIG`` for the current context only."""
-    token = _ACTIVE_CONFIG.set(config)
+    token = _ACTIVE_CONFIG.set(config if config is not None else _DEFAULT_CONFIG)
     try:
         yield config
     finally:
@@ -1491,22 +1492,24 @@ class _ContextLocalConfig:
     correct session without sharing mutable settings across clients.
     """
 
-    def __getattribute__(self, name: str):
-        if name == "__dict__":
-            return get_config().__dict__
-        return object.__getattribute__(self, name)
+    __slots__ = ()
 
-    def __getattr__(self, name: str):
-        return getattr(get_config(), name)
+    def __getattribute__(self, name: str):
+        if name == "__deepcopy__" or name == "__class__":
+            return object.__getattribute__(self, name)
+        return getattr(_ACTIVE_CONFIG_GET(), name)
 
     def __setattr__(self, name: str, value) -> None:
-        setattr(get_config(), name, value)
+        setattr(_ACTIVE_CONFIG_GET(), name, value)
+
+    def __delattr__(self, name: str) -> None:
+        delattr(_ACTIVE_CONFIG_GET(), name)
 
     def __deepcopy__(self, memo):
-        return copy.deepcopy(get_config(), memo)
+        return copy.deepcopy(_ACTIVE_CONFIG_GET(), memo)
 
     def __repr__(self) -> str:
-        return repr(get_config())
+        return repr(_ACTIVE_CONFIG_GET())
 
 
 CONFIG = _ContextLocalConfig()

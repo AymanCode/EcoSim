@@ -17,30 +17,45 @@ from owned_bank import LENDING_RATE_CAP
 TOL = 1e-6
 
 
+_isfinite = math.isfinite
+
+
 def _finite(value: Any, name: str, *, nonnegative: bool = True) -> float:
+    if type(value) is float:
+        if _isfinite(value):
+            if not nonnegative:
+                return value
+            if value >= 0.0:
+                return value
+            if value >= -TOL:
+                return 0.0
+        raise ValueError(f"{name} must be finite and nonnegative" if nonnegative else f"{name} must be finite")
     try:
         number = float(value)
     except (TypeError, ValueError) as exc:
         raise ValueError(f"{name} must be finite") from exc
-    if not math.isfinite(number) or (nonnegative and number < -TOL):
+    if not _isfinite(number) or (nonnegative and number < -TOL):
         raise ValueError(f"{name} must be finite and nonnegative")
-    return max(0.0, number) if nonnegative else number
+    return number if (not nonnegative or number >= 0.0) else 0.0
 
 
 def _version(loan: dict) -> int:
     version = loan.get("contract_version", 1)
-    if version not in (1, 2):
-        raise ValueError(f"Unsupported loan contract version: {version!r}")
-    return version
+    if version == 2 or version == 1:
+        return version
+    raise ValueError(f"Unsupported loan contract version: {version!r}")
 
 
 def _id(loan: dict) -> str:
-    return str(loan["claim_id"])
+    cid = loan["claim_id"]
+    return cid if type(cid) is str else str(cid)
 
 
 def _funder(loan: dict) -> str:
-    funder = loan.get("funder", "treasury" if loan.get("govt_backed") else "bank")
-    if funder not in ("bank", "treasury"):
+    funder = loan.get("funder")
+    if funder is None:
+        funder = "treasury" if loan.get("govt_backed") else "bank"
+    if funder != "bank" and funder != "treasury":
         raise ValueError(f"Unknown loan funder: {funder!r}")
     if bool(loan.get("govt_backed", False)) != (funder == "treasury"):
         raise ValueError(f"Inconsistent funder for claim {_id(loan)}")
@@ -48,11 +63,19 @@ def _funder(loan: dict) -> str:
 
 
 def _remaining(loan: dict) -> float:
-    if _version(loan) == 1:
-        return _finite(loan["remaining"], "legacy remaining")
-    return _finite(loan["principal_remaining"], "principal remaining") + _finite(
-        loan.get("accrued_interest", 0.0), "accrued interest"
-    )
+    v = loan.get("contract_version", 1)
+    if v == 2:
+        p = loan["principal_remaining"]
+        a = loan.get("accrued_interest", 0.0)
+        if type(p) is float and type(a) is float and _isfinite(p) and _isfinite(a) and p >= 0.0 and a >= 0.0:
+            return p + a
+        return _finite(p, "principal remaining") + _finite(a, "accrued interest")
+    if v == 1:
+        r = loan["remaining"]
+        if type(r) is float and _isfinite(r) and r >= 0.0:
+            return r
+        return _finite(r, "legacy remaining")
+    raise ValueError(f"Unsupported loan contract version: {v!r}")
 
 
 def _principal_remaining(loan: dict) -> float:
@@ -73,10 +96,20 @@ def _claim_state(economy: Any) -> dict:
 
 def _ensure_ids(economy: Any) -> None:
     """Assign stable IDs to old contracts, without resetting their due dates."""
-    existing = {str(l["claim_id"]) for l in economy.bank.active_loans if l.get("claim_id") is not None}
+    active_loans = economy.bank.active_loans
     state = _claim_state(economy)
+    # Fast path: skip set rebuild when IDs were already initialized and every active loan has one.
+    if state.get("loan_ids_initialized"):
+        missing = False
+        for loan in active_loans:
+            if loan.get("claim_id") is None:
+                missing = True
+                break
+        if not missing:
+            return
+    existing = {str(l["claim_id"]) for l in active_loans if l.get("claim_id") is not None}
     serial = int(state.get("loan_claim_serial", 0))
-    for loan in economy.bank.active_loans:
+    for loan in active_loans:
         if loan.get("claim_id") is not None:
             continue
         while True:
@@ -197,31 +230,41 @@ def preflight_loans(economy: Any) -> None:
 
 
 def _accrue(loan: dict, tick: int, bank: Any) -> None:
-    if _version(loan) != 2 or _remaining(loan) <= TOL:
+    if _version(loan) != 2:
+        return
+    rem = _remaining(loan)
+    if rem <= TOL:
         return
     previous = loan.get("last_accrual_tick")
     if previous is None:
         previous = loan.get("origination_tick", tick - 1)
+    if previous == tick:
+        return
     if previous > tick:
         raise ValueError(f"Future accrual tick for claim {_id(loan)}")
     # No interest on interest: each elapsed tick charges only live principal.
     elapsed = tick - previous
-    if elapsed:
-        interest = _finite(loan["principal_remaining"], "principal") * _finite(loan.get("rate", 0), "rate") / loan["ticks_per_year"] * elapsed
-        loan["accrued_interest"] = _finite(loan.get("accrued_interest", 0), "interest") + interest
-        bank.total_loans_outstanding += interest
-        loan["last_accrual_tick"] = tick
-        loan["remaining"] = _remaining(loan)
+    princ = _finite(loan["principal_remaining"], "principal")
+    rate = _finite(loan.get("rate", 0), "rate")
+    interest = princ * rate / loan["ticks_per_year"] * elapsed
+    accrued = _finite(loan.get("accrued_interest", 0), "interest") + interest
+    loan["accrued_interest"] = accrued
+    bank.total_loans_outstanding += interest
+    loan["last_accrual_tick"] = tick
+    loan["remaining"] = princ + accrued
 
 
 def _due(loan: dict, tick: int, bank: Any) -> float:
-    if _version(loan) == 2:
+    v = _version(loan)
+    if v == 2:
         _accrue(loan, tick, bank)
         if tick < loan["first_due_tick"]:
             return 0.0
     elif tick < loan.get("first_due_tick", -10**12):
         return 0.0
-    return min(_finite(loan["payment_per_tick"], "payment"), _remaining(loan))
+    pmt = _finite(loan["payment_per_tick"], "payment")
+    rem = _remaining(loan)
+    return pmt if pmt <= rem else rem
 
 
 def prepare_household_dues(economy: Any) -> dict[int, float]:
@@ -346,25 +389,50 @@ def _write_off(economy: Any, loan: dict) -> None:
 def _sync_mirrors(borrower: Any, claims: list[dict], borrower_type: str) -> None:
     if borrower_type == "household":
         for subtype in ("medical", "consumption"):
-            matching = [l for l in claims if l.get("subtype", "medical") == subtype and _remaining(l) > TOL]
-            setattr(borrower, f"{subtype}_loan_remaining", sum(_remaining(l) for l in matching))
-            setattr(borrower, f"{subtype}_loan_payment_per_tick", sum(_finite(l["payment_per_tick"], "payment") for l in matching))
-            if subtype == "medical":
-                borrower.medical_loan_principal = sum(
-                    l.get("principal_remaining", l.get("principal", 0.0)) for l in matching
-                )
-                borrower.medical_loan_bank_serviced = bool(matching)
+            rem_total = 0.0
+            pmt_total = 0.0
+            princ_total = 0.0
+            has_match = False
+            is_med = subtype == "medical"
+            for l in claims:
+                if l.get("subtype", "medical") != subtype:
+                    continue
+                rem = _remaining(l)
+                if rem <= TOL:
+                    continue
+                has_match = True
+                rem_total += rem
+                pmt_total += _finite(l["payment_per_tick"], "payment")
+                if is_med:
+                    princ_total += l.get("principal_remaining", l.get("principal", 0.0))
+            setattr(borrower, f"{subtype}_loan_remaining", rem_total)
+            setattr(borrower, f"{subtype}_loan_payment_per_tick", pmt_total)
+            if is_med:
+                borrower.medical_loan_principal = princ_total
+                borrower.medical_loan_bank_serviced = has_match
     else:
         mortgages = getattr(borrower, "housing_active_loans", ()) or ()
-        borrower.bank_loan_remaining = sum(_remaining(l) for l in claims) + sum(
-            _finite(l.principal_remaining, "mortgage principal") for l in mortgages
-        )
-        borrower.bank_loan_payment_per_tick = sum(
-            _finite(l["payment_per_tick"], "payment") for l in claims if _remaining(l) > TOL
-        ) + sum(_finite(l.pmt_per_tick, "mortgage payment") for l in mortgages)
-        infrastructure = [l for l in claims if l.get("subtype") == "service_infrastructure" and _remaining(l) > TOL]
-        borrower.service_infrastructure_loan_remaining = sum(_remaining(l) for l in infrastructure)
-        borrower.service_infrastructure_loan_payment_per_tick = sum(l["payment_per_tick"] for l in infrastructure)
+        rem_total = 0.0
+        pmt_total = 0.0
+        infra_rem = 0.0
+        infra_pmt = 0.0
+        for l in claims:
+            rem = _remaining(l)
+            rem_total += rem
+            if rem > TOL:
+                pmt = _finite(l["payment_per_tick"], "payment")
+                pmt_total += pmt
+                if l.get("subtype") == "service_infrastructure":
+                    infra_rem += rem
+                    infra_pmt += pmt
+        if mortgages:
+            for m in mortgages:
+                rem_total += _finite(m.principal_remaining, "mortgage principal")
+                pmt_total += _finite(m.pmt_per_tick, "mortgage payment")
+        borrower.bank_loan_remaining = rem_total
+        borrower.bank_loan_payment_per_tick = pmt_total
+        borrower.service_infrastructure_loan_remaining = infra_rem
+        borrower.service_infrastructure_loan_payment_per_tick = infra_pmt
 
 
 def collect_household_dues(economy: Any) -> float:
@@ -378,13 +446,16 @@ def collect_household_dues(economy: Any) -> float:
     bank = economy.bank
     if bank is None:
         return 0.0
+    due_index = book["household_due_index"]
+    if not due_index:
+        return 0.0
     lookup = getattr(economy, "household_lookup", None) or {h.household_id: h for h in economy.households}
     all_claims: dict[int, list[dict]] = defaultdict(list)
     for loan in bank.active_loans:
         if loan.get("borrower_type") == "household":
             all_claims[loan["borrower_id"]].append(loan)
     total_paid = 0.0
-    for hid, claims in book["household_due_index"].items():
+    for hid, claims in due_index.items():
         hh = lookup.get(hid)
         if hh is None:
             for _, loan, _ in claims:
@@ -426,44 +497,170 @@ def collect_firm_dues(economy: Any) -> float:
     if book.get("firm_due_collected_tick") == tick:
         raise ValueError("Firm dues already collected this tick")
     book["firm_due_collected_tick"] = tick
-    by_firm: dict[int, list[tuple[str, dict, float]]] = defaultdict(list)
-    all_claims: dict[int, list[dict]] = defaultdict(list)
+    tol = TOL
+    isfinite = _isfinite
+    by_firm: dict[int, list[tuple[str, dict, float]]] = {}
+    all_claims: dict[int, list[dict]] = {}
     for loan in bank.active_loans:
         if loan.get("borrower_type") != "firm":
             continue
         fid = loan["borrower_id"]
-        all_claims[fid].append(loan)
-        due = _due(loan, tick, bank)
-        if due > TOL:
-            by_firm[fid].append((_id(loan), loan, due))
+        flist = all_claims.get(fid)
+        if flist is None:
+            all_claims[fid] = [loan]
+        else:
+            flist.append(loan)
+        v = loan.get("contract_version", 1)
+        if v == 2:
+            p = loan["principal_remaining"]
+            a = loan.get("accrued_interest", 0.0)
+            if type(p) is float and type(a) is float and isfinite(p) and isfinite(a) and p >= 0.0 and a >= 0.0:
+                rem = p + a
+                if rem > tol:
+                    prev = loan.get("last_accrual_tick")
+                    if prev is None:
+                        prev = loan.get("origination_tick", tick - 1)
+                    if prev < tick:
+                        rate = loan.get("rate", 0.0)
+                        if type(rate) is float and isfinite(rate) and rate >= 0.0:
+                            interest = p * rate / loan["ticks_per_year"] * (tick - prev)
+                            a = a + interest
+                            loan["accrued_interest"] = a
+                            bank.total_loans_outstanding += interest
+                            loan["last_accrual_tick"] = tick
+                            rem = p + a
+                            loan["remaining"] = rem
+                        else:
+                            _accrue(loan, tick, bank)
+                            rem = _remaining(loan)
+                    elif prev > tick:
+                        raise ValueError(f"Future accrual tick for claim {_id(loan)}")
+                if tick < loan["first_due_tick"]:
+                    due = 0.0
+                else:
+                    pmt = loan["payment_per_tick"]
+                    if type(pmt) is float and isfinite(pmt) and pmt >= 0.0:
+                        due = pmt if pmt <= rem else rem
+                    else:
+                        pmt = _finite(pmt, "payment")
+                        due = pmt if pmt <= rem else rem
+            else:
+                due = _due(loan, tick, bank)
+        else:
+            due = _due(loan, tick, bank)
+        if due > tol:
+            cid = loan["claim_id"]
+            if type(cid) is not str:
+                cid = str(cid)
+            dlist = by_firm.get(fid)
+            if dlist is None:
+                by_firm[fid] = [(cid, loan, due)]
+            else:
+                dlist.append((cid, loan, due))
+
+    if not by_firm:
+        return 0.0
     lookup = getattr(economy, "firm_lookup", None) or {f.firm_id: f for f in economy.firms}
+    firm_default_misses = int(getattr(getattr(economy, "config", None), "payment_firm_default_misses", 8))
+    has_bank_owners = bool(bank.owner_household_ids)
+    firm_scores = bank.firm_credit_scores
     total_paid = 0.0
     for fid, claims in by_firm.items():
-        claims.sort(key=lambda item: item[0])
+        if len(claims) > 1:
+            claims.sort(key=lambda item: item[0])
         firm = lookup.get(fid)
         if firm is None:
             for _, loan, _ in claims:
                 _write_off(economy, loan)
             bank.update_firm_credit_score(fid, -0.20)
             continue
-        cash = max(0.0, _finite(firm.cash_balance, "firm cash", nonnegative=False))
-        for (_, loan, due), amount in zip(claims, _allocate(claims, cash)):
-            paid = _post_payment(economy, loan, amount)
-            firm.cash_balance -= paid
-            total_paid += paid
-            if due - paid > TOL:
-                loan["missed_payments"] = int(loan.get("missed_payments", 0)) + 1
-                bank.update_firm_credit_score(fid, -0.05)
-                if _version(loan) == 2 and loan["missed_payments"] >= int(
-                    getattr(getattr(economy, "config", None), "payment_firm_default_misses", 8)
+        raw_cash = firm.cash_balance
+        cash = raw_cash if (type(raw_cash) is float and isfinite(raw_cash)) else _finite(raw_cash, "firm cash", nonnegative=False)
+        if cash < 0.0:
+            cash = 0.0
+        total_due = 0.0
+        for _, _, due in claims:
+            total_due += due
+        if cash >= total_due:
+            allocations = None
+        else:
+            allocations = _allocate(claims, cash)
+
+        firm_cash = firm.cash_balance
+        score = firm_scores.get(fid, 0.5)
+        score_dirty = False
+        for idx_c, (_, loan, due) in enumerate(claims):
+            amount = due if allocations is None else allocations[idx_c]
+            v = loan.get("contract_version", 1)
+            funder = loan.get("funder")
+            if (
+                v == 2
+                and (funder == "bank" or (funder is None and not loan.get("govt_backed")))
+                and not loan.get("govt_backed", False)
+            ):
+                p = loan["principal_remaining"]
+                a = loan.get("accrued_interest", 0.0)
+                if (
+                    type(amount) is float and isfinite(amount) and amount >= 0.0
+                    and type(p) is float and type(a) is float and isfinite(p) and isfinite(a) and p >= 0.0 and a >= 0.0
                 ):
+                    rem = p + a
+                    paid = amount if amount <= rem else rem
+                    if paid <= tol:
+                        paid = 0.0
+                    else:
+                        interest = paid if paid <= a else a
+                        new_a = a - interest
+                        if new_a < 0.0:
+                            new_a = 0.0
+                        new_p = p - (paid - interest)
+                        if new_p < 0.0:
+                            new_p = 0.0
+                        loan["accrued_interest"] = new_a
+                        loan["principal_remaining"] = new_p
+                        loan["remaining"] = new_p + new_a
+                        new_out = bank.total_loans_outstanding - paid
+                        bank.total_loans_outstanding = new_out if new_out > 0.0 else 0.0
+                        bank.last_tick_repayments += paid
+                        bank.cash_reserves += paid
+                        bank.last_tick_interest_income += interest
+                        if has_bank_owners:
+                            bank.profit_since_close += interest
+                            bank.undistributed_profit += interest
+                else:
+                    paid = _post_payment(economy, loan, amount)
+            else:
+                paid = _post_payment(economy, loan, amount)
+
+            firm_cash -= paid
+            total_paid += paid
+            if due - paid > tol:
+                misses = int(loan.get("missed_payments", 0)) + 1
+                loan["missed_payments"] = misses
+                score -= 0.05
+                if score < 0.0:
+                    score = 0.0
+                score_dirty = True
+                if v == 2 and misses >= firm_default_misses:
+                    firm.cash_balance = firm_cash
+                    firm_scores[fid] = score
                     _write_off(economy, loan)
-                    bank.update_firm_credit_score(fid, -0.20)
+                    score -= 0.20
+                    if score < 0.0:
+                        score = 0.0
             else:
                 loan["missed_payments"] = 0
-                if _version(loan) == 2 and loan.get("term_remaining", 0) > 0:
-                    loan["term_remaining"] -= 1
-                bank.update_firm_credit_score(fid, +0.01)
+                if v == 2:
+                    tr = loan.get("term_remaining", 0)
+                    if tr > 0:
+                        loan["term_remaining"] = tr - 1
+                score += 0.01
+                if score > 1.0:
+                    score = 1.0
+                score_dirty = True
+        firm.cash_balance = firm_cash
+        if score_dirty:
+            firm_scores[fid] = score
         _sync_mirrors(firm, all_claims[fid], "firm")
     return total_paid
 
@@ -583,13 +780,18 @@ def _underwriting_due_index(economy: Any) -> dict[tuple[str, int], float]:
     delinquent: set[tuple[str, int]] = set()
     bank = economy.bank
     if bank is not None:
+        tol = TOL
+        isfinite = _isfinite
         for loan in bank.active_loans:
-            if _remaining(loan) > TOL:
-                dues[(loan["borrower_type"], loan["borrower_id"])] += min(
-                    _finite(loan["payment_per_tick"], "existing installment"), _remaining(loan)
-                )
+            rem = _remaining(loan)
+            if rem > tol:
+                pmt = loan["payment_per_tick"]
+                if not (type(pmt) is float and isfinite(pmt) and pmt >= 0.0):
+                    pmt = _finite(pmt, "existing installment")
+                key = (loan["borrower_type"], loan["borrower_id"])
+                dues[key] += pmt if pmt <= rem else rem
                 if int(loan.get("missed_payments", 0)) > 0:
-                    delinquent.add((loan["borrower_type"], loan["borrower_id"]))
+                    delinquent.add(key)
     for firm in economy.firms:
         dues[("firm", firm.firm_id)] += min(
             _finite(getattr(firm, "loan_payment_per_tick", 0.0), "direct treasury installment"),

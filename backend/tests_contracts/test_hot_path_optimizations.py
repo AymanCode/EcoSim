@@ -442,3 +442,179 @@ def test_wage_bill_cache_matches_roster_sum_after_every_tick(payment_sequence):
                     f"tick {economy.current_tick} firm {firm.firm_id}: cached {cached!r} "
                     f"!= roster sum {expected!r}"
                 )
+
+
+@pytest.mark.parametrize("payment_sequence", ["legacy", "income_first"])
+@pytest.mark.parametrize("fix_noise", [False, True])
+def test_vectorized_consumption_planner_matches_scalar_reference(payment_sequence, fix_noise):
+    """2D NumPy consumption planner produces the same baskets and primary firms as scalar planning."""
+    from config import clone_config, use_config
+
+    cfg = clone_config()
+    cfg.payment_sequence = payment_sequence
+    cfg.households.fix_seller_choice_noise = fix_noise
+    with use_config(cfg):
+        vec_econ = make_economy(num_households=80, num_firms_per_category=4, seed=1234)
+        ref_econ = make_economy(num_households=80, num_firms_per_category=4, seed=1234)
+
+        for econ in (vec_econ, ref_econ):
+            econ.current_tick = 12
+            econ.in_warmup = False
+            if payment_sequence != "legacy":
+                from payment_loans import prepare_household_dues
+                from payments import PaymentBook
+                econ.payment_book = PaymentBook(econ)
+                prepare_household_dues(econ)
+            for idx, hh in enumerate(econ.households):
+                hh.cash_balance = 0.0 if idx % 17 == 0 else 40.0 + idx * 12.5
+                hh.food_consumed_last_tick = 1.5 if idx % 3 == 0 else 5.0
+                hh.services_consumed_last_tick = 0.2 if idx % 4 == 0 else 2.0
+
+        market_prices = {f.good_name: f.price for f in vec_econ.firms}
+        good_cat_v, cat_snap_v, _, _ = vec_econ._build_firm_market_views()
+        good_cat_r, cat_snap_r, _, _ = ref_econ._build_firm_market_views()
+
+        vec_plans = vec_econ._batch_plan_consumption(
+            market_prices=market_prices,
+            category_market_snapshot=cat_snap_v,
+            good_category_lookup=good_cat_v,
+            unemployment_rate=0.1,
+            unemployment_benefit=30.0,
+        )
+
+        # Force scalar fallback by wrapping _plan_category_purchases.
+        orig = HouseholdAgent._plan_category_purchases
+        try:
+            HouseholdAgent._plan_category_purchases = lambda self, *a, **kw: orig(self, *a, **kw)
+            ref_plans = ref_econ._batch_plan_consumption(
+                market_prices=market_prices,
+                category_market_snapshot=cat_snap_r,
+                good_category_lookup=good_cat_r,
+                unemployment_rate=0.1,
+                unemployment_benefit=30.0,
+            )
+        finally:
+            HouseholdAgent._plan_category_purchases = orig
+
+        assert vec_plans.keys() == ref_plans.keys()
+        for hid in vec_plans:
+            vp = vec_plans[hid]["planned_purchases"]
+            rp = ref_plans[hid]["planned_purchases"]
+            assert vp.keys() == rp.keys()
+            for target in vp:
+                assert vp[target] == pytest.approx(rp[target], rel=1e-12, abs=1e-12)
+        for vh, rh in zip(vec_econ.households, ref_econ.households):
+            assert vh.current_primary_firm == rh.current_primary_firm
+
+
+def test_fast_payment_goods_market_matches_slow_buy_path_including_service_reroute():
+    """Fast slot-indexed payment goods passes match the generic _buy path with stockout rerouting."""
+    from agents import BankAgent
+    from config import clone_config, use_config
+    from payment_sectors import PaymentGoodsMarket
+    from payments import PaymentBook
+
+    cfg = clone_config()
+    cfg.payment_sequence = "income_first"
+    with use_config(cfg):
+        fast_econ = make_economy(num_households=60, num_firms_per_category=4, seed=909)
+        slow_econ = make_economy(num_households=60, num_firms_per_category=4, seed=909)
+
+        for econ in (fast_econ, slow_econ):
+            econ.bank = BankAgent(cash_reserves=60 * 1500.0)
+            econ.current_tick = 20
+            econ.in_warmup = False
+            econ.payment_book = PaymentBook(econ)
+            for idx, firm in enumerate(econ.firms):
+                if firm.good_category == "Food":
+                    firm.inventory_units = 25.0 + idx * 5.0
+                elif firm.good_category == "Services":
+                    # Create tight capacity on some service firms to exercise stockout rerouting.
+                    firm.inventory_units = 4.0 if idx % 2 == 0 else 40.0
+                    firm.last_units_produced = firm.inventory_units
+            for hh in econ.households:
+                hh.reset_tick_ledger()
+                hh.cash_balance = 120.0 + (hh.household_id % 9) * 25.0
+
+        plans = {}
+        food_firms = [f for f in fast_econ.firms if f.good_category == "Food"]
+        svc_firms = [f for f in fast_econ.firms if f.good_category == "Services"]
+        for hh in fast_econ.households:
+            hh.awareness_pool["services"] = [f.firm_id for f in svc_firms]
+            slow_econ.household_lookup[hh.household_id].awareness_pool["services"] = [f.firm_id for f in svc_firms]
+            plans[hh.household_id] = {
+                "planned_purchases": {
+                    food_firms[hh.household_id % len(food_firms)].firm_id: 4.5,
+                    food_firms[(hh.household_id + 1) % len(food_firms)].firm_id: 3.0,
+                    svc_firms[hh.household_id % len(svc_firms)].firm_id: 3.5,
+                    svc_firms[(hh.household_id + 1) % len(svc_firms)].firm_id: 2.5,
+                }
+            }
+
+        fast_market = PaymentGoodsMarket(fast_econ, plans, fast_econ.firms)
+        assert fast_market._can_use_fast_pass()
+        fast_market.first_pass()
+        fast_market.second_pass()
+        fast_purchases, fast_sales = fast_market.finish()
+
+        slow_market = PaymentGoodsMarket(slow_econ, plans, slow_econ.firms)
+        slow_market._can_use_fast_pass = lambda: False
+        slow_market.first_pass()
+        slow_market.second_pass()
+        slow_purchases, slow_sales = slow_market.finish()
+
+        assert fast_market.substituted_source_units
+        assert fast_econ.payment_book.clearing_cash == pytest.approx(slow_econ.payment_book.clearing_cash)
+        assert fast_econ.food_unmet_demand == pytest.approx(slow_econ.food_unmet_demand)
+        assert fast_econ.services_unmet_demand == pytest.approx(slow_econ.services_unmet_demand)
+        assert dict(fast_econ.services_unmet_demand_by_firm) == pytest.approx(
+            dict(slow_econ.services_unmet_demand_by_firm)
+        )
+        assert dict(fast_econ.current_tick_unmet_demand_by_firm) == pytest.approx(
+            dict(slow_econ.current_tick_unmet_demand_by_firm)
+        )
+        assert fast_market.remaining == pytest.approx(slow_market.remaining)
+        assert dict(fast_market.paid_inbound_units) == pytest.approx(dict(slow_market.paid_inbound_units))
+        assert dict(fast_market.services_outbound_matches) == pytest.approx(
+            dict(slow_market.services_outbound_matches)
+        )
+        assert fast_sales.keys() == slow_sales.keys()
+        for fid in fast_sales:
+            assert fast_sales[fid]["units_sold"] == pytest.approx(slow_sales[fid]["units_sold"])
+            assert fast_sales[fid]["revenue"] == pytest.approx(slow_sales[fid]["revenue"])
+        for fh, sh in zip(fast_econ.households, slow_econ.households):
+            assert fh.cash_balance == pytest.approx(sh.cash_balance)
+            assert fh.goods_inventory == pytest.approx(sh.goods_inventory)
+            assert fh.services_consumed_this_tick == pytest.approx(sh.services_consumed_this_tick)
+            assert fh.last_tick_ledger["goods"] == pytest.approx(sh.last_tick_ledger["goods"])
+            assert fast_purchases[fh.household_id].keys() == slow_purchases[sh.household_id].keys()
+
+
+def test_awareness_pool_preserves_list_identity_between_refreshes_and_prunes_stale(monkeypatch):
+    """Non-refresh ticks keep the same pool list object so matrix caches hit, while stale firms still prune."""
+    monkeypatch.setattr(CONFIG.households, "awareness_pool_initial_size", 4)
+    monkeypatch.setattr(CONFIG.households, "awareness_pool_max_size", 6)
+    monkeypatch.setattr(CONFIG.households, "pool_refresh_interval", 4)
+
+    hh = make_household(household_id=88)
+    market = {
+        "food": [
+            {"firm_id": fid, "price": 10.0 + fid, "quality": 4.0}
+            for fid in range(1, 11)
+        ]
+    }
+    views = build_awareness_market_views(market)
+    hh.refresh_awareness_pool(market, current_tick=0, awareness_market_views=views)
+    pool_t0 = hh.awareness_pool["food"]
+
+    # Non-refresh tick with identical market keeps exact list object.
+    hh.refresh_awareness_pool(market, current_tick=1, awareness_market_views=views)
+    assert hh.awareness_pool["food"] is pool_t0
+
+    # Removing a firm currently in the pool prunes it immediately even off-interval.
+    dropped_fid = pool_t0[0]
+    smaller_market = {"food": [f for f in market["food"] if f["firm_id"] != dropped_fid]}
+    smaller_views = build_awareness_market_views(smaller_market)
+    hh.refresh_awareness_pool(smaller_market, current_tick=2, awareness_market_views=smaller_views)
+    assert dropped_fid not in hh.awareness_pool["food"]
+    assert hh._get_awareness_pool_set("food") == set(hh.awareness_pool["food"])
