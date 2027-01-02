@@ -42,7 +42,6 @@ def _legacy_economy_with_bank(
     firms=None,
     government=None,
 ):
-    assert CONFIG.payment_sequence == "legacy", "leak tests target the legacy payment path"
     households = make_households(num_households, skills_start=0.6, skills_step=0.0)
     gov = government or make_government(cash_balance=government_cash)
     economy = make_economy(

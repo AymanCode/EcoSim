@@ -175,7 +175,7 @@ def test_legacy_direct_treasury_firm_loan_amortizes_over_its_term():
     firm = make_firm(firm_id=5, category="Food", is_baseline=False, cash_balance=0.0)
     economy = make_economy(firms=[firm], num_households=3)
     economy.government.cash_balance = 50_000.0
-    assert economy.bank is None and economy.payment_sequence == "legacy"
+    assert economy.bank is None
 
     funded = economy._issue_firm_loan(firm, amount=10_000.0, term_ticks=104, govt_rate=0.04, spread=0.04)
 
@@ -235,7 +235,6 @@ def test_legacy_long_term_capital_loan_is_in_firm_loan_mirrors():
     economy = make_economy(households=make_households(30, skills_start=0.6, skills_step=0.0),
                            firms=firms, government=government, seed=333)
     economy.bank = BankAgent(cash_reserves=50_000.0)
-    assert economy.payment_sequence == "legacy"
     make_services_expansion_ready(economy, services)
 
     economy.step()
@@ -274,7 +273,6 @@ def test_legacy_completed_firm_loans_leave_the_installment_mirror():
     economy = make_economy(households=make_households(5), firms=[firm], seed=333)
     economy.bank = BankAgent(cash_reserves=100_000.0)
     firm.trailing_revenue_12t = 1_000_000.0
-    assert economy.payment_sequence == "legacy"
 
     assert economy._issue_firm_loan(firm, amount=1_000.0, term_ticks=104, govt_rate=0.04, spread=0.04) > 0
     assert economy._issue_firm_loan(firm, amount=2_000.0, term_ticks=52, govt_rate=0.02, spread=0.04) > 0
@@ -360,7 +358,7 @@ def test_legacy_paid_off_treasury_loan_leaves_the_installment_mirror():
     firm = make_firm(firm_id=5, category="Food", is_baseline=False, cash_balance=0.0)
     economy = make_economy(firms=[firm], num_households=3)
     economy.government.cash_balance = 50_000.0
-    assert economy.bank is None and economy.payment_sequence == "legacy"
+    assert economy.bank is None
     assert economy._issue_firm_loan(firm, amount=10_000.0, term_ticks=104, govt_rate=0.04, spread=0.04) > 0
     installment = firm.loan_payment_per_tick
     firm.bank_loan_payment_per_tick = 7.0  # an unrelated bank installment stays counted

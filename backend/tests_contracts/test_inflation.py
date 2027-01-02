@@ -13,6 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 from config import CONFIG, InflationConfig, SimulationConfig
+from payments import PaymentBook
 from inflation import ConsumerPriceIndex, WageReview
 from tests_contracts.factories import patch_agent_method
 
@@ -216,10 +217,12 @@ def test_inflation_public_scenarios_and_temporary_supply_shock(tmp_path):
     assert len(supply["rows"]) == 105
 
 
-def test_supply_shock_restores_the_production_parameter():
+@pytest.mark.parametrize("sequence", ["legacy", "income_first"])
+def test_supply_shock_restores_the_production_parameter(sequence):
     from tools.checks import run_business_scenarios as business
     from tools.checks.run_agent_scenarios import isolated_run
     with isolated_run(1337):
+        CONFIG.payment_sequence = sequence
         settings = business.Settings(supply_shock_start=2, supply_shock_weeks=2, supply_multiplier=.5)
         economy = business.make_world(settings)
         original = economy.firms[0].units_per_worker
@@ -231,10 +234,13 @@ def test_supply_shock_restores_the_production_parameter():
         assert values == [original, original * .5, original * .5, original]
 
 
-def test_exit_removes_price_and_review_state_before_id_can_be_reused(factory):
+@pytest.mark.parametrize("sequence", ["legacy", "income_first"])
+def test_exit_removes_price_and_review_state_before_id_can_be_reused(factory, sequence):
     from tools.checks.run_agent_scenarios import isolated_run, small_world
     with isolated_run(1337):
+        CONFIG.payment_sequence = sequence
         economy = small_world(1337)
+        economy.payment_book = PaymentBook(economy, sequence)  # the week is open when a firm closes
         firm = economy.firms[0]
         economy.consumer_prices = ConsumerPriceIndex({"food": 1})
         economy.consumer_prices.observe(0, [firm])

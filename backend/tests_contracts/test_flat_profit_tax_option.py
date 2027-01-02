@@ -51,8 +51,9 @@ def test_flat_on_every_profitable_firm_pays_the_lever_rate(monkeypatch):
     assert gov.last_profit_tax_nonfinite_excluded == 1
 
 
-def test_economy_step_with_flat_on_collects_the_lever_rate():
-    """Real legacy Economy.step() with the flat style: each profitable firm's
+@pytest.mark.parametrize("sequence", ["legacy", "income_first"])
+def test_economy_step_with_flat_on_collects_the_lever_rate(sequence):
+    """Real Economy.step() with the flat style: each profitable firm's
     realized tax (its cash debit) is profit_tax_rate x its profit, and the
     debits sum to the treasury's booked profit tax."""
     seen = []
@@ -64,7 +65,7 @@ def test_economy_step_with_flat_on_collects_the_lever_rate():
         return original(self, households, firms, weekly_profit_assessment=weekly_profit_assessment)
 
     cfg = clone_config()
-    cfg.payment_sequence = "legacy"
+    cfg.payment_sequence = sequence
     cfg.government.profit_tax_style = "flat"
     cfg.firms.price_on_effective_profit_tax = False
     cfg.random_seed = 42
