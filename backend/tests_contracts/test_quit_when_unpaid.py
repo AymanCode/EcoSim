@@ -121,17 +121,18 @@ def test_nobody_changes_job_to_a_shop_that_owes_wages(factory, category, fix_swi
 
 
 def test_a_services_project_gets_no_extra_opening_while_wages_are_owed(factory):
-    shop = factory.firm(firm_id=8, category="Services")
-    eco = factory.economy(households=[factory.household()], firms=[shop], government=factory.government())
-    eco.payment_sequence, eco.in_warmup = "income_first", False
-    eco.config.payment_services_project_enabled = True
-    seen = []
-    eco._run_labor_matching = lambda production, wages, plans: (seen.append(production[8]["planned_hires_count"]), ({}, {}))[1]
-    for owed in (10.0, 0.0):
-        shop.payment_wage_arrears = owed
-        eco.payment_state["services_project"] = {"status": "authorized", "work_tick": eco.current_tick, "firm_id": 8}
-        eco._phase_labor_matching(SimpleNamespace(payment_arm=True, firm_production_plans={8: {"planned_hires_count": 0}},
-                                                  firm_wage_plans={}, household_labor_plans={}))
+    with use_config(clone_config()):
+        shop = factory.firm(firm_id=8, category="Services")
+        eco = factory.economy(households=[factory.household()], firms=[shop], government=factory.government())
+        eco.payment_sequence, eco.in_warmup = "income_first", False
+        eco.config.payment_services_project_enabled = True
+        seen = []
+        eco._run_labor_matching = lambda production, wages, plans: (seen.append(production[8]["planned_hires_count"]), ({}, {}))[1]
+        for owed in (10.0, 0.0):
+            shop.payment_wage_arrears = owed
+            eco.payment_state["services_project"] = {"status": "authorized", "work_tick": eco.current_tick, "firm_id": 8}
+            eco._phase_labor_matching(SimpleNamespace(payment_arm=True, firm_production_plans={8: {"planned_hires_count": 0}},
+                                                      firm_wage_plans={}, household_labor_plans={}))
     assert seen == [0, 1]
 
 

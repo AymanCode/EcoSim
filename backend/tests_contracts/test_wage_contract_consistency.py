@@ -204,7 +204,8 @@ def test_healthcare_resets_keep_this_payday_and_mirror_future_contract(
             assert firm.actual_wages[1] == pytest.approx(minimum)
 
         patch_agent_method(monkeypatch, firm, "apply_sales_and_profit", profit_reset)
-        patch_agent_method(monkeypatch, firm, "apply_price_and_wage_updates", lambda *_args: None)
+        patch_agent_method(monkeypatch, firm, "apply_price_and_wage_updates",
+                           lambda price_plan, wage_plan, *, legal_food_price=None: None)
 
     economy.step()
     assert doctor.last_wage_income == pytest.approx(80.0)
