@@ -5,8 +5,9 @@ START, replays scripted actions at given ticks, and writes every client command
 and server message in wire order. Server errors are recorded, not fatal.
 
 Every receive is bounded (``quiet_seconds`` per message, ``deadline_seconds`` for the
-whole recording) with SIGALRM, so ``record`` must run on the main thread. On a
-timeout the footer carries ``aborted`` with the reason and ``TimeoutError`` is raised.
+whole recording). That uses SIGALRM where it exists, so ``record`` must run on the main
+thread there; Windows has no SIGALRM and waits on a helper thread instead. On a timeout
+the footer carries ``aborted`` with the reason and ``TimeoutError`` is raised.
 STOP and FINISH are each sent at most once, scripted ones included. The CLI's SETUP carries
 ``frame_profile`` (``--frame-profile``, default ``lean``, the new client's frame).
 
@@ -19,7 +20,9 @@ import argparse
 import json
 import signal
 import sys
+import threading
 import time
+from concurrent.futures import Future
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -34,7 +37,29 @@ from governance.protocol import contains_private_fields  # noqa: E402
 
 
 class _Stalled(Exception):
-    """Raised from the SIGALRM handler when a receive outlives its bound."""
+    """Raised when a receive outlives its bound."""
+
+
+HAS_ALARM = hasattr(signal, "SIGALRM")
+
+
+def _receive_on_thread(ws, seconds: float) -> Optional[Dict[str, Any]]:
+    """Return the next message, or None if it does not arrive within *seconds*."""
+    outcome: Future = Future()
+
+    def wait() -> None:
+        try:
+            outcome.set_result(ws.receive_json())
+        except BaseException as error:
+            outcome.set_exception(error)
+
+    threading.Thread(target=wait, daemon=True).start()
+    try:
+        return outcome.result(timeout=seconds)
+    except TimeoutError:
+        if outcome.done():
+            raise
+        return None
 
 
 def record(*, setup: Dict[str, Any], ticks_to_run: Optional[int], actions: List[Dict[str, Any]], out_path: Path,
@@ -67,8 +92,9 @@ def record(*, setup: Dict[str, Any], ticks_to_run: Optional[int], actions: List[
         raise _Stalled(stall_reason())
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    previous_handler = signal.signal(signal.SIGALRM, on_alarm)
-    previous_timer = signal.setitimer(signal.ITIMER_REAL, 0)
+    if HAS_ALARM:
+        previous_handler = signal.signal(signal.SIGALRM, on_alarm)
+        previous_timer = signal.setitimer(signal.ITIMER_REAL, 0)
     try:
         with out_path.open("w", encoding="utf-8") as fh:
             def write(kind: str, **payload: Any) -> None:
@@ -91,11 +117,17 @@ def record(*, setup: Dict[str, Any], ticks_to_run: Optional[int], actions: List[
                 bound = "deadline" if remaining <= quiet_seconds else "quiet"
                 if remaining <= 0:
                     raise _Stalled(stall_reason())
-                signal.setitimer(signal.ITIMER_REAL, min(quiet_seconds, remaining))
-                try:
-                    message = ws.receive_json()
-                finally:
-                    signal.setitimer(signal.ITIMER_REAL, 0)
+                wait_seconds = min(quiet_seconds, remaining)
+                if HAS_ALARM:
+                    signal.setitimer(signal.ITIMER_REAL, wait_seconds)
+                    try:
+                        message = ws.receive_json()
+                    finally:
+                        signal.setitimer(signal.ITIMER_REAL, 0)
+                else:
+                    message = _receive_on_thread(ws, wait_seconds)
+                    if message is None:
+                        raise _Stalled(stall_reason())
                 seq += 1
                 terminal_error = None
                 if "error" in message:
@@ -150,9 +182,10 @@ def record(*, setup: Dict[str, Any], ticks_to_run: Optional[int], actions: List[
                 footer["aborted"] = aborted
             write("footer", **footer)
     finally:
-        signal.setitimer(signal.ITIMER_REAL, 0)
-        signal.signal(signal.SIGALRM, previous_handler)
-        signal.setitimer(signal.ITIMER_REAL, *previous_timer)
+        if HAS_ALARM:
+            signal.setitimer(signal.ITIMER_REAL, 0)
+            signal.signal(signal.SIGALRM, previous_handler)
+            signal.setitimer(signal.ITIMER_REAL, *previous_timer)
     if aborted is not None:
         raise TimeoutError(aborted)
     return dict(stats)

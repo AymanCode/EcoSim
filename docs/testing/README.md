@@ -22,6 +22,8 @@ The default pytest configuration runs `backend/tests_contracts`, `backend/tests_
 | Forecasting | Configuration, dataset, distress, splits, and baseline predictors | `python -m pytest policy_forecasting/tests` |
 | Dashboard | Component/session lifecycle, lint, and production build | `cd frontend-react && npm run lint && npm test && npm run build` |
 
+The root `conftest.py` fails any test that leaves the shared simulation settings changed, names the setting, and puts it back so later tests are unaffected. A test that needs different settings should run inside `with use_config(clone_config()):`.
+
 Forecasting CI installs its own frozen `policy_forecasting/requirements.txt` in a separate environment. Frontend CI uses Node 22, installs with `npm ci --no-audit --no-fund`, and runs one explicit high-severity production dependency audit. The general `dev` extra remains available for optional formatter, type-checker, and coverage tools; backend CI uses the smaller `test` extra plus `ml`.
 
 ## Fresh Docker startup
