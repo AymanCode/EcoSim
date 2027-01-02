@@ -7068,23 +7068,24 @@ class Economy:
 
     def _payment_withdraw_deposits(self, quotes: Dict[int, float]) -> None:
         bank = self.bank
-        if bank is None or not quotes:
+        # With negative reserves, a withdrawal would run backwards and take the saver's cash.
+        if bank is None or not quotes or bank.cash_reserves <= 0.0:
             return
         total_withdrawn = 0.0
         for hh in self.households:
             hid = hh.household_id
             if hid not in quotes:
                 continue
+            # The shopping plan counts every withdrawable speck as spendable, and food
+            # is bought first, so skipping a tiny amount here leaves the rent short.
             needed = quotes[hid]
-            if needed <= MONEY_EPS:
+            if needed <= 0.0:
                 continue
             dep = hh.bank_deposit
-            if dep <= MONEY_EPS:
+            if dep <= 0.0:
                 continue
             avail = DEPOSIT_ACCESS_SHARE * dep
             amount = needed if needed <= avail else avail
-            if amount <= MONEY_EPS:
-                continue
             actual = bank.withdraw(hid, amount)
             hh.cash_balance += actual
             hh.bank_deposit = dep - actual

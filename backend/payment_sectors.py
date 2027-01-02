@@ -19,6 +19,9 @@ from utils.category_utils import get_good_category
 _ORIGINAL_COMMIT_SALE = PaymentBook.commit_sale
 
 EPS = 1e-6
+# Unpaid rent is a debt from one cent up. The 1e-9 absorbs float noise: 10.00 - 9.99
+# comes out just under 0.01 but is a whole cent.
+RENT_DEBT_MIN = 0.01 - 1e-9
 # Gruen, Corsten and Bharadwaj (2002), Retail Out-of-Stocks: 31% buy
 # elsewhere, 26% switch brands, and 19% substitute within a brand. EcoSim
 # represents all three as switching seller and applies that proxy to Services.
@@ -1366,14 +1369,14 @@ def settle_payment_rent(economy):
                 relief_current = relief_old = 0.0
         prior_collected = collect(household, firm, old - relief_old, old=True)
         total_arrears = old - relief_old - prior_collected + current_short - relief_current
-        if total_arrears < 0.0:
-            total_arrears = 0.0
+        if total_arrears < RENT_DEBT_MIN:
+            total_arrears = 0.0  # Under a cent counts as paid; the landlord's claim goes too.
         household.rent_arrears = total_arrears
         receivables = getattr(firm, "rent_arrears_receivable_by_tenant", None)
         if receivables is None:
             receivables = {}
             firm.rent_arrears_receivable_by_tenant = receivables
-        if total_arrears > eps:
+        if total_arrears > 0.0:
             receivables[household.household_id] = total_arrears
             notice = int(getattr(household, "rent_notice_remaining", 0))
             if notice == 0:
