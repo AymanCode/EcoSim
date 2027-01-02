@@ -537,14 +537,15 @@ def test_start_after_a_mid_run_finish_reopens_the_warehouse_run(monkeypatch, tmp
     client, registry = _sqlite_client(monkeypatch, tmp_path, "start-after-finish.db")
     with client.websocket_connect("/ws") as ws:
         session = _session(ws)
-        _setup(ws, {**SMALL, "horizon_ticks": 8})
+        horizon = 100  # far enough away that FINISH always lands first, even on a busy machine
+        _setup(ws, {**SMALL, "horizon_ticks": horizon})
         manager = registry.get(session["sessionId"])
         run_id = manager.warehouse_run_id
         ws.send_json({"command": "START"})
         _until(ws, lambda m: "metrics" in m and m["tick"] >= 1)
         ws.send_json({"command": "FINISH"})
         finished = _until(ws, lambda m: m.get("type") == "FINISHED")
-        assert finished["analysisReady"] is True and finished["tick"] < 8
+        assert finished["analysisReady"] is True and finished["tick"] < horizon
         assert next(r for r in _runs(client) if r["run_id"] == run_id)["status"] == "completed"
 
         ws.send_json({"command": "START"})
@@ -553,12 +554,12 @@ def test_start_after_a_mid_run_finish_reopens_the_warehouse_run(monkeypatch, tmp
         assert row["status"] == "running" and row["analysis_ready"] in (False, 0)
         assert row["ended_at"] is None and row["termination_reason"] is None
         assert manager.run_finalized is False
-        assert _until(ws, lambda m: m.get("type") == "HORIZON_REACHED")["tick"] == 8
+        assert _until(ws, lambda m: m.get("type") == "HORIZON_REACHED")["tick"] == horizon
 
         ws.send_json({"command": "FINISH"})
         assert _until(ws, lambda m: m.get("type") == "FINISHED")["analysisReady"] is True
         row = next(r for r in _runs(client) if r["run_id"] == run_id)
-        assert row["status"] == "completed" and row["total_ticks"] == 8
+        assert row["status"] == "completed" and row["total_ticks"] == horizon
 
 
 def test_start_at_the_horizon_after_finish_keeps_the_run_finished(monkeypatch, tmp_path):
