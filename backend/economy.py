@@ -5787,10 +5787,31 @@ class Economy:
                         plan["reservation_wage"] = reservation_cap
                         reservation_clamps += 1
 
+        if self._benefit_decides_offers():
+            # The ask firms see: the lowest basic offer this person would take in any trade.
+            # Matching checks the trade of the job itself.
+            benefit, tax_share = self._benefit_and_wage_tax_share()
+            for household in self.households:
+                plan = household_labor_plans.get(household.household_id)
+                if plan is None or household.employer_id is not None or household.runs_firm_id is not None:
+                    continue
+                plan["reservation_wage"] = max(plan["reservation_wage"], min(
+                    household.lowest_offer_over_benefit(trade, benefit, tax_share) for trade in ("Food", "Services")))
+
         self.last_labor_plan_adjustments = {
             "labor_forced_search_adjustments": float(forced_search),
             "labor_reservation_clamp_adjustments": float(reservation_clamps),
         }
+
+    def _benefit_decides_offers(self) -> bool:
+        """Whether job seekers weigh offers against the benefit (``households.benefit_decides_job_offers``)."""
+        return self.payment_sequence == "income_first" and CONFIG.households.benefit_decides_job_offers
+
+    def _benefit_and_wage_tax_share(self) -> Tuple[float, float]:
+        """This week's benefit, and the share of ordinary pay that wage tax takes (the lowest bracket)."""
+        government = self.government
+        return (float(government.get_unemployment_benefit_level()),
+                min(0.95, government.wage_tax_rate * government.wage_bracket_scalers.get("low", 0.8)))
 
     def _run_labor_matching(
         self,
@@ -6326,9 +6347,14 @@ class Economy:
         years = np.zeros(len(self.households))
         lowest_offer = np.zeros(len(self.households))
         picky = self.payment_sequence == "income_first" and CONFIG.households.know_your_worth
+        weighs_benefit = self._benefit_decides_offers()
+        benefit, tax_share = self._benefit_and_wage_tax_share()
         for idx in candidate_indices.tolist():
             household = self.households[idx]
             years[idx] = household.category_experience.get(trade, 0) / 52.0
+            if weighs_benefit and household.runs_firm_id is None and (
+                    household.employer_id is None or household.household_id in laid_off):
+                lowest_offer[idx] = household.lowest_offer_over_benefit(trade, benefit, tax_share)
             employer = self.firm_lookup.get(household.employer_id) if picky and household.employer_id is not None else None
             if (employer is not None and household.household_id not in laid_off
                     and household_labor_plans.get(household.household_id, {}).get("job_switching")):
@@ -6636,6 +6662,8 @@ class Economy:
         # Seed formula keeps run-to-run reproducibility under same seed.
         shuffle_rng = random.Random(int(CONFIG.random_seed) + self.current_tick * 104729 + 911)
         shuffle_rng.shuffle(active_hiring_firm_ids)
+        weighs_benefit = self._benefit_decides_offers()
+        benefit, tax_share = self._benefit_and_wage_tax_share()
 
         for firm_id in active_hiring_firm_ids:
             firm = self.firm_lookup.get(firm_id)
@@ -6698,6 +6726,13 @@ class Economy:
                     if fix_switchers and employer_ids[candidate_idx] == firm_id:
                         own_worker_heads.append((bucket_id, head_position))
                         continue
+                    if weighs_benefit:
+                        seeker = self.households[candidate_idx]
+                        if (seeker.runs_firm_id is None
+                                and (seeker.employer_id is None or seeker.household_id in planned_layoffs_set)
+                                and seeker.lowest_offer_over_benefit(firm.good_category, benefit, tax_share) > wage_offer):
+                            own_worker_heads.append((bucket_id, head_position))  # still looking, for the next firm
+                            continue
 
                 household_id = int(household_ids[candidate_idx])
                 household = self.household_lookup.get(household_id)
@@ -8078,12 +8113,26 @@ class Economy:
         # Apply government infrastructure multiplier
         # Government infrastructure investment boosts all productivity economy-wide
         avg_productivity_multiplier *= self.government.infrastructure_productivity_multiplier
+        staff_raise_capacity = CONFIG.firms.food_staff_raise_capacity and firm.good_category.lower() == "food"
+        if staff_raise_capacity:
+            # The shop plans next week with this figure. A supply shock is not part of it.
+            firm.staff_output_multiplier = avg_productivity_multiplier
         # A random supply shock's temporary productivity change (B26).
         avg_productivity_multiplier *= firm.supply_shock_multiplier
 
         # Apply to planned production
         # Cap at production capacity
         worker_capacity = firm._capacity_for_workers(worker_count)
+        if staff_raise_capacity:
+            # Better staff can make more; they still make only what the shop planned.
+            worker_capacity *= firm.supply_shock_multiplier
+            actual_production = min(planned_production_units, firm.production_capacity_units, worker_capacity)
+            if firm.owner_picks_staff and len(workers) > 1:
+                years_multiplier = total_productivity_multiplier / total_without_years
+                made_without_years = min(planned_production_units, firm.production_capacity_units,
+                                         worker_capacity / years_multiplier)
+                learn_experience_worth(firm, CONFIG.firms, actual_production, made_without_years, years_multiplier - 1.0)
+            return actual_production
         actual_production = min(
             planned_production_units * avg_productivity_multiplier,
             firm.production_capacity_units,

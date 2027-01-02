@@ -1593,6 +1593,15 @@ class HouseholdAgent(AgentMixin):
         experience_years = self.category_experience.get(category, 0) / 52.0
         return wage_offer * (1.0 + self.skills_level * 0.25 + min(experience_years * 0.03, 0.3))
 
+    def lowest_offer_over_benefit(self, category: str, benefit: float, wage_tax_share: float) -> float:
+        """Basic offer in ``category`` at which a job leaves someone out of work better off than the benefit.
+
+        ``wage_tax_share`` is the share of pay that wage tax takes; the benefit
+        is not taxed. How much better is their own ``reservation_markup_over_benefit``.
+        """
+        pay_wanted = benefit * float(self.reservation_markup_over_benefit or 1.0) / (1.0 - wage_tax_share)
+        return pay_wanted / self.pay_on_offer(1.0, category)
+
     def pay_worth_moving_for(self, category: str, employer_category: Optional[str]) -> float:
         """Pay that makes a job in ``category`` worth leaving the current one for (``know_your_worth``)."""
         raise_wanted = self.job_switch_threshold
@@ -2426,6 +2435,7 @@ class FirmAgent(AgentMixin):
     price_in_mind: Optional[float] = None  # What a Food owner would charge if new tags cost no trouble
     price_held_weeks: int = 0  # Weeks since the price last changed
     people_hired: int = 0  # Hires since warm-up (owner_lessons.py)
+    staff_output_multiplier: float = 1.0  # Output of last week's staff against basic workers (``firms.food_staff_raise_capacity``)
     experience_worth: float = 1.0  # How much of the usual gain from years in the trade the owner believes in
     owner_lean_weeks: int = 0  # Weeks in a row the shop left its owner less than an ordinary wage (founders.py)
     second_shop: bool = False  # Opened by someone who already had a business (second_shops.py)
@@ -2845,6 +2855,8 @@ class FirmAgent(AgentMixin):
     def _benefit_wage_floor_multiplier(self) -> float:
         """Multiple of the unemployment benefit a private offer must clear."""
         if CONFIG.payment_sequence != "legacy" and self.good_category.lower() in {"food", "services"}:
+            if CONFIG.payment_sequence == "income_first" and CONFIG.households.benefit_decides_job_offers:
+                return 0.0  # job seekers compare the offer with the benefit themselves
             return CONFIG.payment_benefit_wage_floor_multiplier
         return 1.5
 
@@ -2966,7 +2978,7 @@ class FirmAgent(AgentMixin):
             return 0.0
         if self._is_generic_services_firm():
             return self._service_units_per_worker() * worker_count
-        units = max(self.units_per_worker, config.min_base_productivity)
+        units = max(self.units_per_worker, config.min_base_productivity) * self.staff_output_multiplier
         K = max(self.capital_stock, 0.01)
         return units * (K ** config.alpha_k) * (worker_count ** config.alpha_n)
 
@@ -2984,7 +2996,7 @@ class FirmAgent(AgentMixin):
         if self._is_generic_services_firm():
             units = max(self._service_units_per_worker(), 1e-6)
             return max(config.min_target_workers, math.ceil(target_output / units))
-        units = max(self.units_per_worker, config.min_base_productivity)
+        units = max(self.units_per_worker, config.min_base_productivity) * self.staff_output_multiplier
         K = max(self.capital_stock, 0.01)
         effective_tfp = units * (K ** config.alpha_k)
         required = (target_output / max(effective_tfp, 1e-6)) ** (1.0 / config.alpha_n)
@@ -4666,7 +4678,7 @@ class FirmAgent(AgentMixin):
 
         N = max(len(self.employees), 1)
         K = max(self.capital_stock, 0.01)
-        units = max(self.units_per_worker, config.min_base_productivity)
+        units = max(self.units_per_worker, config.min_base_productivity) * self.staff_output_multiplier
 
         # MPK = TFP * alpha_k * K^(alpha_k-1) * N^alpha_n
         mpk = units * config.alpha_k * (K ** (config.alpha_k - 1.0)) * (N ** config.alpha_n)

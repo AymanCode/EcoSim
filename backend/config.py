@@ -227,6 +227,14 @@ class HouseholdBehaviorConfig:
     # Job acceptance (H1 - no job worse than benefits)
     min_job_premium_over_unemployment: float = 1.05  # Jobs must pay 5% more than unemployment benefits
 
+    # benefit_decides_job_offers (experiment, income_first only, off by default; off:
+    #   a private Food shop may not offer less than 1.5 times the benefit, whether
+    #   or not anyone would take less). On: only the minimum wage is a legal floor,
+    #   and someone out of work turns down a job that would leave them, after wage
+    #   tax and with their own skill and experience extras, less than the benefit
+    #   times their own ``reservation_markup_over_benefit``.
+    benefit_decides_job_offers: bool = False
+
     # Marginal propensity to consume by income source. Real-economy data:
     # bottom-quintile MPC ~0.95, top-quintile ~0.40. Wage and benefit income
     # flow disproportionately to high-MPC households; dividend income flows
@@ -745,6 +753,13 @@ class FirmBehaviorConfig:
     #   selling out means hiring at once, and money trouble (a negative average
     #   margin or little cash) means cutting at once.
     owners_choose_staff: bool = True
+
+    # food_staff_raise_capacity (experiment, off by default; off: skill, experience,
+    #   wellbeing and infrastructure speed up a Food shop's planned output, which is
+    #   then capped at what the same number of basic workers could make). On: they
+    #   raise that cap, and the shop uses last week's figure for its own staff when
+    #   it decides on output, hiring, prices and equipment.
+    food_staff_raise_capacity: bool = False
     applicant_misjudgement: float = 0.10  # a stranger looks up to this much better or worse than they are
     loyalty_per_year: float = 0.05  # how much better each year at the shop makes someone look
     loyalty_max: float = 0.25
