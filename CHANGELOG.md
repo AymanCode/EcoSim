@@ -4,6 +4,16 @@ Notable changes and decisions for EcoSim, newest first. The project does not use
 
 ## Unreleased
 
+### 2027-01-02 · A paid-off treasury loan now leaves a firm's plans
+
+On `income_first` and `income_late`, a firm that repaid a direct treasury loan kept counting its weekly installment.
+
+**Before:** the balance reached zero but the installment stayed. Food and Housing firms kept subtracting it from the revenue they set pay from, landlords kept adding it to rent, and owners kept a larger cash cushion. If the firm borrowed again, the treasury collected the old installment on top of the new one.
+
+**Now:** the installment ends with the last payment, as it already did on `legacy`. Loan terms, part payments and closures are unchanged. Two open treasury loans still share one balance, so their installments end together.
+
+With the bank on, only government bailouts create these loans. They run 104 weeks and are off by default. Towns of 300 households with seeds 42 and 43 came out identical over 104 weeks, because no loan was paid off in that time.
+
 ### 2026-12-29 · I made the simulation about three to four times faster
 
 This changes how fast a week is worked out, not what happens in it. Households, firms, banks and the government make the same decisions on the same schedule.

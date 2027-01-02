@@ -7078,6 +7078,9 @@ class Economy:
                 continue
             firm.cash_balance -= paid
             firm.government_loan_remaining = max(0.0, firm.government_loan_remaining - paid)
+            if firm.government_loan_remaining <= MONEY_EPS:
+                # Paid off: this collector skips balances this small, so the installments leave here.
+                firm.loan_payment_per_tick = 0.0
             total += paid
         self.government.cash_balance += total
         return total

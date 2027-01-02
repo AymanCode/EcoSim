@@ -5,6 +5,7 @@ import copy
 import pytest
 
 from agents import BankAgent, GovernmentAgent
+from config import CONFIG, clone_config, use_config
 
 
 @pytest.mark.parametrize("treasury_funded", [False, True])
@@ -372,3 +373,136 @@ def test_legacy_paid_off_treasury_loan_leaves_the_installment_mirror():
     assert firm.government_loan_remaining == 0.0
     assert firm.loan_payment_per_tick == pytest.approx(0.0)
     assert firm._debt_service_per_tick() == pytest.approx(7.0)
+
+
+NAMED_SEQUENCES = ("income_first", "income_late")
+
+
+def _named_path_borrower(sequence, **firm_fields):
+    """One private firm and a treasury that lends directly (no bank) on a named payment path."""
+    from tests_contracts.factories import make_economy, make_firm
+
+    CONFIG.payment_sequence = sequence
+    firm = make_firm(firm_id=5, category="Food", is_baseline=False, cash_balance=0.0, **firm_fields)
+    economy = make_economy(firms=[firm], num_households=3)
+    economy.government.cash_balance = 500_000.0
+    assert economy.bank is None and economy.payment_sequence == sequence
+    return economy, firm
+
+
+def _lend(economy, firm, amount, term_ticks):
+    """Issue one direct treasury loan; return the installment it adds."""
+    before = firm.loan_payment_per_tick
+    assert economy._issue_firm_loan(firm, amount=amount, term_ticks=term_ticks, govt_rate=0.04) == amount
+    return firm.loan_payment_per_tick - before
+
+
+@pytest.mark.parametrize("sequence", NAMED_SEQUENCES)
+def test_named_path_paid_off_treasury_loan_leaves_the_firms_plans(sequence):
+    """The week after its last payment, a firm plans as if it had never borrowed.
+
+    Before the fix the named-path collector lowered `government_loan_remaining`
+    to zero but left the installment in `loan_payment_per_tick`, so the pay
+    offer and the owners' cash cushion kept counting a payment nobody collects.
+    """
+    with use_config(clone_config()):
+        economy, firm = _named_path_borrower(sequence, employees=[1, 2], wage_offer=40.0)
+        firm.bank_loan_payment_per_tick = 7.0  # an unrelated bank installment stays counted
+        installment = _lend(economy, firm, 10_000.0, 4)
+        firm.cash_balance = 100_000.0
+        for week in range(3):
+            assert economy._payment_collect_direct_firm_loans() == pytest.approx(installment)
+            assert firm.loan_payment_per_tick == pytest.approx(installment), week
+        opening = firm.cash_balance + economy.government.cash_balance
+        assert economy._payment_collect_direct_firm_loans() == pytest.approx(installment)  # the last payment
+        assert firm.cash_balance + economy.government.cash_balance == pytest.approx(opening)
+        assert firm.government_loan_remaining == pytest.approx(0.0, abs=1e-6)
+
+        # The week after: nothing is collected, and nothing is counted.
+        assert economy._payment_collect_direct_firm_loans() == 0.0
+        never_borrowed = copy.deepcopy(firm)
+        never_borrowed.loan_payment_per_tick = 0.0
+        for shop in (firm, never_borrowed):
+            shop.last_revenue, shop.last_profit = 400.0, 100.0
+            shop.usual_costs = 2_000.0
+        offers = [shop.plan_wage(unemployment_rate=0.05, unemployment_benefit=0.0, unemployment_short_ma=0.05)
+                  ["wage_offer_next"] for shop in (firm, never_borrowed)]
+        assert offers[0] == pytest.approx(offers[1])
+        assert firm.spare_cash() == pytest.approx(never_borrowed.spare_cash())
+        assert firm.loan_payment_per_tick == 0.0
+        assert firm._debt_service_per_tick() == pytest.approx(7.0)
+
+
+@pytest.mark.parametrize("sequence", NAMED_SEQUENCES)
+def test_named_path_rounding_residue_does_not_keep_the_installment(sequence):
+    """A balance too small for the collector to take still counts as paid off."""
+    with use_config(clone_config()):
+        economy, firm = _named_path_borrower(sequence)
+        installment = _lend(economy, firm, 10_000.0, 104)
+        firm.cash_balance = 100_000.0
+        firm.government_loan_remaining = installment + 5e-7
+        assert economy._payment_collect_direct_firm_loans() == pytest.approx(installment)
+        assert 0.0 < firm.government_loan_remaining < 1e-6
+        assert firm.loan_payment_per_tick == 0.0
+
+
+@pytest.mark.parametrize("sequence", NAMED_SEQUENCES)
+def test_named_path_part_payment_keeps_the_installment(sequence):
+    """A firm short of cash pays what it has and still owes the agreed installment."""
+    with use_config(clone_config()):
+        economy, firm = _named_path_borrower(sequence)
+        installment = _lend(economy, firm, 10_000.0, 104)
+        owed = firm.government_loan_remaining
+        firm.cash_balance = 0.25 * installment
+        assert economy._payment_collect_direct_firm_loans() == pytest.approx(0.25 * installment)
+        assert firm.cash_balance == pytest.approx(0.0)
+        assert firm.government_loan_remaining == pytest.approx(owed - 0.25 * installment)
+        assert firm.loan_payment_per_tick == pytest.approx(installment)
+
+        # A final week paid only in part leaves a balance, so the installment stays too.
+        firm.government_loan_remaining = installment
+        firm.cash_balance = 0.5 * installment
+        economy._payment_collect_direct_firm_loans()
+        assert firm.government_loan_remaining == pytest.approx(0.5 * installment)
+        assert firm.loan_payment_per_tick == pytest.approx(installment)
+
+
+@pytest.mark.parametrize("sequence", NAMED_SEQUENCES)
+def test_named_path_second_treasury_loan_is_repaid_on_its_own_terms(sequence):
+    """A loan taken after payoff is collected at its own installment for its full term."""
+    with use_config(clone_config()):
+        economy, firm = _named_path_borrower(sequence)
+        _lend(economy, firm, 10_000.0, 2)
+        firm.cash_balance = 100_000.0
+        for _ in range(2):
+            economy._payment_collect_direct_firm_loans()
+        assert firm.government_loan_remaining == pytest.approx(0.0, abs=1e-6)
+
+        second = 2_000.0 * 1.04 / 10
+        _lend(economy, firm, 2_000.0, 10)
+        assert firm.loan_payment_per_tick == pytest.approx(second)
+        assert [economy._payment_collect_direct_firm_loans() for _ in range(11)] == pytest.approx(
+            [second] * 10 + [0.0], abs=1e-6)
+        assert firm.loan_payment_per_tick == 0.0
+
+
+@pytest.mark.parametrize("sequence", NAMED_SEQUENCES)
+@pytest.mark.parametrize("paid_off", (False, True))
+def test_named_path_closing_firm_leaves_no_installment(sequence, paid_off):
+    """Closing settles an open treasury balance once and collects nothing for a loan already repaid."""
+    with use_config(clone_config()):
+        economy, firm = _named_path_borrower(sequence)
+        _lend(economy, firm, 10_000.0, 2)
+        firm.cash_balance = 50_000.0
+        for _ in range(2 if paid_off else 1):
+            economy._payment_collect_direct_firm_loans()
+        firm.owners = [1]
+        owner = economy.household_lookup[1]
+        owed, cash = firm.government_loan_remaining, firm.cash_balance
+        treasury, savings = economy.government.cash_balance, owner.cash_balance
+        economy._payment_settle_exit_creditors(firm, [])
+        assert owed == pytest.approx(0.0 if paid_off else 5_200.0, abs=1e-6)
+        assert economy.government.cash_balance - treasury == pytest.approx(owed, abs=1e-6)
+        assert owner.cash_balance - savings == pytest.approx(cash - owed)
+        assert firm.cash_balance == 0.0
+        assert firm.government_loan_remaining == firm.loan_payment_per_tick == 0.0
