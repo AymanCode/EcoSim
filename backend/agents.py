@@ -2926,7 +2926,7 @@ class FirmAgent(AgentMixin):
             wage_bill = float(self.wage_offer) * workers
         # As in _debt_service_per_tick, the bank mirror includes infrastructure
         # installments and direct Treasury loans are separate. Bound each mirror
-        # by its outstanding balance: collection can retain a paid-off schedule.
+        # by its outstanding balance: the last payment can be a partial one.
         bank_due = min(max(0.0, float(self.bank_loan_payment_per_tick)),
                        max(0.0, float(self.bank_loan_remaining)))
         treasury_due = min(max(0.0, float(self.loan_payment_per_tick)),
