@@ -10,7 +10,7 @@ python -m ruff check .
 python -m pytest --durations=10
 ```
 
-The default pytest configuration runs `backend/tests_contracts`, `backend/tests_server`, and `backend/data/tests` once each. Unknown markers fail collection. `llm` marks deterministic, provider-free tests using mock responses; they run by default. `research` marks exploratory economic-response checks and is excluded by default.
+The default pytest configuration runs `backend/tests_contracts`, `backend/tests_server`, `backend/data/tests` and `ops/merge-gate` once each. Unknown markers fail collection. `llm` marks deterministic, provider-free tests using mock responses; they run by default. `research` marks exploratory economic-response checks and is excluded by default.
 
 | Suite | Purpose | Focused command |
 |---|---|---|
@@ -25,6 +25,19 @@ The default pytest configuration runs `backend/tests_contracts`, `backend/tests_
 The root `conftest.py` fails any test that leaves the shared simulation settings changed, names the setting, and puts it back so later tests are unaffected. A test that needs different settings should run inside `with use_config(clone_config()):`.
 
 Forecasting CI installs its own frozen `policy_forecasting/requirements.txt` in a separate environment. Frontend CI uses Node 22, installs with `npm ci --no-audit --no-fund`, and runs one explicit high-severity production dependency audit. The general `dev` extra remains available for optional formatter, type-checker, and coverage tools; backend CI uses the smaller `test` extra plus `ml`.
+
+## Check before a merge (a proposal, not in use yet)
+
+GitHub Actions is off, so nothing runs the tests before a merge. `ops/merge-gate/merge_gate.py` does it on your own PC:
+
+```bash
+python ops/merge-gate/merge_gate.py check 150   # or no number, for the last commit of this branch
+python ops/merge-gate/merge_gate.py merge 150
+```
+
+`check` puts the branch and the latest `main` together in a temporary worktree. It runs lint, the full backend suite and the forecasting tests there, each with its own pinned packages, and needs Python 3.11 and Git 2.38 or newer. `merge` needs the GitHub CLI. It refuses unless the check passed on this PC for the same commit, the same `main` and the same merged files, so a new commit on either side means a new check.
+
+It does not run the dashboard, Docker or AWS runner checks. It is not a hook and changes no GitHub setting: the merge button on GitHub still works without it.
 
 ## Fresh Docker startup
 
