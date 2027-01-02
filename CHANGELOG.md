@@ -4,6 +4,21 @@ Notable changes and decisions for EcoSim, newest first. The project does not use
 
 ## Unreleased
 
+### 2027-01-02 · I added tests for the kinds of mistake I kept missing
+
+Tests only. Nothing in the simulation changed.
+
+**Before:** the money check looked at the town's total, so money recorded in the wrong place passed. Most tests that named no payment order ran on `legacy`, although the town runs on `income_first`. The test for social spending expected the wrong number, so it protected the bug.
+
+**Now:**
+
+- The treasury, every household, the bank and the firms each have to explain their own change in cash, every week for 78 weeks.
+- A test that only built `legacy` towns runs again on `income_first`. The ones that belong to one order are listed with the reason.
+- A firm whose debt or commitment has ended is compared with a twin that never had it.
+- The policy multipliers are checked against what the docs promise, not against what the code does today.
+
+One new bug is marked as a known failure: when business aid is taken back, the firm keeps the weekly payment of the loan. No run reaches it today, because nothing sets the hiring target that takes aid back.
+
 ### 2027-01-02 · Nobody loses a home over a fraction of a cent
 
 On `income_first` and `income_late`, a household running down its savings could lose its home for owing less than a cent.

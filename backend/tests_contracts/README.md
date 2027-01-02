@@ -8,6 +8,10 @@ This folder uses a single naming style for readability:
 - `test_contracts_integration.py`: short deterministic integration sanity checks
 - `test_contracts_post_warmup.py`: post-warmup policy sanity checks on a warmed market economy
 - `test_contracts_factories.py`: scenario-factory helpers for handcrafted and generated economies
+- `test_books_by_actor.py`: each actor's cash change matches what it recorded, every week
+- `test_ended_commitments.py`: a firm whose debt or commitment ended acts like one that never had it
+- `test_policy_multiplier_promises.py`: how each policy multiplier builds, its cap and how it fades
+- `both_orders.py`: runs the `legacy`-only tests again on `income_first`, and lists the ones that belong to one order
 
 Legacy `test_tier*` alias modules were removed; use the canonical `test_contracts_*` modules directly.
 

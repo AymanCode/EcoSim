@@ -20,6 +20,7 @@ def test_recorder_writes_header_sent_messages_errors_and_footer(tmp_path, monkey
     out = tmp_path / "session.jsonl"
     summary = record_session.record(
         setup={"num_households": 30, "num_firms": 1, "seed": 7, "horizon_ticks": 5, "tracked_households": 4,
+               "payment_sequence": "income_first",
                "experiment_id": "exp-rec", "arm_label": "Town A", "arm_count": 1, "experiment_owner": "test"},
         ticks_to_run=None,
         actions=[{"atTick": 2, "command": "TRACK", "action": "reshuffle"},

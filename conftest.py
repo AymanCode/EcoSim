@@ -11,6 +11,8 @@ import pytest
 
 import config
 
+pytest_plugins = ["tests_contracts.both_orders"]
+
 _PRISTINE = copy.deepcopy(config._DEFAULT_CONFIG)
 _MISSING = object()
 

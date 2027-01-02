@@ -195,11 +195,11 @@ def test_cached_choices_recheck_cash_and_actual_quote_without_mutating_cache(fac
         assert not e.current_tick_unmet_demand_by_firm
 
 
-@pytest.mark.parametrize("min_food_first", [False, True])
+@pytest.mark.parametrize("sequence, min_food_first", [("legacy", False), ("legacy", True), ("income_first", False)])
 @pytest.mark.parametrize("budget", [0.0, 1.0, 35.0, 500.0])
-def test_real_category_allocation_never_exceeds_declared_budget(factory, min_food_first, budget):
+def test_real_category_allocation_never_exceeds_declared_budget(factory, sequence, min_food_first, budget):
     cfg = clone_config()
-    cfg.payment_sequence = "legacy"
+    cfg.payment_sequence = sequence
     with use_config(cfg):
         hh = factory.household(category_weights={"food": 0.3, "services": 0.4, "housing": 0.3})
         firms = [factory.firm(firm_id=i + 1, category=cat, price=price)
