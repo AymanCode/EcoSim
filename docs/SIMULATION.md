@@ -82,7 +82,7 @@ The authoritative lifecycle is `Economy.step()` in [`backend/economy.py`](../bac
 23. Remaining firm fiscal results settle. Household wage taxes and benefits remain in weekly telemetry without a second cash transfer.
 24. The treasury pays a week of interest on public debt to the bank. Bank deposit rates update, household deposit sweeps/withdrawals run, credit scores update, and settled loans are cleaned up. An owned bank then closes its week: guarantees, running costs, the new base rate and the owners' payout.
 25. Government infrastructure, technology and social spending are applied and routed back into circulation where appropriate. The treasury then borrows any cash shortfall from the bank or repays debt from cash above its working balance. The misc bond buy runs only while no debt is owed.
-26. Investment taxes are collected and fiscal pressure/spending efficiency are updated.
+26. Investment taxes are collected and fiscal pressure/spending efficiency are updated from the whole week's treasury flows (see [Treasury books](#government)). Flows from the exits in the next step are added to the same week.
 27. Household wellbeing updates run, with lower cadence in performance mode.
 28. Bankrupt private firms exit and eligible new firms enter under-served sectors.
 29. If rule-based government stabilizers are enabled and the LLM government is disabled, automatic government policy adjustment runs.
@@ -245,6 +245,7 @@ Housing:
 - Housing clears through a rental-market path separate from ordinary goods clearing.
 - On the default (legacy) payment path an existing tenant pays the Housing firm's current posted rent each week (`labor_market.rent_tracks_posted_price`, default true), and planning reserves that same amount before shopping. Named payment arms renew leases against the posted ask on a 52-week term instead. On both paths collected rent counts as the Housing firm's revenue for profit tax and dividends (`labor_market.rent_booked_as_revenue` on the legacy path).
 - Rent affordability, vacancies, evictions, repairs, occupancy pressure, rent stabilization, and housing expansion are tracked.
+- On the named payment arms, unpaid rent is a debt from one cent up. A smaller shortfall counts as paid each week, so it never adds up, starts no notice and is not in the arrears count. A tenant who owes a cent or more gets notice that week and loses the home if a debt of that size is still there two weeks later.
 - Housing unit expansion can use self-financing or bank loans depending on state.
 
 Healthcare:
@@ -269,6 +270,14 @@ Policy choices can come from:
 - offline LLM runners and benchmark tools
 
 When the live LLM government is enabled, deterministic rule-based policy adjustment is bypassed so policy choices come from the model plus mechanical validation and application code.
+
+**Treasury books.** Every dollar that enters or leaves the treasury is in one of three weekly totals, and the change in treasury cash equals revenue minus spending plus financing:
+
+- **Revenue** (`gov_revenue_this_tick`): wage, profit, price-ceiling, property or land, and investment taxes; the random 0-20% tax on money routed to the misc pool (`gov_pool_tax_this_tick`); the tax on an exiting provider's project payment (`gov_exit_tax_this_tick`); and cash a negative demand shock takes in on the named payment sequences (`gov_shock_receipts_this_tick`).
+- **Spending** (`gov_spending_this_tick`): transfers, public investment, subsidies, stimulus, bailouts, public works, public grocer pay, loan guarantees, debt interest, legacy exit deficits, rent relief (`gov_rent_relief_this_tick`), covered care (`gov_covered_care_this_tick`), Services project payments (`gov_services_project_this_tick`) and positive demand shocks (`gov_shock_payments_this_tick`).
+- **Financing** (`gov_financing_this_tick`): public debt borrowed and repaid, treasury loans paid out (`gov_loans_issued_this_tick`) and everything borrowers pay back on treasury loans, interest included (`gov_loan_repayments_this_tick`). It does not enter fiscal pressure. A bailout is a loan, but its payout stays in spending and only its repayment is financing.
+
+Fiscal pressure changes `spending_efficiency`, which scales what infrastructure and technology spending achieves. With both set to `none`, as a town starts, it changes only the reported books and what an AI government reads.
 
 Public debt (`government.public_debt_enabled`, default on; with it off the treasury behaves exactly as before):
 

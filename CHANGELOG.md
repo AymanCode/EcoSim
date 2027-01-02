@@ -10,9 +10,59 @@ Before, the 5% weekly decay in `invest_in_social_programs` applied to the whole 
 
 Now only the part above 1.0 decays, as infrastructure already does (B17). The multiplier builds up while it is funded, and about half the benefit is left 14 weeks after funding stops.
 
-This makes the programme stronger. With `social_gain_divisor` still at 15,000, $750 a week reaches the 1.15 cap in week 4 instead of holding at 1.05. In four pairs of runs (seeds 42 and 43, 300 households, 104 weeks), mean happiness in year 2 rose by 0.17 on `income_first` and by 0.10 to 0.12 on `income_late`. `low` and `high` spending also end at the cap, so the three levels differ only in how fast they get there. I left the gain alone because its strength is a separate choice.
+This makes the programme stronger. With `social_gain_divisor` still at 15,000, $750 a week reaches the 1.15 cap in week 4 instead of holding at 1.05. In four pairs of runs (seeds 42 and 43, 300 households, 104 weeks), mean happiness in year 2 rose by 0.17 on `income_first` and by 0.10 to 0.12 on `income_late`. `low` and `high` spending also end at the cap, so the three levels differ only in how fast they get there. I left the gain alone because its strength is a separate choice. I made these runs before the three fixes below.
 
 Tests: `test_contract_social_multiplier_is_policy_funded_and_decays` expected the flat 1.05 and now expects 1.05, 1.0975 and 1.142625. I repinned the prompt digest in `test_public_debt_llm_government.py` after checking that only simulated values changed in the text.
+
+### 2027-01-02 · Nobody loses a home over a fraction of a cent
+
+On `income_first` and `income_late`, a household running down its savings could lose its home for owing less than a cent.
+
+**Before:** the weekly shopping plan counted 90% of whatever was left at the bank as money to spend, but the bank withdrawal skipped amounts of $0.000001 or less. Food is bought before rent, so rent came up short by that speck. The same speck was missing every week, and once the total passed $0.000001 the two-week notice started.
+
+**Now:**
+
+- The withdrawal takes any amount the plan counted on, however small.
+- Unpaid rent is a debt from one cent up. A smaller shortfall counts as paid each week: the tenant's debt and the landlord's claim are both cleared, and no money moves.
+- A bank with no reserves pays nothing out. With negative reserves, a withdrawal ran backwards and took the saver's cash.
+- A household that owes a cent or more gets the same notice on the same schedule as before.
+
+Two towns on `income_first` (900 households, 7 firms per category, 150 weeks, low benefits, low minimum wage):
+
+| | Seed 42 before | Seed 42 after | Seed 43 before | Seed 43 after |
+|---|---|---|---|---|
+| Homes lost over rent | 169 | 80 | 274 | 96 |
+| Of those, owing under a cent | 90 | 0 | 178 | 0 |
+| Households owing under a cent, weeks 101-150 | 113 | 0 | 138 | 0 |
+| Employed, weeks 101-150 | 598 | 592 | 636 | 629 |
+| Food and Services sales a week, weeks 101-150 | $38,662 | $38,485 | $40,339 | $40,343 |
+| Rent collected over 150 weeks | $1,805,880 | $1,809,317 | $1,798,901 | $1,805,831 |
+
+The withdrawal alone did this. In both towns no shortfall under a cent was left to write off, so the one-cent line is a safeguard. Jobs are slightly lower, but two towns are too few to say the change caused it: giving one household a single cent at the start moved seed 43 by 16 jobs.
+
+### 2027-01-02 · I made the government's books count every dollar
+
+The change in treasury cash each week now equals reported revenue minus spending plus financing. No tax rate, transfer, policy or payment changed.
+
+**Before:** some money moved through the treasury without being reported, so the government looked poorer than it was. The random tax on pool money was the largest gap: $39,927 over 104 weeks with 300 households on `income_first`, seed 42. Rent relief, covered care, Services project payments, demand shocks, taxes taken when a firm exits and treasury loans were also missing.
+
+**Now:**
+
+- Taxes on pool money and on exits, and cash taken by a demand shock, count as revenue.
+- Rent relief, covered care, Services projects and demand-shock payments count as spending.
+- Debt principal and treasury loans are financing (`gov_financing_this_tick`), outside fiscal pressure. Bailout payouts stay in spending, as before.
+
+**What it changes:** a town with its starting rules lives exactly the same 104 weeks, with 9-10% more reported revenue. When infrastructure and technology spending are on, lower fiscal pressure makes that spending work better during the first year, so the town drifts slightly from its old path. An AI government now reads the full numbers.
+
+### 2027-01-02 · A paid-off treasury loan now leaves a firm's plans
+
+On `income_first` and `income_late`, a firm that repaid a direct treasury loan kept counting its weekly installment.
+
+**Before:** the balance reached zero but the installment stayed. Food and Housing firms kept subtracting it from the revenue they set pay from, landlords kept adding it to rent, and owners kept a larger cash cushion. If the firm borrowed again, the treasury collected the old installment on top of the new one.
+
+**Now:** the installment ends with the last payment, as it already did on `legacy`. Loan terms, part payments and closures are unchanged. Two open treasury loans still share one balance, so their installments end together.
+
+With the bank on, only government bailouts create these loans. They run 104 weeks and are off by default. Towns of 300 households with seeds 42 and 43 came out identical over 104 weeks, because no loan was paid off in that time.
 
 ### 2026-12-29 · I made the simulation about three to four times faster
 

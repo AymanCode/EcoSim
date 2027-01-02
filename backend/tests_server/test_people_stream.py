@@ -219,15 +219,16 @@ def test_order_at_the_horizon_after_extend_and_after_a_second_setup(town):
 
 def test_order_survives_stop_and_start(town):
     ws, manager = town
-    _setup(ws, people_every=2, horizon_ticks=12)
+    horizon = 100  # far enough away that STOP always lands first, even on a busy machine
+    _setup(ws, people_every=2, horizon_ticks=horizon)
     ws.send_json({"command": "START"})
     seen = []
     until(ws, lambda m: seen.append(m) or m.get("tick") == 4)
     seen += _collect(ws, {"command": "STOP"}, "STOPPED")
     assert _order(seen) == _expected(range(1, manager.tick + 1), 2)
-    assert manager.tick < 12
+    assert manager.tick < horizon
     seen += _to_horizon(ws)
-    assert _order(seen) == _expected(range(1, 13), 2, 12)
+    assert _order(seen) == _expected(range(1, horizon + 1), 2, horizon)
 
 
 @pytest.mark.parametrize("bad", [-1, 53, 2.5, "4", True, [4]])

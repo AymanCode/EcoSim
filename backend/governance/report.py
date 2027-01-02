@@ -457,7 +457,7 @@ def summarize_period(observations: list) -> dict:
             "treasury": _units(_TREASURY),
             "treasury_accounting": "Spending is the economy's fiscal counter. Surplus distribution shows "
                                    "conditional payments to the miscellaneous sector already in spending. "
-                                   "Program payments include separate ledger entries. Borrowing and principal "
+                                   "Program payments are already in spending too. Borrowing and principal "
                                    "payments are financing flows. "
                                    "Subsidy denials are unavailable on income_first.",
             "history": "Opening and proposal budgets forecast the week after review. Actual costs total the dated "

@@ -335,7 +335,7 @@ def _post_payment(economy: Any, loan: dict, payment: float) -> float:
     bank.total_loans_outstanding = max(0.0, bank.total_loans_outstanding - payment)
     bank.last_tick_repayments += payment
     if _funder(loan) == "treasury":
-        economy.government.cash_balance += payment
+        economy.government.receive_loan_repayment(payment)
         bank.last_tick_government_repayments += payment
         bank.last_tick_government_interest_income += interest
     else:
@@ -961,7 +961,7 @@ def originate_v2(
     if funder == "bank":
         bank.cash_reserves -= amount
     else:
-        economy.government.cash_balance -= amount
+        economy.government.lend(amount)
     bank.total_loans_outstanding += amount
     bank.last_tick_new_loans += amount
     bank.active_loans.append(claim)

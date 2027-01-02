@@ -115,9 +115,12 @@ def test_public_step_baseline_partial_wages_withholding_and_landlord_property_ta
     assert paid["tax"] > 0
     assert paid["net"] + paid["tax"] == pytest.approx(60.0)
     assert economy.payment_state["wage_claims"][(firm.firm_id, worker.household_id)] == pytest.approx(40.0)
-    # Maintenance/investment tax receipts can also change treasury cash later;
-    # this fiscal receipt is the actual phase-11 wage/property tax total.
-    assert economy.government.last_tick_revenue == pytest.approx(paid["tax"] + 0.5)
+    # Wage tax, property tax and the pool tax on the landlord's repairs. Nothing
+    # was spent, so revenue is also all the cash the empty treasury now holds.
+    assert economy.last_tick_gov_pool_taxes > 0
+    assert economy.government.last_tick_revenue == pytest.approx(
+        paid["tax"] + 0.5 + economy.last_tick_gov_pool_taxes)
+    assert economy.government.last_tick_revenue == pytest.approx(economy.government.cash_balance)
     assert worker.last_tick_ledger["taxes"] == pytest.approx(-paid["tax"])
     assert firm.cash_balance == pytest.approx(economy.payment_book.receipts[firm.firm_id]["revenue"])
 
