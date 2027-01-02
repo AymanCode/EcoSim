@@ -16,7 +16,7 @@ The change in treasury cash each week now equals reported revenue minus spending
 - Rent relief, covered care, Services projects and demand-shock payments count as spending.
 - Debt principal and treasury loans are financing (`gov_financing_this_tick`), outside fiscal pressure. Bailout payouts stay in spending, as before.
 
-**What it changes:** a town with its starting rules lives exactly the same 104 weeks, with about 9% more reported revenue. When infrastructure and technology spending are on, lower fiscal pressure makes that spending work better during the first year, so the town drifts slightly from its old path. An AI government now reads the full numbers.
+**What it changes:** a town with its starting rules lives exactly the same 104 weeks, with 9-10% more reported revenue. When infrastructure and technology spending are on, lower fiscal pressure makes that spending work better during the first year, so the town drifts slightly from its old path. An AI government now reads the full numbers.
 
 ### 2026-12-29 · I made the simulation about three to four times faster
 

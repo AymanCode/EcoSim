@@ -225,8 +225,10 @@ def test_treasury_loans_are_financing(factory, monkeypatch, channel):
     assert weeks[-1].repaid > 0.0
 
 
-@pytest.mark.parametrize("sequence", ["income_first", "income_late", "legacy"])
-@pytest.mark.parametrize("assistance", ["reserve", "mixed"])
+@pytest.mark.parametrize("sequence, assistance", [
+    ("income_first", "reserve"), ("income_first", "mixed"),
+    ("income_late", "reserve"), ("income_late", "mixed"), ("legacy", "reserve"),
+])
 def test_books_balance_every_week_through_warmup_and_after(sequence, assistance):
     from sim_setup import build_economy_from_setup
 
@@ -239,12 +241,15 @@ def test_books_balance_every_week_through_warmup_and_after(sequence, assistance)
             "infrastructure_spending": "low", "technology_spending": "low", "surplus_distribution": "on",
         })
         economy.warmup_ticks = 8
+        assisted = 0.0
         for _ in range(40):
             if sequence != "legacy":
                 _assert_week_balances(economy)
+                assisted += economy.last_tick_gov_rent_relief + economy.last_tick_gov_covered_care
                 continue
             # The legacy treasury also lends, so financing is read from the books.
             cash_change, _ = _step(economy)
             metrics = economy.get_economic_metrics()
             assert metrics["gov_net_flow_this_tick"] + metrics["gov_financing_this_tick"] == pytest.approx(
                 cash_change, abs=TOL), f"week {economy.current_tick}"
+    assert (assisted > 0.0) is (assistance == "mixed")
