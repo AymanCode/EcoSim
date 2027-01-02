@@ -2426,6 +2426,7 @@ class FirmAgent(AgentMixin):
     price_in_mind: Optional[float] = None  # What a Food owner would charge if new tags cost no trouble
     price_held_weeks: int = 0  # Weeks since the price last changed
     people_hired: int = 0  # Hires since warm-up (owner_lessons.py)
+    staff_output_multiplier: float = 1.0  # What last week's staff make against usual staff (``firms.food_staff_raise_capacity``)
     experience_worth: float = 1.0  # How much of the usual gain from years in the trade the owner believes in
     owner_lean_weeks: int = 0  # Weeks in a row the shop left its owner less than an ordinary wage (founders.py)
     second_shop: bool = False  # Opened by someone who already had a business (second_shops.py)
@@ -2966,7 +2967,7 @@ class FirmAgent(AgentMixin):
             return 0.0
         if self._is_generic_services_firm():
             return self._service_units_per_worker() * worker_count
-        units = max(self.units_per_worker, config.min_base_productivity)
+        units = max(self.units_per_worker, config.min_base_productivity) * self.staff_output_multiplier
         K = max(self.capital_stock, 0.01)
         return units * (K ** config.alpha_k) * (worker_count ** config.alpha_n)
 
@@ -2984,7 +2985,7 @@ class FirmAgent(AgentMixin):
         if self._is_generic_services_firm():
             units = max(self._service_units_per_worker(), 1e-6)
             return max(config.min_target_workers, math.ceil(target_output / units))
-        units = max(self.units_per_worker, config.min_base_productivity)
+        units = max(self.units_per_worker, config.min_base_productivity) * self.staff_output_multiplier
         K = max(self.capital_stock, 0.01)
         effective_tfp = units * (K ** config.alpha_k)
         required = (target_output / max(effective_tfp, 1e-6)) ** (1.0 / config.alpha_n)
@@ -4666,7 +4667,7 @@ class FirmAgent(AgentMixin):
 
         N = max(len(self.employees), 1)
         K = max(self.capital_stock, 0.01)
-        units = max(self.units_per_worker, config.min_base_productivity)
+        units = max(self.units_per_worker, config.min_base_productivity) * self.staff_output_multiplier
 
         # MPK = TFP * alpha_k * K^(alpha_k-1) * N^alpha_n
         mpk = units * config.alpha_k * (K ** (config.alpha_k - 1.0)) * (N ** config.alpha_n)

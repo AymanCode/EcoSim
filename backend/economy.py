@@ -8111,12 +8111,21 @@ class Economy:
         # Apply government infrastructure multiplier
         # Government infrastructure investment boosts all productivity economy-wide
         avg_productivity_multiplier *= self.government.infrastructure_productivity_multiplier
+        staff_raise_capacity = (self.payment_sequence == "income_first" and firm.good_category.lower() == "food"
+                                and CONFIG.firms.food_staff_raise_capacity)
+        if staff_raise_capacity:
+            # The shop plans next week with this figure. A supply shock is not part of it.
+            firm.staff_output_multiplier = avg_productivity_multiplier / CONFIG.firms.food_staff_usual_output
         # A random supply shock's temporary productivity change (B26).
         avg_productivity_multiplier *= firm.supply_shock_multiplier
 
         # Apply to planned production
         # Cap at production capacity
         worker_capacity = firm._capacity_for_workers(worker_count)
+        if staff_raise_capacity:
+            # Better staff can make more; they still make only what the shop planned.
+            worker_capacity *= firm.supply_shock_multiplier
+            avg_productivity_multiplier = 1.0
         actual_production = min(
             planned_production_units * avg_productivity_multiplier,
             firm.production_capacity_units,
@@ -8125,9 +8134,10 @@ class Economy:
 
         if firm.owner_picks_staff and len(workers) > 1:
             years_multiplier = total_productivity_multiplier / total_without_years
+            years_in_plan, years_in_capacity = (1.0, years_multiplier) if staff_raise_capacity else (years_multiplier, 1.0)
             made_without_years = min(
-                planned_production_units * avg_productivity_multiplier / years_multiplier,
-                firm.production_capacity_units, worker_capacity,
+                planned_production_units * avg_productivity_multiplier / years_in_plan,
+                firm.production_capacity_units, worker_capacity / years_in_capacity,
             )
             learn_experience_worth(firm, CONFIG.firms, actual_production, made_without_years, years_multiplier - 1.0)
 
