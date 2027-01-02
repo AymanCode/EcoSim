@@ -14,6 +14,10 @@ This makes the programme stronger. With `social_gain_divisor` still at 15,000, $
 
 Tests: `test_contract_social_multiplier_is_policy_funded_and_decays` expected the flat 1.05 and now expects 1.05, 1.0975 and 1.142625. I repinned the prompt digest in `test_public_debt_llm_government.py` after checking that only simulated values changed in the text.
 
+### 2027-01-02 · The dashboard no longer shows public programs twice
+
+On the classic dashboard, "Bond purchases" repeated the whole "Investments" figure, so $1,500 of social spending appeared on both lines and was counted twice in total spending. Now "Investments" is infrastructure, technology and social spending, and "Bond purchases" is only the surplus payout. No money in the town moved differently.
+
 ### 2027-01-02 · Nobody loses a home over a fraction of a cent
 
 On `income_first` and `income_late`, a household running down its savings could lose its home for owing less than a cent.

@@ -2777,7 +2777,10 @@ class SimulationManager:
                 # Fetch detailed government budget from economy
                 gov_revenue = self.economy.government.last_tick_revenue
                 gov_transfers = self.economy.last_tick_gov_transfers
-                gov_investments = self.economy.last_tick_gov_investments
+                # The screens add these two, so each dollar belongs to one of them:
+                # infrastructure, technology and social spending, or the surplus payout.
+                bond_purchases = self.economy.last_tick_gov_bond_purchases
+                gov_investments = self.economy.last_tick_gov_investments - bond_purchases
                 gov_spending = self.economy.government.last_tick_spending
                 gov_owned_firms = sum(1 for f in self.economy.firms if f.is_baseline)
                 active_loans = sum(1 for f in self.economy.firms if getattr(f, "government_loan_remaining", 0) > 0)
@@ -3182,7 +3185,7 @@ class SimulationManager:
                         "govOwnedFirms": gov_owned_firms,
                         "activeLoans": active_loans,
                         "payment": payment_stats,
-                        "bondPurchases": gov_investments / 1000000.0,  # Proxy bond purchases as govt investments
+                        "bondPurchases": bond_purchases / 1000000.0,
                         "policyChanges": self.policy_changes,
                         "latestGovernmentDecision": self.latest_government_decision,
                         "llmGovernment": self._llm_status_payload(),
