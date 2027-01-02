@@ -441,7 +441,7 @@ def main(argv=None):
     output = args.output_dir or REPO_ROOT / "benchmarks/results/business-scenarios" / dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     output.mkdir(parents=True, exist_ok=True)
     (output / "results.json").write_text(json.dumps(json_evidence({"metadata": metadata, "experiments": experiments}), indent=2, allow_nan=False, default=json_scalar) + "\n")
-    (output / "report.md").write_text(render_report(experiments, args.seed))
+    (output / "report.md").write_text(render_report(experiments, args.seed), encoding="utf-8")
     for experiment in experiments:
         passed = all(c["passed"] for c in experiment["checks"])
         print(f"{'PASS' if passed else 'FAIL'} {experiment['name']}: {len(experiment['rows'])} complete weeks")

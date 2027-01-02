@@ -136,7 +136,7 @@ def test_custom_cli_uses_inputs_and_repeats_last_demand(tmp_path):
     assert custom["name"] == "custom"
     assert custom["initial"]["cash"] == 100
     assert [r["demand"] for r in custom["rows"]] == [0, 80, 80, 80]
-    report = (tmp_path / "report.md").read_text()
+    report = (tmp_path / "report.md").read_text(encoding="utf-8")
     assert "Summary" in report and "Hiring and pay" in report and "Production and capacity" in report
     assert data["metadata"]["source_sha256"]["backend/economy.py"]
 
@@ -172,4 +172,4 @@ def test_failed_check_returns_nonzero_and_preserves_evidence(monkeypatch, tmp_pa
         return result
     monkeypatch.setattr(business, "run_experiment", fail)
     assert business.main(["--case", "custom", "--ticks", "1", "--output-dir", str(tmp_path)]) == 1
-    assert "FAIL:" in (tmp_path / "report.md").read_text()
+    assert "FAIL:" in (tmp_path / "report.md").read_text(encoding="utf-8")

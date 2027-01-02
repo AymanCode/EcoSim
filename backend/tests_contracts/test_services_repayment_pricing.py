@@ -56,8 +56,8 @@ def test_completed_treasury_repayment_stops_affecting_the_quote(factory, sequenc
         assert economy._payment_collect_direct_firm_loans() == 5.0
         assert firm.government_loan_remaining == 0.0
         assert firm.cash_balance + economy.government.cash_balance == pytest.approx(opening)
-        # The existing collection path can retain the old scheduled amount.
-        assert firm.loan_payment_per_tick == 30.0
+        # The last payment also ends the installment.
+        assert firm.loan_payment_per_tick == 0.0
         plan = firm.plan_pricing(0.85, 0.1)
         assert plan["service_pricing_cost_basis"] == 10.0
         assert plan["price_next"] == pytest.approx(15.25)
