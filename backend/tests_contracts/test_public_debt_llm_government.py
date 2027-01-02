@@ -360,7 +360,10 @@ def test_deficit_ratio_metric_is_net_of_debt(runs):
 # the surplus_distribution schema and effect lines, with identical macro metrics.
 # Complete treasury books then changed only the revenue, net-flow and
 # fiscal-pressure figures (e7254862...1fd4d before), again with identical macro metrics.
-EXPECTED_FLAG_OFF_PROMPT_SHA256 = "002619e8dbe09db8b764d5228678bddaa168d85f0e01d804f7cf10e5b342f51e"
+# Social spending that builds up then moved only simulated values (002619e8...2f51e
+# before): mean happiness 0.725 to 0.817 at tick 20, with small knock-on changes in
+# GDP and the treasury. It depends on social_gain_divisor.
+EXPECTED_FLAG_OFF_PROMPT_SHA256 = "ba8b63aaeeccd1e16febca22703ed355731c846846afcf113260004660cea1b4"
 
 
 def _prompt_bundle(economy, tick):

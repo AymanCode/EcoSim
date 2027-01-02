@@ -4,6 +4,20 @@ Notable changes and decisions for EcoSim, newest first. The project does not use
 
 ## Unreleased
 
+### 2027-01-02 · Social spending now builds up and fades slowly
+
+Before, the 5% weekly decay in `invest_in_social_programs` applied to the whole happiness multiplier. That wiped out each week's gain, so $750 a week held at 1.05 forever and fell to 1.0 a week after funding stopped. The docstring promises a half-life of about 14 weeks.
+
+Now only the part above 1.0 decays, as infrastructure already does (B17). The multiplier builds up while it is funded, and about half the benefit is left 14 weeks after funding stops.
+
+This makes the programme stronger. With `social_gain_divisor` still at 15,000, $750 a week reaches the 1.15 cap in week 4 instead of holding at 1.05. In four pairs of runs (seeds 42 and 43, 300 households, 104 weeks), mean happiness in year 2 rose by 0.17 on `income_first` and by 0.10 to 0.12 on `income_late`. `low` and `high` spending also end at the cap, so the three levels differ only in how fast they get there. I left the gain alone because its strength is a separate choice. I made these runs before the three fixes below.
+
+Tests: `test_contract_social_multiplier_is_policy_funded_and_decays` expected the flat 1.05 and now expects 1.05, 1.0975 and 1.142625. I repinned the prompt digest in `test_public_debt_llm_government.py` after checking that only simulated values changed in the text.
+
+### 2027-01-02 · The dashboard no longer shows public programs twice
+
+On the classic dashboard, "Bond purchases" repeated the whole "Investments" figure, so $1,500 of social spending appeared on both lines and was counted twice in total spending. Now "Investments" is infrastructure, technology and social spending, and "Bond purchases" is only the surplus payout. No money in the town moved differently.
+
 ### 2027-01-02 · Nobody loses a home over a fraction of a cent
 
 On `income_first` and `income_late`, a household running down its savings could lose its home for owing less than a cent.

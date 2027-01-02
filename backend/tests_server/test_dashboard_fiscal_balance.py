@@ -137,3 +137,29 @@ def test_town_lean_frames_show_net_position_without_classic_financing_fields(mon
     else:
         assert gov.public_debt == 0.0
         assert frames[-1]["curated"]["townHallCash"] == gov.cash_balance  # main's formula
+
+
+@pytest.mark.parametrize("surplus", ["off", "on"])
+def test_program_spending_is_not_shown_again_as_bond_purchases(monkeypatch, surplus):
+    """The screens add Investments and Bond purchases, so each dollar belongs to one of them."""
+    client, registry = _client(monkeypatch)
+    with client.websocket_connect("/ws") as ws:
+        session = until(ws, lambda m: m.get("type") == "SESSION")
+        assert setup(ws, {
+            "num_households": 40,
+            "num_firms": 2,
+            "seed": 42,
+            "horizon_ticks": 6,
+            "payment_sequence": "income_first",
+        }).get("type") == "SETUP_COMPLETE"
+        gov = registry.get(session["sessionId"]).economy.government
+        gov.cash_balance = 200_000.0
+        gov.set_lever("surplus_distribution", surplus)
+        gov.set_lever("social_spending", "high")
+        ws.send_json({"command": "START"})
+        frames = _metric_frames(ws)
+    assert len(frames) == 6
+    for frame in frames:
+        assert frame["metrics"]["govInvestments"] * 1e6 == pytest.approx(1_500.0)
+        bonds = frame["metrics"]["bondPurchases"]
+        assert bonds > 0.0 if surplus == "on" else bonds == 0.0

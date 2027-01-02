@@ -7993,10 +7993,10 @@ class GovernmentAgent(AgentMixin):
             self.social_happiness_multiplier = 1.0
             return 0.0
 
-        # Decay first each tick — benefit erodes gradually without funding
-        decay_rate = 0.95
+        # Decay first each tick. Only the excess over 1.0 decays, so the benefit
+        # builds up while funded and fades gradually without funding.
         self.social_happiness_multiplier = max(
-            1.0, self.social_happiness_multiplier * decay_rate
+            1.0, 1.0 + (self.social_happiness_multiplier - 1.0) * 0.95
         )
 
         investment = min(max(0.0, self.cash_balance - self.payment_reserved_cash), self.social_investment_budget)

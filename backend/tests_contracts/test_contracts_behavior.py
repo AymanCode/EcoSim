@@ -195,14 +195,20 @@ def test_contract_wellbeing_mercy_floor_and_consumption_recovery():
 
 def test_contract_social_multiplier_is_policy_funded_and_decays():
     """Contract H: Social multiplier is funded by policy and decays when unfunded."""
-    government = GovernmentAgent(cash_balance=5_000.0, social_investment_budget=750.0)
+    # A budget that adds 0.05 a week, whatever strength social_gain_divisor sets.
+    budget = 0.05 * CONFIG.government.social_gain_divisor
+    government = GovernmentAgent(cash_balance=10.0 * budget)
+    government.social_investment_budget = budget  # set after construction, which applies the lever's own budget
 
     multipliers = []
     for _ in range(3):
         government.invest_in_social_programs()
         multipliers.append(government.social_happiness_multiplier)
 
-    assert all(m == pytest.approx(1.05, abs=1e-10) for m in multipliers)
+    # Only the part above 1.0 decays, so the benefit builds up. This used to expect
+    # a flat 1.05, which came from decaying the whole multiplier and wiped the
+    # previous weeks' gains.
+    assert multipliers == pytest.approx([1.05, 1.0975, 1.142625], abs=1e-10)
 
     government.set_lever("social_spending", "none")
     spent = government.invest_in_social_programs()
@@ -211,6 +217,36 @@ def test_contract_social_multiplier_is_policy_funded_and_decays():
     assert government.social_investment_budget == pytest.approx(0.0)
     assert government.social_happiness_multiplier < multipliers[-1]
     assert government.social_happiness_multiplier >= 1.0
+
+
+def test_contract_social_multiplier_halves_in_about_14_weeks_after_funding_stops():
+    """Only the part above 1.0 decays, so half the benefit is left about 14 unfunded weeks later."""
+    government = GovernmentAgent(cash_balance=1_000_000.0)
+    government.social_happiness_multiplier = 1.15
+    government.set_lever("social_spending", "none")
+
+    excess = []
+    for _ in range(14):
+        assert government.invest_in_social_programs() == 0.0
+        excess.append(government.social_happiness_multiplier - 1.0)
+    assert excess == pytest.approx([0.15 * 0.95 ** week for week in range(1, 15)])
+    assert excess[12] > 0.075 > excess[13]
+
+    for _ in range(400):
+        government.invest_in_social_programs()
+    assert 1.0 <= government.social_happiness_multiplier < 1.0 + 1e-6
+
+
+def test_contract_social_multiplier_builds_to_the_cap_under_steady_funding():
+    budget = 0.05 * CONFIG.government.social_gain_divisor
+    government = GovernmentAgent(cash_balance=100.0 * budget)
+    government.social_investment_budget = budget  # set after construction, which applies the lever's own budget
+    path = []
+    for _ in range(52):
+        government.invest_in_social_programs()
+        path.append(government.social_happiness_multiplier)
+    assert path == sorted(path)
+    assert path[3:] == pytest.approx([1.15] * 49)
 
 
 def test_contract_infrastructure_multiplier_is_capped_and_decays():
