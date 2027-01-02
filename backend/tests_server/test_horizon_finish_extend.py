@@ -619,8 +619,12 @@ def test_config_and_stabilizers_after_finish_change_nothing_until_extend(monkeyp
         ws.send_json({"command": "EXTEND", "ticks": 1})
         _until(ws, lambda m: m.get("type") == "EXTENDED")
         ws.send_json({"command": "STABILIZERS", "disable_stabilizers": True, "disabled_agents": ["firms"]})
-        assert _until(ws, lambda m: m.get("type") == "STABILIZERS_UPDATED")["state"]["firms"] is False
-        _until(ws, lambda m: m.get("type") == "HORIZON_REACHED")
+        # The one extra week can end before the reply, so keep what arrives ahead of it.
+        seen = []
+        updated = _until(ws, lambda m: seen.append(m) or m.get("type") == "STABILIZERS_UPDATED")
+        assert updated["state"]["firms"] is False
+        if not any(m.get("type") == "HORIZON_REACHED" for m in seen):
+            _until(ws, lambda m: m.get("type") == "HORIZON_REACHED")
 
 
 def test_start_after_a_mid_run_finish_lets_config_apply_again(monkeypatch):
