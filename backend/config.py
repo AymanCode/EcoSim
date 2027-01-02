@@ -745,6 +745,19 @@ class FirmBehaviorConfig:
     #   selling out means hiring at once, and money trouble (a negative average
     #   margin or little cash) means cutting at once.
     owners_choose_staff: bool = True
+
+    # food_staff_raise_capacity (income_first only; off: skill, experience, wellbeing
+    #   and infrastructure speed up a Food shop's planned output, which is then capped
+    #   at what the same number of basic workers could make). On: they raise that cap,
+    #   and the shop uses last week's figure for its own staff when it decides on
+    #   output, hiring, prices and equipment.
+    # food_staff_usual_output: output is measured against usual staff, so only better
+    #   or worse staff and infrastructure move it. 1.67 times a basic worker is what
+    #   Food staff averaged with the setting off and no infrastructure (weeks 11-208,
+    #   1,000 households, low and neutral minimum wage, seeds 42-44).
+    food_staff_raise_capacity: bool = True
+    food_staff_usual_output: float = 1.67
+
     applicant_misjudgement: float = 0.10  # a stranger looks up to this much better or worse than they are
     loyalty_per_year: float = 0.05  # how much better each year at the shop makes someone look
     loyalty_max: float = 0.25

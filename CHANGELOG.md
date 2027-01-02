@@ -4,6 +4,18 @@ Notable changes and decisions for EcoSim, newest first. The project does not use
 
 ## Unreleased
 
+### 2027-01-02 · Better staff and infrastructure now make more food
+
+On `income_first`, skill, experience, wellbeing and infrastructure raise what a Food shop's staff can make (`CONFIG.firms.food_staff_raise_capacity`, default on).
+
+**Before:** they sped up the shop's planned output, which was then capped at what the same number of basic workers could make. Most shops sit at that cap, so spending $2,000 a week on infrastructure moved Food made by less than 1%.
+
+**Now:** they raise the cap itself, and the shop plans output, hiring, prices and equipment with last week's figure for its own staff. Output is measured against usual staff, 1.67 times a basic worker, so a shop with usual staff makes what it made before. `income_late` and `legacy` are unchanged.
+
+**What it changes** (1,000 households, 208 weeks, weeks 105-208): infrastructure raises Food made by about 9% and cuts its price by about 12%, in three of three pairs. Without infrastructure, Food made is about 3% higher.
+
+**What gets worse:** with infrastructure, unemployment is about 2 points higher in weeks 11-52 and 1 point higher in weeks 53-104, then lower. The results with the new rule come from two seeds, 42 and 43.
+
 ### 2027-01-02 · Nobody loses a home over a fraction of a cent
 
 On `income_first` and `income_late`, a household running down its savings could lose its home for owing less than a cent.
