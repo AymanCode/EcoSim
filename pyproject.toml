@@ -80,7 +80,7 @@ select = ["E9", "F63", "F7", "F82"]
 
 [tool.pytest.ini_options]
 pythonpath = ["backend"]
-testpaths = ["backend/tests_contracts", "backend/tests_server", "backend/data/tests"]
+testpaths = ["backend/tests_contracts", "backend/tests_server", "backend/data/tests", "ops/merge-gate"]
 addopts = "-q --tb=short --strict-markers -m 'not research'"
 markers = [
     "slow: marks tests as slow (deselect with '-m \"not slow\"')",

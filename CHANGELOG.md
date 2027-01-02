@@ -4,6 +4,12 @@ Notable changes and decisions for EcoSim, newest first. The project does not use
 
 ## Unreleased
 
+### 2027-01-02 · I wrote a check to run before a merge, not in use yet
+
+GitHub Actions is off, and three tests were already failing on `main` before anyone noticed. `ops/merge-gate/merge_gate.py check` runs lint, the full backend suite and the forecasting tests on a branch merged with the latest `main`, on my own PC. Its `merge` command refuses a pull request unless that exact result passed.
+
+It is a proposal. Nothing calls it, and no repository setting changed. The [testing guide](docs/testing/README.md) explains how to use it.
+
 ### 2027-01-02 · Nobody loses a home over a fraction of a cent
 
 On `income_first` and `income_late`, a household running down its savings could lose its home for owing less than a cent.
