@@ -14,7 +14,7 @@ On `income_first`, skill, experience, wellbeing and infrastructure raise what a 
 
 **What it changes** (1,000 households, 208 weeks, weeks 105-208): infrastructure raises Food made by about 9% and cuts its price by about 12%, in three of three pairs. Without infrastructure, Food made is about 3% higher.
 
-**What gets worse:** with infrastructure, unemployment is about 2 points higher in weeks 11-52 and 1 point higher in weeks 53-104, then lower. The results with the new rule come from two seeds, 42 and 43.
+**What gets worse:** infrastructure now raises unemployment by about 2 points in weeks 11-52 and 1 point in weeks 53-104, compared with no infrastructure, and lowers it after that. The results with the new rule come from two seeds, 42 and 43.
 
 ### 2027-01-02 · Nobody loses a home over a fraction of a cent
 
