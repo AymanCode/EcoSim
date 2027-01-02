@@ -187,6 +187,28 @@ def _week(economy: Any, seen: list[dict[str, float]], before: set[int], people: 
     }
 
 
+SHOP_FIELDS = ("week", "shop", "offer", "floor", "openings", "unfilled", "asked", "staff", "price", "raise_reason",
+               "unemployment_average", "most_it_can_pay")
+
+
+def _shops(economy: Any, week: int) -> list[list[Any]]:
+    """Each private Food shop's offer and what came of it, in ``SHOP_FIELDS`` order."""
+    offers, benefit = economy.get_posted_wage_offers(), economy.government.get_unemployment_benefit_level()
+    rows = []
+    for firm in economy.firms:
+        if firm.good_category != "Food" or firm.is_baseline or firm.firm_id not in offers:
+            continue
+        notes = firm.decision_diagnostics
+        rows.append([
+            week, firm.firm_id, round(offers[firm.firm_id], 4), round(firm.get_wage_offer_floor(benefit), 4),
+            firm.last_tick_planned_hires, max(0, firm.last_tick_planned_hires - firm.last_tick_actual_hires),
+            round(float(firm.last_tick_median_rejected_reservation_wage or 0.0), 3), len(firm.employees),
+            round(firm.price, 4), notes.get("wage_raise_reason", ""), round(float(economy.unemployment_short_ma), 4),
+            round(float(notes.get("max_affordable_base_wage", 0.0) or 0.0), 3),
+        ])
+    return rows
+
+
 def simulate(spec: dict[str, Any]) -> dict[str, Any]:
     """One town. ``root`` is the checkout whose engine runs."""
     sys.path[0] = str(Path(spec["root"]).resolve() / "backend")
@@ -199,7 +221,7 @@ def simulate(spec: dict[str, Any]) -> dict[str, Any]:
     from sim_setup import build_economy_from_setup
 
     seed, started = int(spec["seed"]), time.perf_counter()
-    rows, digests = [], []
+    rows, digests, shops = [], [], []
     with use_config(clone_config()), contextlib.redirect_stdout(io.StringIO()):
         random.seed(seed)
         np.random.seed(seed)
@@ -222,11 +244,12 @@ def simulate(spec: dict[str, Any]) -> dict[str, Any]:
             economy.step()
             if measured:
                 rows.append({"week": week, **_week(economy, seen, before, np)})
+                shops += _shops(economy, week)
             drift = max(drift, abs(evaluator.total_money_net_of_injections(economy) - money_start))
             if week % 8 == 0 or week == int(spec["weeks"]):
                 digests.append(evaluator.state_components(economy)["combined"])
         money_end = evaluator.total_money_net_of_injections(economy)
-    return {"spec": spec, "rows": rows, "digests": digests, "money_drift": money_end - money_start,
+    return {"spec": spec, "rows": rows, "shops": shops, "digests": digests, "money_drift": money_end - money_start,
             "money_drift_max": drift, "money_start": money_start, "seconds": time.perf_counter() - started}
 
 
@@ -325,11 +348,54 @@ def identity(args: argparse.Namespace) -> None:
     print("\n".join(lines))
 
 
-def report(args: argparse.Namespace) -> None:
-    """One CSV row per run and window."""
+def _offer_response(runs: list[dict[str, Any]], first_week: int = 53) -> list[dict[str, Any]]:
+    """How a private Food shop's offer moves the week after its jobs filled, or did not."""
+    groups: dict[tuple[Any, ...], list[tuple[float, bool, float, float]]] = {}
+    for done in runs:
+        spec = done["spec"]
+        shops = [dict(zip(SHOP_FIELDS, row)) for row in done["shops"]]
+        weeks = {(shop["shop"], shop["week"]): shop for shop in shops}
+        for shop in shops:
+            following = weeks.get((shop["shop"], shop["week"] + 1))
+            if shop["week"] < first_week or following is None:
+                continue
+            if not shop["openings"]:
+                outcome = "no openings"
+            elif not shop["unfilled"]:
+                outcome = "all filled"
+            else:
+                outcome = "unfilled, pay refused" if shop["asked"] > shop["offer"] else "unfilled, nobody to hire"
+            key = (spec["rule"], spec["levers"]["minimum_wage_policy"], spec["seed"], outcome)
+            groups.setdefault(key, []).append(
+                (following["offer"] - shop["offer"], shop["offer"] <= shop["floor"] + 1e-6, shop["offer"], shop["asked"]))
     rows = []
+    for (rule, wage, seed, outcome), moves in sorted(groups.items()):
+        rows.append({
+            "rule": rule, "minimum_wage": wage, "seed": seed, "outcome": outcome, "shop_weeks": len(moves),
+            "raised_next_week": _mean(float(move[0] > 1e-6) for move in moves),
+            "cut_next_week": _mean(float(move[0] < -1e-6) for move in moves),
+            "mean_change": _mean(move[0] for move in moves), "at_legal_floor": _mean(float(move[1]) for move in moves),
+            "mean_offer": _mean(move[2] for move in moves), "mean_ask_of_refusers": _mean(move[3] for move in moves),
+        })
+    return rows
+
+
+def _write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=list(rows[0]), lineterminator="\n")
+        writer.writeheader()
+        for row in rows:
+            writer.writerow({key: f"{value:.6g}" if isinstance(value, float) else value for key, value in row.items()})
+    print(f"{len(rows)} rows in {path}")
+
+
+def report(args: argparse.Namespace) -> None:
+    """One CSV row per run and window, and how offers respond to unfilled jobs."""
+    rows, runs = [], []
     for path in sorted(args.raw.glob("*-infra_*.json")):
         done = json.loads(path.read_text(encoding="utf-8"))
+        runs.append(done)
         spec = done["spec"]
         for window, (first, last) in WINDOWS.items():
             weeks = [row for row in done["rows"] if first <= row["week"] <= last]
@@ -343,13 +409,8 @@ def report(args: argparse.Namespace) -> None:
             row["food_closures"] = sum(week["food_closures"] for week in weeks)
             row["money_drift_max"] = done["money_drift_max"]
             rows.append(row)
-    RESULTS.mkdir(parents=True, exist_ok=True)
-    with (RESULTS / "runs.csv").open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.DictWriter(handle, fieldnames=list(rows[0]), lineterminator="\n")
-        writer.writeheader()
-        for row in rows:
-            writer.writerow({key: f"{value:.6g}" if isinstance(value, float) else value for key, value in row.items()})
-    print(f"{len(rows)} rows in {RESULTS / 'runs.csv'}")
+    _write_csv(RESULTS / "runs.csv", rows)
+    _write_csv(RESULTS / "offer_response.csv", _offer_response(runs))
 
 
 def main(argv: list[str]) -> int:

@@ -1,2 +1,4 @@
 sequence,seed,weeks,infrastructure,minimum_wage,digests_compared,identical
-income_first,42,60,high,low,8,True
+income_first,42,208,high,low,26,True
+income_late,42,104,default,default,13,True
+legacy,42,104,default,default,13,True
