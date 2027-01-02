@@ -26,6 +26,7 @@ if sys.platform == 'win32':
     sys.stdout.reconfigure(encoding='utf-8')
     sys.stderr.reconfigure(encoding='utf-8')
 from agents import HouseholdAgent, FirmAgent, GovernmentAgent
+from config import CONFIG
 from economy import Economy
 
 
@@ -196,7 +197,7 @@ def test_government_behavior_52_ticks():
 
 
 def test_social_multiplier_scales_with_750_budget():
-    """At $750 social spend, multiplier should be 1.05 with divisor 15000."""
+    """The first funded week adds the $750 budget divided by the configured gain divisor."""
     government = GovernmentAgent(
         cash_balance=5000.0,
         social_investment_budget=750.0
@@ -204,7 +205,8 @@ def test_social_multiplier_scales_with_750_budget():
 
     spent = government.invest_in_social_programs()
     assert abs(spent - 750.0) < 1e-9, "Government should spend the full $750 budget when cash is available"
-    assert abs(government.social_happiness_multiplier - 1.05) < 1e-9, "Social multiplier should be 1.05 at $750 spend"
+    expected = 1.0 + 750.0 / CONFIG.government.social_gain_divisor
+    assert abs(government.social_happiness_multiplier - expected) < 1e-9, "Social multiplier should rise by budget / divisor"
 
 
 def main():
