@@ -6618,7 +6618,7 @@ class BankAgent:
 
         interest = payment * loan.get("interest_income_per_tick", 0.0) / max(loan["payment_per_tick"], 1e-12)
         if loan["govt_backed"]:
-            govt.cash_balance += payment
+            govt.receive_loan_repayment(payment)
             self.last_tick_government_repayments += payment
             self.last_tick_government_interest_income += interest
         else:
@@ -6661,7 +6661,7 @@ class BankAgent:
         if govt.cash_balance - govt.payment_reserved_cash < principal:
             return None
 
-        govt.cash_balance -= principal
+        govt.lend(principal)
         return self.originate_loan(
             borrower_type=borrower_type,
             borrower_id=borrower_id,
@@ -6876,6 +6876,8 @@ class GovernmentAgent(AgentMixin):
     spending_efficiency: float = 1.0          # 0.0-1.0, penalty from sustained deficits
     last_tick_revenue: float = 0.0            # total tax revenue last tick
     last_tick_spending: float = 0.0           # total govt spending last tick
+    last_tick_loans_issued: float = 0.0       # treasury cash lent last tick (bailouts are in spending)
+    last_tick_loan_repayments: float = 0.0    # treasury loan receipts last tick, interest included
 
     # ── Public debt (round 1 G1) ─────────────────────────────────────
     # Principal owed to the bank ($). Negative treasury cash the bank could
@@ -8057,6 +8059,30 @@ class GovernmentAgent(AgentMixin):
         bank.last_tick_interest_income += interest
         self.last_tick_debt_interest = interest
         return interest
+
+    def lend(self, amount: float) -> None:
+        """Pay out a treasury loan. Financing, not spending."""
+        self.cash_balance -= amount
+        self.last_tick_loans_issued += amount
+
+    def receive_loan_repayment(self, amount: float) -> None:
+        """Take in cash on any treasury loan. Financing, not revenue."""
+        self.cash_balance += amount
+        self.last_tick_loan_repayments += amount
+
+    def reset_tick_loan_flows(self) -> None:
+        """Clear the weekly treasury-loan totals at the start of a tick."""
+        self.last_tick_loans_issued = 0.0
+        self.last_tick_loan_repayments = 0.0
+
+    @property
+    def last_tick_financing(self) -> float:
+        """Net cash from public debt and treasury loans last tick, in $.
+
+        Change in treasury cash = ``last_tick_revenue`` - ``last_tick_spending`` + this.
+        """
+        return (self.last_tick_debt_borrowed - self.last_tick_debt_repaid
+                + self.last_tick_loan_repayments - self.last_tick_loans_issued)
 
     def public_debt_cash_buffer(self) -> float:
         """Treasury working balance in $ kept before any debt is repaid.

@@ -4,6 +4,20 @@ Notable changes and decisions for EcoSim, newest first. The project does not use
 
 ## Unreleased
 
+### 2027-01-02 · I made the government's books count every dollar
+
+The change in treasury cash each week now equals reported revenue minus spending plus financing. No tax rate, transfer, policy or payment changed.
+
+**Before:** some money moved through the treasury without being reported, so the government looked poorer than it was. The random tax on pool money was the largest gap: $39,927 over 104 weeks with 300 households on `income_first`, seed 42. Rent relief, covered care, Services project payments, demand shocks, taxes taken when a firm exits and treasury loans were also missing.
+
+**Now:**
+
+- Taxes on pool money and on exits, and cash taken by a demand shock, count as revenue.
+- Rent relief, covered care, Services projects and demand-shock payments count as spending.
+- Debt principal and treasury loans are financing (`gov_financing_this_tick`), outside fiscal pressure. Bailout payouts stay in spending, as before.
+
+**What it changes:** a town with its starting rules lives exactly the same 104 weeks, with 9-10% more reported revenue. When infrastructure and technology spending are on, lower fiscal pressure makes that spending work better during the first year, so the town drifts slightly from its old path. An AI government now reads the full numbers.
+
 ### 2027-01-02 · A paid-off treasury loan now leaves a firm's plans
 
 On `income_first` and `income_late`, a firm that repaid a direct treasury loan kept counting its weekly installment.

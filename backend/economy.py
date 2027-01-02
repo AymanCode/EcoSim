@@ -417,6 +417,14 @@ class Economy:
         # _settle_legacy_exit_deficit), counted in this tick's spending.
         self.last_tick_gov_exit_deficit_cover: float = 0.0
         self.last_tick_gov_public_grocer_pay: float = 0.0
+        # Smaller treasury flows, each recorded where its cash moves.
+        self.last_tick_gov_pool_taxes: float = 0.0  # random tax on misc-pool money
+        self.last_tick_gov_exit_taxes: float = 0.0  # tax on an exiting provider's project payment
+        self.last_tick_gov_shock_receipts: float = 0.0  # cash a negative demand shock takes in
+        self.last_tick_gov_shock_payments: float = 0.0  # cash a positive demand shock pays out
+        self.last_tick_gov_rent_relief: float = 0.0
+        self.last_tick_gov_covered_care: float = 0.0
+        self.last_tick_gov_services_project: float = 0.0
         self.sector_subsidy_cap_this_tick: float = 0.0
         self.sector_subsidy_remaining_this_tick: float = 0.0
         self.last_tick_gov_subsidy_requested: float = 0.0
@@ -674,6 +682,12 @@ class Economy:
         if name == "G":
             self.sector_subsidy_remaining_this_tick -= amount
             self.last_tick_gov_subsidies += amount
+        elif name == "care":
+            self.last_tick_gov_covered_care += amount
+        elif name == "rent":
+            self.last_tick_gov_rent_relief += amount
+        elif name == "project":
+            self.last_tick_gov_services_project += amount
         return amount
 
     def _payment_fiscal_close(self, tax_base: float = 0.0) -> None:
@@ -3208,7 +3222,7 @@ class Economy:
 
         # Government receives loan repayments
         if total_loan_repayments:
-            self.government.cash_balance += total_loan_repayments
+            self.government.receive_loan_repayment(total_loan_repayments)
 
         # Income, CEO pay, transfers and wage tax: once per tick. The payment
         # arm settled them in its PaymentBook; the live legacy tick settled
@@ -3247,7 +3261,7 @@ class Economy:
             if not payment_receipt_only and household.medical_loan_remaining > 0.0 and not household.medical_loan_bank_serviced:
                 medical_payment = household.make_medical_loan_payment()
                 if medical_payment > 0.0:
-                    gov.cash_balance += medical_payment
+                    gov.receive_loan_repayment(medical_payment)
 
             # Apply purchases (with sector subsidy if active)
             purchases = per_household_purchases[hid] if hid in per_household_purchases else None
@@ -3772,6 +3786,14 @@ class Economy:
         self.last_tick_gov_post_warmup_stimulus = 0.0
         self.last_tick_gov_exit_deficit_cover = 0.0
         self.last_tick_gov_public_grocer_pay = 0.0
+        self.last_tick_gov_pool_taxes = 0.0
+        self.last_tick_gov_exit_taxes = 0.0
+        self.last_tick_gov_shock_receipts = 0.0
+        self.last_tick_gov_shock_payments = 0.0
+        self.last_tick_gov_rent_relief = 0.0
+        self.last_tick_gov_covered_care = 0.0
+        self.last_tick_gov_services_project = 0.0
+        self.government.reset_tick_loan_flows()
         self.last_tick_gov_subsidy_requested = 0.0
         self.last_tick_gov_subsidy_denied_by_cap = 0.0
         self.bailout_eligible_firms_by_sector = {}
@@ -5009,6 +5031,7 @@ class Economy:
         tick_revenue = (
             total_wage_taxes + total_profit_taxes + total_price_ceiling_taxes
             + total_property_taxes + total_investment_taxes
+            + self.last_tick_gov_pool_taxes + self.last_tick_gov_shock_receipts
         )
         tick_spending = (
             total_transfers
@@ -5018,6 +5041,10 @@ class Economy:
             + self.last_tick_gov_public_works_capitalization
             + self.last_tick_gov_post_warmup_stimulus
             + self.last_tick_gov_public_grocer_pay
+            + self.last_tick_gov_rent_relief
+            + self.last_tick_gov_covered_care
+            + self.last_tick_gov_services_project
+            + self.last_tick_gov_shock_payments
             + self.government.last_tick_debt_interest
             + (self.bank.last_tick_guarantee_received if self.bank is not None else 0.0)
         )
@@ -5033,14 +5060,16 @@ class Economy:
             finish_food_week(self, tick)
             private_food = {f.firm_id for f in self.firms if f.good_category.lower() == "food" and not f.is_baseline}
         # Phase 12: Handle firm bankruptcies and exits
+        pool_taxes_counted = self.last_tick_gov_pool_taxes
         tick.bankruptcies_this_tick = self._handle_firm_exits()
         if self.government_food_week:
             self.government_food_week["private_exits"] = len(private_food.difference(self.firm_lookup))
         note_who_runs_a_shop(self)
-        if self.last_tick_gov_exit_deficit_cover > 0.0:
-            # Phase 11.7 ran before exits; count the treasury's exit-deficit
-            # payments in this tick's spending and budget pressure.
-            self._add_spending_to_budget_pressure(self.last_tick_gov_exit_deficit_cover)
+        # Phase 11.7 ran before exits; count what exits pay into and take from
+        # the treasury in this tick's revenue, spending and budget pressure.
+        exit_revenue = self.last_tick_gov_exit_taxes + self.last_tick_gov_pool_taxes - pool_taxes_counted
+        if exit_revenue > 0.0 or self.last_tick_gov_exit_deficit_cover > 0.0:
+            self._add_exits_to_budget_pressure(exit_revenue, self.last_tick_gov_exit_deficit_cover)
 
         # Phase 13: Potentially create new firms
         self._maybe_create_new_firms()
@@ -7082,7 +7111,7 @@ class Economy:
                 # Paid off: this collector skips balances this small, so the installments leave here.
                 firm.loan_payment_per_tick = 0.0
             total += paid
-        self.government.cash_balance += total
+        self.government.receive_loan_repayment(total)
         return total
 
     def _clear_goods_market(
@@ -8112,6 +8141,7 @@ class Economy:
         tax = min(max(0.0, firm.cash_balance), max(0.0, proposed))
         firm.cash_balance -= tax
         self.government.cash_balance += tax
+        self.last_tick_gov_exit_taxes += tax
         return tax
 
     def _payment_settle_exit_creditors(self, firm: FirmAgent, registered: list[dict]) -> None:
@@ -8146,7 +8176,7 @@ class Economy:
                 claim.principal_remaining = 0.0
             else:
                 firm.cash_balance -= paid
-                self.government.cash_balance += paid
+                self.government.receive_loan_repayment(paid)
                 self.payment_state["direct_treasury_exit_writeoffs"] = (
                     self.payment_state.get("direct_treasury_exit_writeoffs", 0.0) + max(0.0, due - paid))
         firm.government_loan_remaining = 0.0
@@ -8662,7 +8692,7 @@ class Economy:
                 if not startup_requested and founder is None:
                     return
             elif tier_roll < govt_threshold and self._payment_free_treasury_cash() + MONEY_EPS >= requested:
-                self.government.cash_balance -= requested
+                self.government.lend(requested)
                 seed_cash = requested
                 govt_loan_principal = requested
                 govt_loan_remaining = requested * 1.01
@@ -8700,7 +8730,7 @@ class Economy:
                     seed_cash = tier_rng.uniform(5_000.0, 30_000.0)
             elif self._payment_free_treasury_cash() > seed_cash:
                 # No bank — direct government loan
-                self.government.cash_balance -= seed_cash
+                self.government.lend(seed_cash)
                 from payment_loans import v2_payment
                 seed_rate_govt = 0.01
                 govt_loan_payment = v2_payment(seed_cash, seed_rate_govt, seed_term_ticks,
@@ -8820,7 +8850,7 @@ class Economy:
             if reclaimable > 0:
                 firm.cash_balance -= reclaimable
                 firm.government_loan_remaining = max(0.0, firm.government_loan_remaining - reclaimable)
-                self.government.cash_balance += reclaimable
+                self.government.receive_loan_repayment(reclaimable)
 
             firm.loan_required_headcount = 0
             firm.loan_support_ticks = 0
@@ -8893,7 +8923,7 @@ class Economy:
             firm.government_loan_principal += amount
             firm.government_loan_remaining += due
             firm.loan_payment_per_tick += due / max(1, term_ticks)
-            self.government.cash_balance -= amount
+            self.government.lend(amount)
             return amount
 
         if bank is not None:
@@ -8950,7 +8980,7 @@ class Economy:
         firm.government_loan_principal += amount
         firm.government_loan_remaining += installment * term
         firm.loan_payment_per_tick += installment
-        self.government.cash_balance -= amount
+        self.government.lend(amount)
         return amount
 
     def _offer_investment_loans(self) -> None:
@@ -10091,6 +10121,7 @@ class Economy:
                     funded = proportional(requested, self._payment_free_treasury_cash())
                     total = sum(funded.values())
                     self.government.cash_balance -= total
+                    self.last_tick_gov_shock_payments += total
                     for h in affected_households:
                         amount = funded.get(h.household_id, 0.0)
                         h.cash_balance += amount
@@ -10107,6 +10138,7 @@ class Economy:
                         h.add_ledger_flow("other", -amount)
                         extracted += amount
                     self.government.cash_balance += extracted
+                    self.last_tick_gov_shock_receipts += extracted
                     self.payment_state["last_negative_shock_collected"] = extracted
             else:
                 # Legacy: outside money with no counterparty, recorded (K02).
@@ -10552,6 +10584,7 @@ class Economy:
         net = amount - tax
         if tax > 0:
             self.government.cash_balance += tax
+            self.last_tick_gov_pool_taxes += tax
         if net > 0:
             self.misc_firm_revenue += net
 
@@ -10952,8 +10985,10 @@ class Economy:
             > 0.30               → austerity — discretionary spending halved
 
         Args:
-            revenue: Total government revenue this tick (taxes + loan repayments).
-            spending: Total government spending this tick (transfers + investments + subsidies).
+            revenue: Total government revenue this tick (all taxes, plus cash a negative demand shock takes in).
+            spending: Total government spending this tick (every outlay except debt principal and loans;
+                bailouts count as spending). Debt principal and treasury loans, out and back, are
+                financing: ``GovernmentAgent.last_tick_financing``.
             gdp: GDP denominator to use; by default it is read from current state.
         """
         if gdp is None:
@@ -10990,20 +11025,21 @@ class Economy:
             # Austerity: hard floor at 0.5
             self.government.spending_efficiency = 0.5
 
-    def _add_spending_to_budget_pressure(self, amount: float) -> None:
-        """Redo this tick's budget-pressure update with ``amount`` more spending.
+    def _add_exits_to_budget_pressure(self, revenue: float, spending: float) -> None:
+        """Redo this tick's budget-pressure update with the exits' treasury flows.
 
-        For a treasury outflow that happens after phase 11.7 (legacy exit
-        deficits at phase 12). Starts again from the pressure before the 11.7
-        update, with 11.7's revenue and GDP denominator (exits remove firms
-        from that denominator), so the result equals counting ``amount`` at
-        11.7. Nothing reads the pressure between the two phases.
+        For flows after phase 11.7: legacy exit deficits, the tax on an exiting
+        provider's project payment, and the pool tax on an ownerless firm's
+        leftover cash. Starts again from the pressure before the 11.7 update,
+        with 11.7's totals and GDP denominator (exits remove firms from that
+        denominator), so the result equals counting the flows at 11.7. Nothing
+        reads the pressure between the two phases.
         """
         government = self.government
         government.fiscal_pressure = self.last_fiscal_pressure_prior
         self._update_budget_pressure(
-            government.last_tick_revenue,
-            government.last_tick_spending + amount,
+            government.last_tick_revenue + revenue,
+            government.last_tick_spending + spending,
             gdp=self.last_fiscal_pressure_denominator_gdp,
         )
 
@@ -11820,6 +11856,17 @@ class Economy:
         metrics["gov_revenue_this_tick"] = gov.last_tick_revenue
         metrics["gov_spending_this_tick"] = gov.last_tick_spending
         metrics["gov_net_flow_this_tick"] = gov.last_tick_revenue - gov.last_tick_spending
+        # Net flow + financing = the week's change in treasury cash.
+        metrics["gov_financing_this_tick"] = gov.last_tick_financing
+        metrics["gov_loans_issued_this_tick"] = gov.last_tick_loans_issued
+        metrics["gov_loan_repayments_this_tick"] = gov.last_tick_loan_repayments
+        metrics["gov_pool_tax_this_tick"] = self.last_tick_gov_pool_taxes
+        metrics["gov_exit_tax_this_tick"] = self.last_tick_gov_exit_taxes
+        metrics["gov_shock_receipts_this_tick"] = self.last_tick_gov_shock_receipts
+        metrics["gov_shock_payments_this_tick"] = self.last_tick_gov_shock_payments
+        metrics["gov_rent_relief_this_tick"] = self.last_tick_gov_rent_relief
+        metrics["gov_covered_care_this_tick"] = self.last_tick_gov_covered_care
+        metrics["gov_services_project_this_tick"] = self.last_tick_gov_services_project
         metrics["gov_transfer_spend_this_tick"] = self.last_tick_gov_transfers
         metrics["gov_infrastructure_spend_this_tick"] = self.last_tick_gov_infrastructure_spending
         metrics["gov_technology_spend_this_tick"] = self.last_tick_gov_technology_spending
