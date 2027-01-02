@@ -358,7 +358,10 @@ def test_deficit_ratio_metric_is_net_of_debt(runs):
 # GOVERNMENT-SURPLUS-01 explicitly selects on to retain that economic baseline.
 # Main's 85129748...7e901 digest was reproduced; the reviewed prompt adds only
 # the surplus_distribution schema and effect lines, with identical macro metrics.
-EXPECTED_FLAG_OFF_PROMPT_SHA256 = "e7254862ef9a651e942e3b07e96279580ab544b5f653282d2a4e32f9aaa1fd4d"
+# Repinned when social spending began to build up: the prompt has the same lines,
+# and only the simulated values moved (mean happiness 0.725 to 0.817 at tick 20,
+# with small knock-on changes in GDP and the treasury).
+EXPECTED_FLAG_OFF_PROMPT_SHA256 = "2f8048eecdb85a63d9fd464150d1b9bc88e1594ffc61ee60f9d06cc6f920a33b"
 
 
 def _prompt_bundle(economy, tick):

@@ -4,6 +4,16 @@ Notable changes and decisions for EcoSim, newest first. The project does not use
 
 ## Unreleased
 
+### 2027-01-02 · Social spending now builds up and fades slowly
+
+Before, the 5% weekly decay in `invest_in_social_programs` applied to the whole happiness multiplier. That wiped out each week's gain, so $750 a week held at 1.05 forever and fell to 1.0 a week after funding stopped. The docstring promises a half-life of about 14 weeks.
+
+Now only the part above 1.0 decays, as infrastructure already does (B17). The multiplier builds up while it is funded, and about half the benefit is left 14 weeks after funding stops.
+
+This makes the programme stronger. With `social_gain_divisor` still at 15,000, $750 a week reaches the 1.15 cap in week 4 instead of holding at 1.05. In four pairs of runs (seeds 42 and 43, 300 households, 104 weeks), mean happiness in year 2 rose by 0.17 on `income_first` and by 0.10 to 0.12 on `income_late`. `low` and `high` spending also end at the cap, so the three levels differ only in how fast they get there. I left the gain alone because its strength is a separate choice.
+
+Tests: `test_contract_social_multiplier_is_policy_funded_and_decays` expected the flat 1.05 and now expects 1.05, 1.0975 and 1.142625. I repinned the prompt digest in `test_public_debt_llm_government.py` after checking that only simulated values changed in the text.
+
 ### 2026-12-29 · I made the simulation about three to four times faster
 
 This changes how fast a week is worked out, not what happens in it. Households, firms, banks and the government make the same decisions on the same schedule.
