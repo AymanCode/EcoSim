@@ -13,7 +13,7 @@ Tests only. Nothing in the simulation changed.
 **Now:**
 
 - The treasury, every household, the bank and the firms each have to explain their own change in cash, every week for 78 weeks.
-- A test that only built `legacy` towns runs again on `income_first`. The ones that belong to one order are listed with the reason.
+- A test that only used `legacy` runs again on `income_first`. The ones that belong to one order are listed with the reason, and so are the gaps.
 - A firm whose debt or commitment has ended is compared with a twin that never had it.
 - The policy multipliers are checked against what the docs promise, not against what the code does today.
 

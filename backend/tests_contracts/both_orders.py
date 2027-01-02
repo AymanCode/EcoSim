@@ -2,16 +2,20 @@
 
 ``income_first`` is the order the town runs on, but ``legacy`` is still the default in
 the settings, so a test that names no order proves nothing about the town. After the
-normal run, each test that only built ``legacy`` towns runs a second time with
-``income_first`` as the default. Its name then ends in ``@income_first``.
+normal run, each test that only used ``legacy`` runs a second time with ``income_first`` as the
+default. Its name then ends in ``@income_first``. That covers towns a test builds, towns
+it shares through a fixture, and lone firms or households that look up the setting.
 
 A rule that belongs to ``legacy`` alone goes in ``ONE_ORDER``, with the reason. A test
-that is not listed there and does not really run on ``income_first`` fails.
+that should run on ``income_first`` but cannot yet goes in ``NOT_YET``. Any other test
+that does not really run on ``income_first`` the second time fails.
 """
 
 import contextlib
 import functools
+import sys
 from collections import defaultdict
+from pathlib import Path
 
 import pytest
 
@@ -71,6 +75,14 @@ ONE_ORDER = {
     "On income_first the treasury cuts what it cannot pay and does not borrow. test_payment_core.py covers it.": [
         "test_public_debt.py::test_no_bond_buy_while_debt_is_owed_after_each_step",
         "test_public_debt_llm_government.py::test_deep_deficit_states",
+        "test_public_debt_llm_government.py::test_flag_off_rejects_spending_increase_as_main",
+        "test_public_debt_llm_government.py::test_fiscal_mode_reads_net_position",
+        "test_public_debt_llm_government.py::test_prompt_shows_debt_service_financing_and_trend",
+        "test_public_debt_llm_government.py::test_system_prompt_states_the_debt_rule",
+        "test_public_debt_llm_government.py::test_flag_on_prompt_shows_public_debt_lines",
+        "test_public_debt_llm_government.py::test_flag_off_seeded_run_rejects_tax_cut_as_main_does",
+        "test_public_debt_llm_government.py::test_deficit_ratio_metric_is_net_of_debt",
+        "test_public_debt_llm_government.py::test_interest_moves_money_to_the_bank_without_destroying_it",
         "test_public_debt_llm_government.py::test_zero_target_approved_infrastructure_is_never_spent",
         "test_public_debt_control_report.py::test_control_report_debt_columns_follow_borrowing_flag",
         "test_money_helper_payment_holds.py::test_public_debt_borrow_interest_and_repayment_conserve_shared_money",
@@ -149,7 +161,10 @@ ONE_ORDER = {
     "Pins the exact text of one legacy report.": [
         "test_public_debt_llm_government.py::test_flag_off_prompt_bundle_matches_selected_economic_baseline",
     ],
-    "The tool it tests runs on legacy only. No income_first version of these scenarios exists yet.": [
+}
+# A gap, not a rule: nothing tests these on income_first yet.
+NOT_YET = {
+    "The tool it tests runs on legacy only.": [
         "test_agent_scenarios.py::test_scenarios_repeat_after_unrelated_random_draws_and_restore_process_state",
         "test_agent_scenarios.py::test_full_week_uses_credit_and_payday_receipts_for_shopping",
         "test_agent_scenarios.py::test_report_keeps_observations_separate_from_check_results",
@@ -170,19 +185,26 @@ ONE_ORDER = {
         "test_policy_sensitivity.py::test_lever_spread_minimum",
     ],
 }
-LISTED = {test for tests in ONE_ORDER.values() for test in tests}
+LISTED = {test for tests in (*ONE_ORDER.values(), *NOT_YET.values()) for test in tests}
 
 
 class _Run:
-    """What the run has seen so far."""
+    """What the run has seen so far. A key is a test id, or a fixture that several tests may share."""
 
-    test = None  # the test running now
+    now = None  # the test or fixture running now
     second = False
-    orders = defaultdict(set)  # test id -> payment orders of the towns it built
+    towns = defaultdict(set)  # key -> payment orders of the towns it built
+    reads = defaultdict(set)  # key -> payment orders the simulation's code read from the settings
+    orders = {}  # test id -> both of these, for the test and the fixtures it used
 
 
 def _name(item):
     return f"{item.path.name}::{item.originalname or item.name}"
+
+
+def _seen(item, record):
+    fixtures = item._request._fixture_defs.values()  # pytest has no public way to ask which fixtures a test used
+    return record[item.nodeid].union(*(record[fixture] for fixture in fixtures))
 
 
 _build_town = economy_module.Economy.__init__
@@ -191,7 +213,7 @@ _build_town = economy_module.Economy.__init__
 @functools.wraps(_build_town)
 def _build_and_note(economy, *args, **kwargs):
     _build_town(economy, *args, **kwargs)
-    _Run.orders[_Run.test].add(economy.payment_sequence)
+    _Run.towns[_Run.now].add(economy.payment_sequence)
     if _Run.second and economy.payment_sequence == SECOND:
         # Tests that call one part of the week directly start it after payday, where shopping and care begin.
         economy.payment_book = PaymentBook(economy, SECOND)
@@ -200,6 +222,37 @@ def _build_and_note(economy, *args, **kwargs):
 
 
 economy_module.Economy.__init__ = _build_and_note
+
+
+@functools.cache
+def _is_simulation(filename):
+    path = Path(filename)
+    return path.parent == Path(config.__file__).parent and path.name != "config.py"
+
+
+class _OrderSetting:
+    """The ``payment_sequence`` setting, noting when the simulation's code reads it.
+
+    A firm or household tested without a town follows this setting too.
+    """
+
+    def __get__(self, settings, owner=None):
+        if settings is None:
+            return "legacy"
+        value = vars(settings)["payment_sequence"]
+        caller = sys._getframe(1)
+        if caller.f_code is _READ_ACTIVE:
+            caller = caller.f_back
+        if _is_simulation(caller.f_code.co_filename):
+            _Run.reads[_Run.now].add(value)
+        return value
+
+    def __set__(self, settings, value):
+        vars(settings)["payment_sequence"] = value
+
+
+_READ_ACTIVE = type(config.CONFIG).__getattribute__.__code__
+config.SimulationConfig.payment_sequence = _OrderSetting()
 
 
 @contextlib.contextmanager
@@ -233,16 +286,30 @@ def _income_first_by_default():
 
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_protocol(item):
-    _Run.test = item.nodeid
+    _Run.now = item.nodeid
     return (yield)
 
 
 @pytest.hookimpl(wrapper=True)
+def pytest_fixture_setup(fixturedef):
+    before, _Run.now = _Run.now, fixturedef
+    _Run.towns[fixturedef], _Run.reads[fixturedef] = set(), set()
+    try:
+        return (yield)
+    finally:
+        _Run.now = before
+
+
+@pytest.hookimpl(wrapper=True)
 def pytest_runtest_call(item):
-    result = yield
-    if _Run.second and _Run.orders[item.nodeid] != {SECOND}:
-        pytest.fail(f"This test only builds {sorted(_Run.orders[item.nodeid])} towns. Cover {SECOND} too, or add it to "
-                    "ONE_ORDER in both_orders.py with the reason.", pytrace=False)
+    try:
+        result = yield
+    finally:
+        towns = _seen(item, _Run.towns)
+        _Run.orders[item.nodeid] = towns | _seen(item, _Run.reads)
+    if _Run.second and ("legacy" in towns or SECOND not in _Run.orders[item.nodeid]):
+        pytest.fail(f"This test still runs on {sorted(_Run.orders[item.nodeid])}. Cover {SECOND} too, or add it to "
+                    "ONE_ORDER or NOT_YET in both_orders.py with the reason.", pytrace=False)
     return result
 
 
@@ -251,9 +318,10 @@ def pytest_runtestloop(session):
     result = yield
     orders = defaultdict(set)  # per test function, so a test with its own income_first case is left alone
     for item in session.items:
-        orders[_name(item)] |= _Run.orders[item.nodeid]
+        orders[_name(item)] |= _Run.orders.get(item.nodeid, set())
     again = [item for item in session.items
-             if "legacy" in _Run.orders[item.nodeid] and orders[_name(item)] == {"legacy"} and _name(item) not in LISTED
+             if "legacy" in _Run.orders.get(item.nodeid, ()) and orders[_name(item)] == {"legacy"}
+             and _name(item) not in LISTED
              and "legacy" not in (item.callspec.params.values() if hasattr(item, "callspec") else ())]
     if not again or session.shouldstop or session.shouldfail:
         return result

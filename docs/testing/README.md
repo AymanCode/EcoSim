@@ -26,9 +26,9 @@ The root `conftest.py` fails any test that leaves the shared simulation settings
 
 ### Both payment orders
 
-`income_first` is the order the app uses, but code that names no order still gets `legacy`. So every test that only built `legacy` towns runs a second time with `income_first` as the default. The second run has `@income_first` at the end of its name. To repeat it, run the test by its plain name: both runs happen.
+`income_first` is the order the app uses, but code that names no order still gets `legacy`. So every test that only used `legacy` runs a second time with `income_first` as the default, also when it shares a town with other tests or tests a firm without a town. The second run has `@income_first` at the end of its name. To repeat it, run the test by its plain name: both runs happen.
 
-A test that truly belongs to one order is listed with its reason in `ONE_ORDER` in `backend/tests_contracts/both_orders.py`. A new test that names an order, or is parametrized over several, is left alone. If a second run fails, first decide whether the rule should hold on `income_first`. Add the test to the list only when it should not.
+A test that truly belongs to one order is listed with its reason in `ONE_ORDER` in `backend/tests_contracts/both_orders.py`. `NOT_YET` lists the gaps: tests that should run on `income_first` but cannot, such as the scenario tools. A new test that names an order, or is parametrized over several, is left alone. If a second run fails, first decide whether the rule should hold on `income_first`. Add the test to `ONE_ORDER` only when it should not.
 
 ### Tests for kinds of mistake
 
@@ -38,7 +38,7 @@ A test that truly belongs to one order is listed with its reason in `ONE_ORDER` 
 | `test_ended_commitments.py` | A firm whose loan, mortgage, project or back pay has ended makes the same choices as a twin that never had it. |
 | `test_policy_multiplier_promises.py` | How infrastructure, technology and social spending build up, where they stop and how they fade, taken from the docs and docstrings. |
 
-When you add a new kind of debt or commitment, add it to `test_ended_commitments.py`. When you add a new flow of money, `test_books_by_actor.py` fails until both sides record it.
+When you add a new kind of debt or commitment, add it to `test_ended_commitments.py`. `test_books_by_actor.py` only sees what happens in its four towns. Public debt, loan defaults, mortgages, medical loans and rent relief do not happen there, so a new kind of payment needs a town where it happens, and an entry in `EXPECTED_FLOWS`.
 
 Forecasting CI installs its own frozen `policy_forecasting/requirements.txt` in a separate environment. Frontend CI uses Node 22, installs with `npm ci --no-audit --no-fund`, and runs one explicit high-severity production dependency audit. The general `dev` extra remains available for optional formatter, type-checker, and coverage tools; backend CI uses the smaller `test` extra plus `ml`.
 

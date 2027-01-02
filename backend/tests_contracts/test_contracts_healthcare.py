@@ -337,6 +337,7 @@ def test_contract_healthcare_flag_off_restores_capital_purchase(fixed_seed, monk
     firm = _baseline_clinic(price=45.0)
     firm.cash_balance = 0.0
     firm.smoothed_profit_margin = 0.15
+    firm.expected_sales_units = 1_000.0  # income_first only invests for customers it expects
 
     firm.plan_capital_investment(bank=None)
 
