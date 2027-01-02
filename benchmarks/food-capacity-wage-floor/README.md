@@ -1,5 +1,7 @@
 # Food staff quality in capacity, and the benefit in the wage floor
 
+> **Correction.** Do not use the B and AB results at the low minimum wage, or the rows that compare the neutral minimum wage with the low one for B and AB. My setting also applied during warm-up, so public shops could not hire at $25 and the town had no food for weeks. That famine, not the benefit rule, explains the lower health and some of the other differences. [Round 2](ROUND2.md) starts the rule after warm-up and replaces these results. The A results are not affected.
+
 I tested two rules that can make a policy look as if it does nothing. Both alternatives are off by default. Nothing here is a change to ship.
 
 - **A, `firms.food_staff_raise_capacity`.** Skill, experience, wellbeing and infrastructure raise what a Food shop's staff can make. Today they speed up planned output, which is then capped at what the same number of basic workers could make.
@@ -80,7 +82,7 @@ At the neutral minimum wage, $36 already beats the benefit line of most people, 
 
 **B fixes:** the minimum wage now reaches Food. Going from low to neutral raises the median offer by $9, and takes away about 44 Food jobs, 450 units of output and 3.2 points of employment, in all six pairs.
 
-**B breaks:** at the low minimum wage 11 to 18 Food jobs a week go unfilled, against about half a job on main, and more Food shops close. The treasury holds about $500,000 less. Public employers get stuck too. In one pair of towns I looked at by sector (seed 43, weeks 80 to 130), 10.5 of the landlord's 10.5 weekly openings went unfilled, its staff fell from 51 to 41 and rent from $13.52 to $11.18, and public Services shops went from 6 staff to none. Average health also fell, from 0.71 to 0.61 in that pair, and by about 0.05 in every seed with the low minimum wage. I have not found the cause.
+**B breaks:** at the low minimum wage 11 to 18 Food jobs a week go unfilled, against about half a job on main, and more Food shops close. The treasury holds about $500,000 less. Public employers get stuck too. In one pair of towns I looked at by sector (seed 43, weeks 80 to 130), 10.5 of the landlord's 10.5 weekly openings went unfilled, its staff fell from 51 to 41 and rent from $13.52 to $11.18, and public Services shops went from 6 staff to none. Average health also fell, from 0.71 to 0.61 in that pair, and by about 0.05 in every seed with the low minimum wage. The cause was the food shortage during warm-up (see the correction at the top).
 
 **A with B** keeps both effects: infrastructure adds about 320 units and the minimum wage moves the offer by $9. It also keeps both problems.
 

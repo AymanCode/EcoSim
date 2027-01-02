@@ -5834,7 +5834,8 @@ class Economy:
 
     def _benefit_decides_offers(self) -> bool:
         """Whether job seekers weigh offers against the benefit (``households.benefit_decides_job_offers``)."""
-        return self.payment_sequence == "income_first" and CONFIG.households.benefit_decides_job_offers
+        return (self.payment_sequence == "income_first" and not self.in_warmup
+                and CONFIG.households.benefit_decides_job_offers)
 
     def _benefit_and_wage_tax_share(self) -> Tuple[float, float]:
         """This week's benefit, and the share of ordinary pay that wage tax takes (the lowest bracket)."""
@@ -8147,6 +8148,7 @@ class Economy:
         avg_productivity_multiplier *= self.government.infrastructure_productivity_multiplier
         staff_raise_capacity = CONFIG.firms.food_staff_raise_capacity and firm.good_category.lower() == "food"
         if staff_raise_capacity:
+            avg_productivity_multiplier /= CONFIG.firms.food_staff_usual_output
             # The shop plans next week with this figure. A supply shock is not part of it.
             firm.staff_output_multiplier = avg_productivity_multiplier
         # A random supply shock's temporary productivity change (B26).

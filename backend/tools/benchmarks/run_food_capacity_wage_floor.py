@@ -13,7 +13,12 @@ offer less than 1.5 times the benefit. Each has an off-by-default alternative
 
 ``run`` can be stopped and started again: finished runs are kept and reused as
 long as the engine code and settings have not changed. ``status`` lists what is
-left. Every run is its own process with one numeric thread, at low priority. The engine is only read
+left. The second round adds A2, which measures staff against the usual staff on main
+(``divisor`` works that figure out from main's own runs), B2, which lets shops
+and public employers remember a refused offer (``firms.shops_remember_refusals``),
+and ``-nogain`` arms: infrastructure is paid for but never makes anyone faster.
+
+Every run is its own process with one numeric thread, at low priority. The engine is only read
 after each week, apart from a wrapper that looks at each Food shop's output as
 it is made and passes it on unchanged.
 """
@@ -41,14 +46,21 @@ from typing import Any
 HERE = Path(__file__).resolve()
 REPO = HERE.parents[3]
 RESULTS = REPO / "benchmarks" / "food-capacity-wage-floor"
-RAW = REPO / "benchmarks" / "results" / "food-capacity-wage-floor"
+RAW = REPO / "benchmarks" / "results" / "food-capacity-wage-floor-2"
 
 CAPACITY = "firms.food_staff_raise_capacity"
 BENEFIT = "households.benefit_decides_job_offers"
-RULES = {"main": {}, "A": {CAPACITY: True}, "B": {BENEFIT: True}, "AB": {CAPACITY: True, BENEFIT: True}}
+USUAL = "firms.food_staff_usual_output"
+REMEMBER = "firms.shops_remember_refusals"
+RULES = {"main": {}, "A": {CAPACITY: True}, "B": {BENEFIT: True}, "AB": {CAPACITY: True, BENEFIT: True},
+         "A2": {CAPACITY: True}, "B2": {BENEFIT: True, REMEMBER: True},
+         "A2B2": {CAPACITY: True, BENEFIT: True, REMEMBER: True}}
+NO_GAIN = "-nogain"
+ROUND_2 = ["main", "A2", "B2", "A2B2"]
 INFRASTRUCTURE = ("none", "high")
 MINIMUM_WAGE = ("low", "neutral")
-WINDOWS = {"weeks 11-52": (11, 52), "weeks 53-104": (53, 104), "weeks 105-208": (105, 208)}
+WINDOWS = {"weeks 11-52": (11, 52), "weeks 53-104": (53, 104), "weeks 105-208": (105, 208),
+           "weeks 157-208": (157, 208)}
 JUDGED = "weeks 105-208"
 
 
@@ -88,6 +100,7 @@ def _watch_output(economy: Any, seen: list[dict[str, float]]) -> None:
                 "wants_more": float(limits.get("production_governor_inventory_deficit", 0.0)
                                     >= limits.get("production_governor_max_possible_production", math.inf)),
                 "multiplier": multiplier,
+                "staff": float(len(firm.employees)),
                 "made": made,
                 "planned": planned,
                 # With A on, the plan already counts on these staff, so nothing is lost this way.
@@ -143,6 +156,9 @@ def _week(economy: Any, seen: list[dict[str, float]], before: set[int], people: 
     able = sum(1 for person in households if person.can_work)
     open_now = {firm.firm_id for firm in firms if not firm.is_baseline}
     made = sum(row["made"] for row in seen)
+    public = [firm for firm in firms if firm.is_baseline and firm.good_category != "Healthcare"]
+    landlords = [firm for firm in firms if firm.good_category == "Housing"]
+    services = [firm for firm in firms if firm.good_category == "Services" and not firm.is_baseline]
     return {
         "food_output": float(sum(firm.last_units_produced for firm in food)),
         "private_food_output": made,
@@ -156,6 +172,8 @@ def _week(economy: Any, seen: list[dict[str, float]], before: set[int], people: 
         "at_equipment_cap": _mean(row["equipment_cap"] for row in seen),
         "wants_more": _mean(row["wants_more"] for row in seen),
         "staff_multiplier": _mean(row["multiplier"] for row in seen),
+        "staff_multiplier_by_staff": sum(row["multiplier"] * row["staff"] for row in seen)
+        / sum(row["staff"] for row in seen) if seen else None,
         "lost_to_cap_share": sum(row["lost"] for row in seen) / made if made > 0 else None,
         "food_offer": _median(offer for offer, _, _ in posted),
         "at_legal_floor": _mean(at_floor),
@@ -172,6 +190,14 @@ def _week(economy: Any, seen: list[dict[str, float]], before: set[int], people: 
         "food_layoffs": float(layoffs),
         "refused_for_pay": float(sum(firm.last_tick_reservation_reject_count for firm in private
                                      if firm.last_tick_planned_hires > firm.last_tick_actual_hires)),
+        "public_openings": float(sum(firm.last_tick_planned_hires for firm in public)),
+        "public_unfilled": float(sum(max(0, firm.last_tick_planned_hires - firm.last_tick_actual_hires)
+                                     for firm in public)),
+        "landlord_staff": float(sum(len(firm.employees) for firm in landlords)),
+        "landlord_offer": _mean(firm.wage_offer for firm in landlords),
+        "rent": _mean(firm.price for firm in landlords),
+        "services_staff": float(sum(len(firm.employees) for firm in services)),
+        "services_sales_value": float(sum(firm.last_revenue for firm in services)),
         "unemployment": len(jobless) / able if able else None,
         "food_spending_per_household": revenue / len(households),
         "short_of_food": sum(1 for person in households
@@ -209,6 +235,20 @@ def _shops(economy: Any, week: int) -> list[list[Any]]:
     return rows
 
 
+def _hold_gain_at_zero() -> None:
+    """Spend the infrastructure budget as usual, but let it make nobody faster."""
+    from agents import GovernmentAgent
+
+    invest = GovernmentAgent.invest_in_infrastructure
+
+    def spend_only(government: Any) -> float:
+        spent = invest(government)
+        government.infrastructure_productivity_multiplier = 1.0
+        return spent
+
+    GovernmentAgent.invest_in_infrastructure = spend_only
+
+
 def simulate(spec: dict[str, Any]) -> dict[str, Any]:
     """One town. ``root`` is the checkout whose engine runs."""
     sys.path[0] = str(Path(spec["root"]).resolve() / "backend")
@@ -222,6 +262,8 @@ def simulate(spec: dict[str, Any]) -> dict[str, Any]:
 
     seed, started = int(spec["seed"]), time.perf_counter()
     rows, digests, shops = [], [], []
+    if spec.get("no_gain"):
+        _hold_gain_at_zero()
     with use_config(clone_config()), contextlib.redirect_stdout(io.StringIO()):
         random.seed(seed)
         np.random.seed(seed)
@@ -289,8 +331,28 @@ def _source() -> str:
     return engine.hexdigest()[:16]
 
 
+def usual_output(args: argparse.Namespace) -> float:
+    """What private Food staff on main make against basic workers, without infrastructure.
+
+    Average of weeks 11 to 208, each shop counted by its staff, over every seed
+    and both minimum wages of main's own runs.
+    """
+    runs = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(args.raw.glob("main-infra_none-*.json"))]
+    if len(runs) < len(args.main_seeds) * len(MINIMUM_WAGE) or any(run["spec"]["source"] != _source() for run in runs):
+        raise SystemExit("Run --rules main first: A2 is measured against main's own staff.")
+    return round(_mean(_mean(row["staff_multiplier_by_staff"] for row in run["rows"] if row["week"] >= 11)
+                       for run in runs), 3)
+
+
+def divisor(args: argparse.Namespace) -> None:
+    print(usual_output(args))
+
+
 def _spec(rule: str, infrastructure: str, wage: str, seed: int, args: argparse.Namespace) -> dict[str, Any]:
-    return {"root": str(REPO), "source": _source(), "rule": rule, "overrides": RULES[rule], "seed": seed,
+    base = rule.removesuffix(NO_GAIN)
+    overrides = {**RULES[base], **({USUAL: usual_output(args)} if base.startswith("A2") else {})}
+    return {"root": str(REPO), "source": _source(), "rule": rule, "overrides": overrides, "seed": seed,
+            "no_gain": rule.endswith(NO_GAIN),
             "levers": {"infrastructure_spending": infrastructure, "minimum_wage_policy": wage},
             "sequence": "income_first", "households": args.households, "weeks": args.weeks}
 
@@ -304,7 +366,7 @@ def _tasks(args: argparse.Namespace) -> list[tuple[dict[str, Any], Path]]:
     """Every run of the grid, one seed at a time, so an early stop leaves whole seeds."""
     tasks = []
     for seed in args.seeds:
-        for infrastructure, wage, rule in itertools.product(INFRASTRUCTURE, MINIMUM_WAGE, args.rules):
+        for infrastructure, wage, rule in itertools.product(args.infrastructure, MINIMUM_WAGE, args.rules):
             name = f"{rule}-infra_{infrastructure}-wage_{wage}-s{seed}.json"
             tasks.append((_spec(rule, infrastructure, wage, seed, args), args.raw / name))
     return tasks
@@ -344,7 +406,7 @@ def identity(args: argparse.Namespace) -> None:
         lines.append(f"{sequence},{seed},{weeks},{levers.get('infrastructure_spending', 'default')},"
                      f"{levers.get('minimum_wage_policy', 'default')},{len(off_run['digests'])},{same}")
     RESULTS.mkdir(parents=True, exist_ok=True)
-    (RESULTS / "identity.csv").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (RESULTS / f"{args.out}identity.csv").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines))
 
 
@@ -409,8 +471,8 @@ def report(args: argparse.Namespace) -> None:
             row["food_closures"] = sum(week["food_closures"] for week in weeks)
             row["money_drift_max"] = done["money_drift_max"]
             rows.append(row)
-    _write_csv(RESULTS / "runs.csv", rows)
-    _write_csv(RESULTS / "offer_response.csv", _offer_response(runs))
+    _write_csv(RESULTS / f"{args.out}runs.csv", rows)
+    _write_csv(RESULTS / f"{args.out}offer_response.csv", _offer_response(runs))
 
 
 def main(argv: list[str]) -> int:
@@ -421,17 +483,20 @@ def main(argv: list[str]) -> int:
         partial.replace(out)  # a stopped run never leaves half a result behind
         return 0
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("command", choices=("run", "status", "identity", "report"))
+    parser.add_argument("command", choices=("run", "status", "divisor", "identity", "report"))
     parser.add_argument("--seeds", type=lambda text: [int(part) for part in text.split(",")], default=[42, 43, 44])
-    parser.add_argument("--rules", type=lambda text: text.split(","), default=list(RULES))
+    parser.add_argument("--rules", type=lambda text: text.split(","), default=ROUND_2)
+    parser.add_argument("--infrastructure", type=lambda text: text.split(","), default=list(INFRASTRUCTURE))
+    parser.add_argument("--main-seeds", type=lambda text: [int(part) for part in text.split(",")], default=[42, 43, 44])
     parser.add_argument("--weeks", type=int, default=208)
     parser.add_argument("--households", type=int, default=1000)
     parser.add_argument("--jobs", type=int, default=4)
     parser.add_argument("--raw", type=Path, default=RAW)
     parser.add_argument("--main-root", type=Path, help="a checkout of main, for identity")
     parser.add_argument("--all-sequences", action="store_true", help="identity on income_late and legacy too")
+    parser.add_argument("--out", default="round2-", help="start of the result file names")
     args = parser.parse_args(argv)
-    {"run": run, "status": status, "identity": identity, "report": report}[args.command](args)
+    {"run": run, "status": status, "divisor": divisor, "identity": identity, "report": report}[args.command](args)
     return 0
 
 

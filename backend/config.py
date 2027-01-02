@@ -232,7 +232,9 @@ class HouseholdBehaviorConfig:
     #   or not anyone would take less). On: only the minimum wage is a legal floor,
     #   and someone out of work turns down a job that would leave them, after wage
     #   tax and with their own skill and experience extras, less than the benefit
-    #   times their own ``reservation_markup_over_benefit``.
+    #   times their own ``reservation_markup_over_benefit``. It starts after
+    #   warm-up: until then public shops hire the town at the minimum wage, and
+    #   with a minimum below the benefit nobody would grow any food.
     benefit_decides_job_offers: bool = False
 
     # Marginal propensity to consume by income source. Real-economy data:
@@ -759,7 +761,19 @@ class FirmBehaviorConfig:
     #   then capped at what the same number of basic workers could make). On: they
     #   raise that cap, and the shop uses last week's figure for its own staff when
     #   it decides on output, hiring, prices and equipment.
+    # food_staff_usual_output is what usual staff make against basic workers. Output
+    #   is measured against it, so at the usual figure a shop makes what basic
+    #   workers would, and only better or worse staff and infrastructure move it.
     food_staff_raise_capacity: bool = False
+    food_staff_usual_output: float = 1.0
+
+    # shops_remember_refusals (experiment, income_first only, off by default; off: a
+    #   Food shop cuts its offer by up to 15% in any week with unemployment above
+    #   nairu_threshold, and public employers never raise theirs). On, after
+    #   warm-up: a shop that was refused last week, or took someone on, does not
+    #   cut its offer this week, and public employers and the landlord go halfway
+    #   to what people asked for, as private shops do, up to their usual ceiling.
+    shops_remember_refusals: bool = False
     applicant_misjudgement: float = 0.10  # a stranger looks up to this much better or worse than they are
     loyalty_per_year: float = 0.05  # how much better each year at the shop makes someone look
     loyalty_max: float = 0.25

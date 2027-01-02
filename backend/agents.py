@@ -2852,6 +2852,14 @@ class FirmAgent(AgentMixin):
             return minimum_wage
         return max(minimum_wage, float(unemployment_benefit) * self._benefit_wage_floor_multiplier())
 
+    def _pay_asked_by_refusers(self) -> float:
+        """Median pay asked last week by people who turned this shop's open jobs down, or 0."""
+        if (self.last_tick_actual_hires < self.last_tick_planned_hires
+                and self.last_tick_failed_match_reason == "reservation_above_wage_offer"
+                and self.last_tick_reservation_reject_count >= self._firm_config().reservation_gap_min_reject_count):
+            return float(self.last_tick_median_rejected_reservation_wage)
+        return 0.0
+
     def _benefit_wage_floor_multiplier(self) -> float:
         """Multiple of the unemployment benefit a private offer must clear."""
         if CONFIG.payment_sequence != "legacy" and self.good_category.lower() in {"food", "services"}:
@@ -5181,7 +5189,18 @@ class FirmAgent(AgentMixin):
         # (0.3*housing + max_food*food ≈ $28) so warmup hiring can clear.
         # With deflationary minimum wage ($15), baseline cap is now: $15 × 2.5 = $37.50
         # This allows baseline firms to offer $35-37 wages, beating the $25 typical entry level
+        remembers = (CONFIG.payment_sequence == "income_first" and firm_config.shops_remember_refusals
+                     and not in_warmup)
         if self.is_baseline:
+            if remembers and self.good_category.lower() != "healthcare":
+                asked = self._pay_asked_by_refusers()
+                if asked > self.wage_offer or self.last_tick_actual_hires > 0:
+                    minimum = max(firm_config.minimum_wage_floor, self._minimum_wage())
+                    gap = max(0.0, asked - self.wage_offer)
+                    offer = min(self.wage_offer + firm_config.reservation_gap_raise_pass_through * gap,
+                                self.wage_offer * firm_config.reservation_gap_max_wage_increase_per_tick,
+                                firm_config.minimum_wage_floor * 2.50)
+                    return {"wage_offer_next": max(minimum, offer)}
             # Baseline Food acts as a public fallback provider — pin wage to
             # the minimum wage floor exactly (do not compete with private firms).
             if self.good_category.lower() == "food":
@@ -5296,6 +5315,8 @@ class FirmAgent(AgentMixin):
                 # than max_wage_decrease_per_tick, under the same revenue ceiling
                 # as the path below (audit B20).
                 decayed = self.wage_offer * firm_config.max_wage_decrease_per_tick
+                if remembers and (self._pay_asked_by_refusers() > 0.0 or self.last_tick_actual_hires > 0):
+                    decayed = self.wage_offer  # last week showed that less would not do
                 return {"wage_offer_next": max(floor_wage, min(decayed, _revenue_ceiling))}
             else:
                 # Labor shortage: bump 5% on hire failure if affordable
